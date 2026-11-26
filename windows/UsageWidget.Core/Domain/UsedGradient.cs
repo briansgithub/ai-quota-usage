@@ -21,11 +21,25 @@ public static class UsedGradient
     public static readonly Rgb8 Green = new(46, 176, 92);
     public static readonly Rgb8 DarkOutline = new(16, 16, 18);
 
+    /// <summary>
+    /// Fill for a meter's bar: cap bars by fraction, long windows by <see cref="Fill"/>, and short
+    /// windows (5-hour) with the pace gradient reversed: behind pace there is still room, so green.
+    /// </summary>
+    public static Rgb8 MeterFill(UsageMeter meter, double used, double? expected) =>
+        meter.IsCapBar ? CapFill(used)
+        : LimitGrouping.Classify(meter) != LimitKind.Short ? Fill(used, expected)
+        : expected is null ? Mid
+        : PaceColor(expected.Value - used);
+
     public static Rgb8 Fill(double usedPercent, double? expectedUsedPercent)
     {
         if (usedPercent >= 100) return Green;
         if (expectedUsedPercent is null) return Mid;
-        var delta = usedPercent - expectedUsedPercent.Value;
+        return PaceColor(usedPercent - expectedUsedPercent.Value);
+    }
+
+    private static Rgb8 PaceColor(double delta)
+    {
         var t = Math.Clamp(delta / SaturateDelta, -1, 1);
         return t < 0 ? Lerp(Mid, Red, -t) : Lerp(Mid, Green, t);
     }
@@ -45,7 +59,7 @@ public static class UsedGradient
 
     public static Rgb8 CapOutline(double usedPercent) => OutlineOf(CapFill(usedPercent));
 
-    private static Rgb8 OutlineOf(Rgb8 fill)
+    public static Rgb8 OutlineOf(Rgb8 fill)
     {
         var lum = 0.299 * fill.R + 0.587 * fill.G + 0.114 * fill.B;
         if (lum >= 140) return DarkOutline;

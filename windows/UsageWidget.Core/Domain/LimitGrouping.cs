@@ -17,8 +17,8 @@ public static class LimitKinds
 {
     public static string Title(this LimitKind kind) => kind switch
     {
-        LimitKind.Short => "Short limits (5-hr)",
-        LimitKind.Long => "Long limits (weekly / monthly)",
+        LimitKind.Short => "Short limits",
+        LimitKind.Long => "Long limits",
         LimitKind.NoData => "Needs attention",
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };

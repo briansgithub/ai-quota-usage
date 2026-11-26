@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace UsageWidget;
 
 public enum ProviderId
@@ -90,6 +92,12 @@ public sealed record UsageMeter(
 {
     public bool IsCapBar => BarKind == MeterBarKind.Cap;
 
+    /// <summary>
+    /// Display-only: a short window (5-hour) at 100% whose bar was removed by
+    /// <see cref="UsageRemaining"/>. Only its reset time is shown. Never persisted.
+    /// </summary>
+    [JsonIgnore] public bool SpentShortWindow { get; init; }
+
     public int? DisplayUsedPercent =>
         UsedPercent is { } u ? Percent.Round(u)
         : RemainingPercent is { } r ? Percent.Round(Math.Max(0.0, 100.0 - r))
@@ -140,6 +148,15 @@ public sealed record ManualResets(
 
     public bool IsPresent =>
         AvailableCount > 0 || CreditList.Any(c => c.IsAvailable);
+
+    public int AvailableCreditCount =>
+        AvailableCount > 0 ? AvailableCount : CreditList.Count(c => c.IsAvailable);
+
+    public IReadOnlyList<long> AvailableExpiryTimes() =>
+        CreditList.Where(c => c.IsAvailable && c.ExpiresAtEpochMs.HasValue)
+            .Select(c => c.ExpiresAtEpochMs!.Value)
+            .OrderBy(ms => ms)
+            .ToList();
 
     public string? DisplayLine()
     {

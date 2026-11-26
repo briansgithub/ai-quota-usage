@@ -95,6 +95,22 @@ public sealed class AppSettings
     public bool ShowCursorOnDemand { get => _state.ShowCursorOnDemand; set => Set(s => s with { ShowCursorOnDemand = value }); }
     public bool ShowGrokOnDemand { get => _state.ShowGrokOnDemand; set => Set(s => s with { ShowGrokOnDemand = value }); }
 
+    /// <summary>Mini panel and tray popup: hide bars whose quota is spent (see <see cref="UsageRemaining"/>).</summary>
+    public bool OnlyUsageRemaining
+    {
+        get => _state.OnlyUsageRemaining;
+        set { if (_state.OnlyUsageRemaining != value) Set(s => s with { OnlyUsageRemaining = value }); }
+    }
+
+    /// <summary>Everything that shapes the mini panel rows and the dashboard preview.</summary>
+    public WidgetDisplay WidgetDisplayValue() => new(
+        ShowCursorOnDemand,
+        ShowGrokOnDemand,
+        OnlyUsageRemaining,
+        GroupByLimit,
+        HiddenWidgetBars,
+        WidgetSectionOrder);
+
     /// <summary>Mini panel and tray popup: group bars by limit length, then by software (see <see cref="LimitGrouping"/>).</summary>
     public bool GroupByLimit
     {
@@ -239,7 +255,8 @@ public sealed record SettingsState(
     bool GroupByLimit = false,
     bool LearnPaceRate = true,
     List<PaceSample>? PaceSamples = null,
-    Dictionary<string, double>? LearnedPaceRates = null);
+    Dictionary<string, double>? LearnedPaceRates = null,
+    bool OnlyUsageRemaining = false);
 
 public interface ISettingsStore
 {

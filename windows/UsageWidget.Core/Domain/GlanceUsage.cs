@@ -5,7 +5,8 @@ public sealed record GlanceLine(
     int UsedPercent,
     double? ExpectedUsedPercent = null,
     bool IsCapBar = false,
-    string? GroupTitle = null)
+    string? GroupTitle = null,
+    bool ShortWindow = false)
 {
     public string UsedLabel => $"{UsedPercent}% used";
 }
@@ -39,14 +40,18 @@ public static class GlanceUsage
         bool showGrokOnDemand = true,
         IReadOnlySet<string>? hiddenBars = null,
         IReadOnlyList<SoftwareSectionId>? sectionOrder = null,
-        bool groupByLimit = false)
+        bool groupByLimit = false,
+        bool onlyUsageRemaining = false)
     {
         var lines = new List<GlanceLine>();
         var hadBar = false;
-        var sections = WidgetBars.Apply(
-            OnDemandDisplay.Apply(UsageSections.From(snapshot, nowMs), showCursorOnDemand, showGrokOnDemand),
-            hiddenBars,
-            sectionOrder);
+        var sections = UsageRemaining.Apply(
+            WidgetBars.Apply(
+                OnDemandDisplay.Apply(UsageSections.From(snapshot, nowMs), showCursorOnDemand, showGrokOnDemand),
+                hiddenBars,
+                sectionOrder),
+            enabled: onlyUsageRemaining,
+            dropSpentCards: true);
 
         void AppendMeters(SoftwareSectionId sectionId, IEnumerable<UsageMeter> meters, string? groupTitle)
         {
@@ -60,7 +65,8 @@ public static class GlanceUsage
                 // a weekly bar at 100% is still the usage line, and dropping it looks like the meter is missing.
                 if (used.Value >= 100 && !meter.IsCapBar && meter.Id != MeterIds.Grok) continue;
                 var expected = meter.IsCapBar ? null : PaceWindows.ExpectedUsedPercent(meter, nowMs);
-                lines.Add(new GlanceLine(Label(sectionId, meter), used.Value, expected, meter.IsCapBar, groupTitle));
+                lines.Add(new GlanceLine(Label(sectionId, meter), used.Value, expected, meter.IsCapBar, groupTitle,
+                    !meter.IsCapBar && LimitGrouping.Classify(meter) == LimitKind.Short));
             }
         }
 

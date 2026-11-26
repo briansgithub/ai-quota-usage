@@ -301,8 +301,8 @@ public class LimitGroupingTest
     [Fact]
     public void GroupTitlesMatchAndroidCopy()
     {
-        Assert.Equal("Long limits (weekly / monthly)", LimitKind.Long.Title());
-        Assert.Equal("Short limits (5-hr)", LimitKind.Short.Title());
+        Assert.Equal("Long limits", LimitKind.Long.Title());
+        Assert.Equal("Short limits", LimitKind.Short.Title());
         Assert.Equal("Needs attention", LimitKind.NoData.Title());
     }
 }
