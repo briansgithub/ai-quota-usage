@@ -202,6 +202,30 @@ internal sealed class AppHost : IDisposable
         Application.Current.Shutdown();
     }
 
+    public UsageSnapshot Snapshot => _repo.Snapshot;
+
+    /// <summary>Sign-in from a widget row: the section that uses <paramref name="provider"/>'s sign-in.</summary>
+    public void OpenSignIn(ProviderId provider)
+    {
+        var section = UsageSections.From(_repo.Snapshot, Now())
+            .FirstOrDefault(s => s.SignInProvider == provider && s.Id != SoftwareSectionId.GrokBot);
+        if (section is not null) OpenSignIn(section);
+        else OpenSignIn(provider, provider switch
+        {
+            ProviderId.Cursor => SoftwareSectionId.Cursor,
+            ProviderId.OpenAi => SoftwareSectionId.Codex,
+            ProviderId.Claude => SoftwareSectionId.Claude,
+            _ => SoftwareSectionId.Gemini
+        }, reauth: false);
+    }
+
+    /// <summary>The mini panel's gear: the dashboard, scrolled to its widget settings.</summary>
+    public void OpenWidgetSettings()
+    {
+        OpenDashboard();
+        _dashboard?.ScrollToSettings();
+    }
+
     public void OpenSignIn(SoftwareSection section) =>
         OpenSignIn(section.SignInProvider, section.Id, AuthCopy.IsReauth(section));
 
@@ -400,7 +424,7 @@ internal sealed class AppHost : IDisposable
                 _hoverY = y;
                 _haveHoverPoint = true;
             }
-            var model = GlanceUsage.From(_repo.Snapshot, Now(), Settings.ShowCursorOnDemand, Settings.ShowGrokOnDemand, Settings.HiddenWidgetBars, Settings.WidgetSectionOrder, Settings.GroupByLimit);
+            var model = GlanceUsage.From(_repo.Snapshot, Now(), Settings.ShowCursorOnDemand, Settings.ShowGrokOnDemand, Settings.HiddenWidgetBars, Settings.WidgetSectionOrder, Settings.GroupByLimit, Settings.OnlyUsageRemaining);
             var wasHidden = !_glance!.IsVisible;
             if (!SameGlance(_shownGlance, model))
             {

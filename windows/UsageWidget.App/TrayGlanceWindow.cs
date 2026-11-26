@@ -75,7 +75,8 @@ internal sealed class TrayGlanceWindow : Window
                 line.UsedPercent,
                 height: 4,
                 expectedUsedPercent: line.IsCapBar ? null : line.ExpectedUsedPercent,
-                capBar: line.IsCapBar));
+                capBar: line.IsCapBar,
+                shortWindow: line.ShortWindow));
             row.Children.Add(stack);
             _body.Children.Add(row);
         }

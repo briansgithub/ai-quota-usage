@@ -28,8 +28,11 @@ public static class UsedGradient
     public static Rgb8 MeterFill(UsageMeter meter, double used, double? expected) =>
         meter.IsCapBar ? CapFill(used)
         : LimitGrouping.Classify(meter) != LimitKind.Short ? Fill(used, expected)
-        : expected is null ? Mid
-        : PaceColor(expected.Value - used);
+        : ShortFill(used, expected);
+
+    /// <summary>Short-window (5-hour) fill: the pace gradient reversed, pale with no pace marker.</summary>
+    public static Rgb8 ShortFill(double used, double? expected) =>
+        expected is null ? Mid : PaceColor(expected.Value - used);
 
     public static Rgb8 Fill(double usedPercent, double? expectedUsedPercent)
     {
