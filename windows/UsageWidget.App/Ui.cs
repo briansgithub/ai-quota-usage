@@ -210,7 +210,7 @@ internal static class Ui
     public static FrameworkElement SectionCard(
         SoftwareSection section,
         long nowMs,
-        double percentPerWindow,
+        PaceRates paceRates,
         bool compact,
         Action<SoftwareSection> onSignIn,
         Action<SoftwareSection>? onSignOut,
@@ -259,7 +259,7 @@ internal static class Ui
             var manuals = section.ManualResets?.DisplayLine();
             if (!string.IsNullOrWhiteSpace(manuals))
                 stack.Children.Add(T(manuals, Theme.TextBrush, compact ? 11 : 13));
-            var pacing = PacingPlanner.ForSection(section, nowMs, percentPerWindow);
+            var pacing = PacingPlanner.ForSection(section, nowMs, paceRates);
             if (pacing is not null)
             {
                 stack.Children.Add(T(pacing.Line, Theme.PaceBrush(pacing.Urgency), compact ? 11 : 13, FontWeights.Medium));
@@ -770,7 +770,7 @@ internal sealed class MiniPanelWindow : Window
                     _body.Children.Add(Ui.SectionCard(
                         entry.Section,
                         nowMs,
-                        _host.Settings.PercentPerFiveHourWindow,
+                        _host.Settings.PaceRatesValue(),
                         compact: true,
                         _host.OpenSignIn,
                         _host.SignOutSection,
@@ -783,7 +783,7 @@ internal sealed class MiniPanelWindow : Window
         else
         {
             foreach (var section in filtered)
-                _body.Children.Add(Ui.SectionCard(section, nowMs, _host.Settings.PercentPerFiveHourWindow, compact: true, _host.OpenSignIn, _host.SignOutSection, () => _ = _host.RefreshNow()));
+                _body.Children.Add(Ui.SectionCard(section, nowMs, _host.Settings.PaceRatesValue(), compact: true, _host.OpenSignIn, _host.SignOutSection, () => _ = _host.RefreshNow()));
         }
         if (_body.Children.Count > 0 && _body.Children[^1] is FrameworkElement last)
             last.Margin = new Thickness(last.Margin.Left, last.Margin.Top, last.Margin.Right, 0);
@@ -800,6 +800,8 @@ internal sealed class DashboardWindow : Window
     private CheckBox? _groupByLimitCheck;
     private CheckBox? _showCursorOnDemand;
     private CheckBox? _showGrokOnDemand;
+    private readonly StackPanel _paceLines = new() { Margin = new Thickness(0, 2, 0, 4) };
+    private UsageSnapshot? _lastSnapshot;
 
     public DashboardWindow(AppHost host)
     {
@@ -859,6 +861,8 @@ internal sealed class DashboardWindow : Window
     public void Bind(UsageSnapshot snapshot, long nextRefreshAt, long nowMs, bool refreshing)
     {
         SyncOnDemandChecks();
+        _lastSnapshot = snapshot;
+        RenderPaceLines(nowMs);
         _status.Text = refreshing
             ? "Refreshing…"
             : $"{Ui.LastUpdated(snapshot.FetchedAtEpochMs)}  ·  {RefreshSchedule.FormatCountdown(RefreshSchedule.RemainingMs(nextRefreshAt, nowMs))}";
@@ -878,7 +882,7 @@ internal sealed class DashboardWindow : Window
         }
         _body.Children.Add(Ui.T("Background refresh every 15 minutes. All times America/New_York.", Theme.MutedBrush, 11));
         foreach (var section in OnDemandDisplay.Apply(sections, _host.Settings.ShowCursorOnDemand, _host.Settings.ShowGrokOnDemand))
-            _body.Children.Add(Ui.SectionCard(section, nowMs, _host.Settings.PercentPerFiveHourWindow, compact: false, _host.OpenSignIn, _host.SignOutSection, () => _ = _host.RefreshNow()));
+            _body.Children.Add(Ui.SectionCard(section, nowMs, _host.Settings.PaceRatesValue(), compact: false, _host.OpenSignIn, _host.SignOutSection, () => _ = _host.RefreshNow()));
         _body.Children.Add(Ui.T("Numbers come from each site’s own usage page using your sign-in cookie. Endpoints are undocumented and can break.", Theme.MutedBrush, 11));
     }
 
@@ -893,7 +897,14 @@ internal sealed class DashboardWindow : Window
         };
         var s = _host.Settings;
         var stack = new StackPanel();
-        var paceLabel = Ui.T($"Use this much of the weekly limit per 5-hour window: {s.PercentPerFiveHourWindow:0}%", Theme.MutedBrush, 12);
+        stack.Children.Add(Ui.T("Weekly % per 5-hour window", Theme.TextBrush, 13, FontWeights.SemiBold));
+        stack.Children.Add(Ui.Check("Learn from my usage", s.LearnPaceRate, v =>
+        {
+            s.LearnPaceRate = v;
+            RenderPaceLines(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        }));
+        stack.Children.Add(_paceLines);
+        var paceLabel = Ui.T($"Starting guess: {s.PercentPerFiveHourWindow:0}%", Theme.MutedBrush, 12);
         stack.Children.Add(paceLabel);
         var slider = new Slider
         {
@@ -907,7 +918,10 @@ internal sealed class DashboardWindow : Window
         slider.ValueChanged += (_, e) =>
         {
             s.PercentPerFiveHourWindow = e.NewValue;
-            paceLabel.Text = $"Use this much of the weekly limit per 5-hour window: {s.PercentPerFiveHourWindow:0}%";
+            paceLabel.Text = $"Starting guess: {s.PercentPerFiveHourWindow:0}%";
+            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            if (_lastSnapshot is { } snap) s.RelearnPaceRates(snap, now);
+            RenderPaceLines(now);
         };
         stack.Children.Add(slider);
         stack.Children.Add(Ui.T("Show on demand usage", Theme.TextBrush, 13, FontWeights.SemiBold));
@@ -958,6 +972,25 @@ internal sealed class DashboardWindow : Window
         stack.Children.Add(Ui.T($"Sign-in cookies are stored encrypted for this Windows user in {Paths.DataDir}", Theme.MutedBrush, 11));
         box.Content = stack;
         return box;
+    }
+
+    /// <summary>One line per learned model, e.g. "Codex 17% · from 340% of 5-hour use".</summary>
+    private void RenderPaceLines(long nowMs)
+    {
+        _paceLines.Children.Clear();
+        var s = _host.Settings;
+        if (!s.LearnPaceRate || _lastSnapshot is not { } snapshot) return;
+        var present = RatioLearner.Pairs(snapshot)
+            .Where(p => snapshot.Provider(p.Provider)?.MeterList.Any(m => m.Id == p.FiveId) == true)
+            .Select(p => p.Key)
+            .ToHashSet();
+        foreach (var e in s.PaceEstimates(snapshot, nowMs).Where(e => e.Samples > 0 || present.Contains(e.Pair)))
+        {
+            var line = e.Samples == 0
+                ? $"{e.Label}: learning (no data yet)"
+                : $"{e.Label} {Percent.Round(e.Rate)}% · from {Percent.Round(e.ObservedFivePoints)}% of 5-hour use";
+            _paceLines.Children.Add(Ui.T(line, Theme.MutedBrush, 11.5));
+        }
     }
 
     public void SyncAlwaysOnTop(bool value)

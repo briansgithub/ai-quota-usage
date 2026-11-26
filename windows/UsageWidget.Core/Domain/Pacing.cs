@@ -18,8 +18,13 @@ public static class PacingPolicy
     public const long CriticalSlackMs = 2L * 60 * 60 * 1000;
     public const double RemainingEps = 0.5;
 
+    /// <summary>Manual setting (starting guess) range.</summary>
     public static double ClampPercentPerWindow(double value) =>
         Math.Clamp(value, MinPercentPerWindow, MaxPercentPerWindow);
+
+    /// <summary>Range for any rate the planner uses, manual or learned (<see cref="RatioLearner"/>).</summary>
+    public static double ClampRate(double value) =>
+        Math.Clamp(value, RatioLearner.LearnedMin, RatioLearner.LearnedMax);
 }
 
 public enum PaceKind { FiveAndWeekly, WeeklyOnly }
@@ -64,7 +69,7 @@ public static class PacingPlanner
 {
     public static int WindowsNeeded(double remaining, double percentPerWindow)
     {
-        var p = PacingPolicy.ClampPercentPerWindow(percentPerWindow);
+        var p = PacingPolicy.ClampRate(percentPerWindow);
         if (remaining <= PacingPolicy.RemainingEps || p <= 0) return 0;
         return (int)Math.Ceiling(remaining / p);
     }
@@ -96,7 +101,7 @@ public static class PacingPlanner
         IReadOnlyList<ManualResetCredit>? manuals = null,
         string sectionId = "codex")
     {
-        var p = PacingPolicy.ClampPercentPerWindow(percentPerWindow);
+        var p = PacingPolicy.ClampRate(percentPerWindow);
         var state = FiveHourStateOf(fiveHourRemaining);
         var currentDeliverable = state == FiveHourWindowState.Active
             ? Math.Min(weeklyRemaining, (fiveHourRemaining ?? 0) / 100.0 * p)
@@ -179,7 +184,7 @@ public static class PacingPlanner
         long nowMs,
         double percentPerWindow = PacingPolicy.DefaultPercentPerWindow)
     {
-        var p = PacingPolicy.ClampPercentPerWindow(percentPerWindow);
+        var p = PacingPolicy.ClampRate(percentPerWindow);
         var windows = WindowsNeeded(PacingPolicy.ManualFullResetPercent, p);
         var timeNeeded = windows * PacingPolicy.WindowMs;
         return credits.Where(c => c.IsAvailable).Select(credit =>
@@ -203,7 +208,8 @@ public static class PacingPlanner
         }).ToList();
     }
 
-    public static PacingResult? ForSection(SoftwareSection section, long nowMs, double percentPerWindow = PacingPolicy.DefaultPercentPerWindow)
+    /// <summary><paramref name="rates"/> gives each model's learned weekly % per 5-hour window (<see cref="RatioLearner"/>).</summary>
+    public static PacingResult? ForSection(SoftwareSection section, long nowMs, PaceRates rates)
     {
         switch (section.Id)
         {
@@ -219,7 +225,7 @@ public static class PacingPlanner
                     five?.RemainingAmount(),
                     five?.ResetsAtEpochMs,
                     nowMs,
-                    percentPerWindow,
+                    rates.RateFor("codex"),
                     section.ManualResets?.CreditList,
                     section.Id.Wire());
             }
@@ -235,7 +241,7 @@ public static class PacingPlanner
                     five?.RemainingAmount(),
                     five?.ResetsAtEpochMs,
                     nowMs,
-                    percentPerWindow,
+                    rates.RateFor("claude"),
                     section.ManualResets?.CreditList,
                     section.Id.Wire());
             }

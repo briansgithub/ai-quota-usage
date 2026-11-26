@@ -189,7 +189,12 @@ public sealed record AlertPreferences(
     bool NotifyPacingMissed = true,
     bool QuietHoursEnabled = false,
     int QuietHoursStartHour = QuietHours.DefaultStartHour,
-    int QuietHoursEndHour = QuietHours.DefaultEndHour);
+    int QuietHoursEndHour = QuietHours.DefaultEndHour,
+    IReadOnlyDictionary<string, double>? LearnedRates = null)
+{
+    /// <summary>Per-model rates: learned (<see cref="RatioLearner"/>) where known, else <see cref="PercentPerWindow"/>.</summary>
+    public PaceRates Rates => new(PercentPerWindow, LearnedRates);
+}
 
 public enum AlertChannel { Restored, Pacing, Quota }
 
@@ -211,7 +216,7 @@ public static class UsageAlertEngine
     {
         var restored = prefs.NotifyUsageRestored ? ResetDetector.Detect(previous, current, nowMs) : Array.Empty<RestoredUsageEvent>();
         var sections = UsageSections.From(current, nowMs);
-        var pacing = sections.Select(s => PacingPlanner.ForSection(s, nowMs, prefs.PercentPerWindow)).Where(p => p is not null).Cast<PacingResult>().ToList();
+        var pacing = sections.Select(s => PacingPlanner.ForSection(s, nowMs, prefs.Rates)).Where(p => p is not null).Cast<PacingResult>().ToList();
 
         var candidates = new List<AlertToPost>();
         if (prefs.NotifyUsageRestored)
