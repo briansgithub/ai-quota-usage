@@ -18,6 +18,7 @@ import androidx.glance.LocalContext
 import androidx.glance.LocalSize
 import androidx.glance.currentState
 import androidx.glance.action.clickable
+import androidx.glance.appwidget.AndroidRemoteViews
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
@@ -63,8 +64,6 @@ import com.usagewidget.domain.PacingPlanner
 import com.usagewidget.domain.PacingPolicy
 import com.usagewidget.domain.ProviderId
 import com.usagewidget.domain.ProviderStatus
-import com.usagewidget.domain.ResetEmphasis
-import com.usagewidget.domain.ResetUrgency
 import com.usagewidget.domain.SoftwareSection
 import com.usagewidget.domain.SoftwareSectionId
 import com.usagewidget.domain.UsageMeter
@@ -151,7 +150,7 @@ private fun WidgetContent(snapshot: UsageSnapshot) {
                 when (row) {
                     is WidgetRow.Heading -> GroupHeader(row.title, row.software)
                     is WidgetRow.Meter -> MeterGlanceRow(row, now, size.width)
-                    is WidgetRow.Reset -> ResetCaption(row, now)
+                    is WidgetRow.Reset -> ResetCaption(row)
                     is WidgetRow.Manual -> Text(
                         row.text,
                         modifier = GlanceModifier.padding(start = if (row.indented) 8.dp else 0.dp),
@@ -396,30 +395,17 @@ private fun GroupHeader(title: String, software: Boolean) {
 }
 
 @Composable
-private fun ResetCaption(row: WidgetRow.Reset, now: Long) {
-    val urgency = ResetEmphasis.of(row.at, now)
-    val tint = when (urgency) {
-        ResetUrgency.RELAXED -> TextOn
-        ResetUrgency.SOON -> Bright
-        ResetUrgency.NEAR -> Amber
-        ResetUrgency.IMMINENT -> Orange
-    }
+private fun ResetCaption(row: WidgetRow.Reset) {
+    val context = LocalContext.current
     val time = NyTime.formatResetTime(row.at)
     Row(
         modifier = GlanceModifier.padding(start = if (row.indented) 8.dp else 0.dp),
-        verticalAlignment = Alignment.Bottom
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            row.label?.let { "$it $time" } ?: time,
-            style = TextStyle(color = Muted, fontSize = 11.sp)
-        )
-        Text(
-            "  ${NyTime.formatResetRelative(row.at, now)}",
-            style = TextStyle(
-                color = tint,
-                fontSize = if (urgency == ResetUrgency.IMMINENT) 12.sp else 11.sp,
-                fontWeight = if (urgency == ResetUrgency.RELAXED) FontWeight.Normal else FontWeight.Bold
-            )
+        Text(row.label?.let { "$it $time" } ?: time, style = TextStyle(color = Muted, fontSize = 11.sp))
+        AndroidRemoteViews(
+            remoteViews = ResetCountdown.remoteViews(context, row.at),
+            modifier = GlanceModifier.padding(start = 6.dp)
         )
     }
 }

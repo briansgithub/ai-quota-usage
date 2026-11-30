@@ -51,7 +51,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.usagewidget.domain.NyTimeAgo
 import com.usagewidget.domain.PaceWindows
 import com.usagewidget.domain.PacingPolicy
@@ -293,6 +296,17 @@ private val WidgetBright = Color(0xFFF5F5F5)
 /** Compose mirror of the Glance widget's row rendering in [com.usagewidget.widget.UsageGlanceWidget]. */
 @Composable
 private fun WidgetPreview(rows: List<WidgetRow>, nowMs: Long, onSignIn: (String) -> Unit) {
+    val clock = remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val now = System.currentTimeMillis()
+                clock.longValue = now
+                delay(60_000L - now % 60_000L)
+            }
+        }
+    }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(WidgetChrome).padding(12.dp)
     ) {
@@ -308,7 +322,7 @@ private fun WidgetPreview(rows: List<WidgetRow>, nowMs: Long, onSignIn: (String)
                     fontWeight = FontWeight.Bold
                 )
                 is WidgetRow.Meter -> PreviewMeter(row, nowMs)
-                is WidgetRow.Reset -> PreviewReset(row, nowMs)
+                is WidgetRow.Reset -> PreviewReset(row, clock.longValue)
                 is WidgetRow.Manual -> Text(
                     row.text,
                     modifier = Modifier.padding(start = if (row.indented) 8.dp else 0.dp),

@@ -34,4 +34,5 @@
     <string name="show_on_demand">Show on demand usage</string>
     <string name="show_on_demand_cursor">Cursor</string>
     <string name="show_on_demand_grok">Grok Bot</string>
+    <string name="widget_reset_due">due</string>
 </resources>
