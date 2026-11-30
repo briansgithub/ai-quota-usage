@@ -92,7 +92,7 @@ fun DisplaySettings(
         }
         SettingsGroup(
             title = "Widget layout",
-            hint = "Group by software, or show long limits first. Within each limit group, usage behind pace comes first."
+            hint = "Show long limits first, then short limits ordered from furthest behind to furthest ahead of even pace."
         ) {
             ChipRow {
                 ToggleChip("Group by limit length", display.groupByLimit, onGroupByLimit)

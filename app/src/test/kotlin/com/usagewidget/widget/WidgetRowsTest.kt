@@ -98,6 +98,29 @@ class WidgetRowsTest {
         assertEquals("3rd-party", (singleRows[2] as WidgetRow.Meter).title)
     }
 
+    @Test fun thirdPartyBarKeepsItsGeminiHeadingWhenPaceSeparatesItFromGoogle() {
+        val hour = 3_600_000L
+        val now = 100 * hour
+        val reset = now + 2 * hour
+        val gemini = SoftwareSection(
+            SoftwareSectionId.GEMINI, ProviderId.GEMINI, ProviderStatus.OK,
+            meters = listOf(
+                meter("gemini.gemini-5h", "Gemini 5-hour", reset).copy(usedPercent = 90.0),
+                meter("gemini.3p-5h", "Third-party 5-hour", reset).copy(usedPercent = 15.0)
+            )
+        )
+        val codex = SoftwareSection(
+            SoftwareSectionId.CODEX, ProviderId.OPENAI, ProviderStatus.OK,
+            meters = listOf(meter("openai.five_hour", "5-hour", reset))
+        )
+        val rows = widgetRows(listOf(gemini, codex), nowMs = now, groupByLimit = true)
+        val bars = rows.filterIsInstance<WidgetRow.Meter>()
+        assertEquals(listOf("gemini.3p-5h", "openai.five_hour", "gemini.gemini-5h"), bars.map { it.meter.id })
+        assertEquals(listOf("5h", "Gemini"), rows.filterIsInstance<WidgetRow.Heading>().map { it.title })
+        assertEquals(WidgetRow.Heading("Gemini", software = true), rows[rows.indexOf(bars.first()) - 1])
+        assertEquals("3rd-party", bars.first().title)
+    }
+
     @Test fun manualResetCreditsAppearOnWeeklyCaptionInBothLayouts() {
         val expiry = Instant.parse("2026-11-12T02:00:00Z").toEpochMilli()
         val section = SoftwareSection(
