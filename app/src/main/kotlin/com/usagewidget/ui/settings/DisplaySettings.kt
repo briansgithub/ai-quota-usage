@@ -63,7 +63,7 @@ fun DisplaySettings(
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         SettingsGroup(
             title = "On-demand spend",
-            hint = "Dollar-cap bars, in the app and on the widget."
+            hint = "Show spending caps in the preview and on the home-screen widget."
         ) {
             ChipRow {
                 ToggleChip("Cursor", display.showCursorOnDemand, onShowCursorOnDemand)
@@ -72,7 +72,7 @@ fun DisplaySettings(
         }
         SettingsGroup(
             title = "Usage left",
-            hint = "Hide bars with weekly or monthly quota used up, and that model's 5-hour bar. On-demand bars follow their own toggle. Keep reset times still shows when those hidden models come back."
+            hint = "Hide spent weekly or monthly quotas, their 5-hour bars, and used-up spending caps. Keep reset times shows when those quotas return."
         ) {
             ChipRow {
                 ToggleChip(

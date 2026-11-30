@@ -20,8 +20,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -41,7 +44,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,9 +58,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -94,11 +102,11 @@ import com.usagewidget.widget.PaceBarBitmap
 import com.usagewidget.widget.WidgetRow
 import com.usagewidget.widget.widgetRowsFor
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
- * One page: widget settings first, then a live preview of the home-screen widget built from
- * the same rows ([widgetRowsFor]) and bar renderer ([PaceBarBitmap]), so every visibility,
- * order, usage-left and group-by-limit setting shows here exactly as on the widget.
+ * The dashboard keeps widget settings alongside a preview using the same rows
+ * ([widgetRowsFor]) and bar renderer ([PaceBarBitmap]) as the home screen.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -115,10 +123,12 @@ fun DashboardScreen(
     val alerts by viewModel.alertPreferences.collectAsStateWithLifecycle()
     val display by viewModel.displayPreferences.collectAsStateWithLifecycle()
     val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    var settingsExpanded by rememberSaveable { mutableStateOf(false) }
     val pullToRefreshState = rememberPullToRefreshState()
-    // The widget's gear opens the app with settingsOpen: settings are at the top of the page.
     LaunchedEffect(settingsOpen) {
         if (settingsOpen) {
+            settingsExpanded = true
             scroll.scrollTo(0)
             onSettingsChange(false)
         }
@@ -131,6 +141,12 @@ fun DashboardScreen(
                 title = { Text("Usage") },
                 actions = {
                     RefreshAction(refreshing = refreshing, onRefresh = viewModel::refresh)
+                    IconButton(onClick = {
+                        settingsExpanded = true
+                        scope.launch { scroll.animateScrollTo(0) }
+                    }) {
+                        Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.open_widget_settings))
+                    }
                     IconButton(onClick = onOpenDiagnostics) {
                         Icon(Icons.Outlined.NotificationsNone, contentDescription = "Alerts and diagnostics")
                     }
@@ -170,19 +186,22 @@ fun DashboardScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Card {
-                    Text("Widget settings", style = MaterialTheme.typography.titleLarge, color = CursorText)
-                    DisplaySettings(
-                        display = display,
-                        onShowCursorOnDemand = viewModel::setShowCursorOnDemand,
-                        onShowGrokOnDemand = viewModel::setShowGrokOnDemand,
-                        onOnlyUsageRemaining = viewModel::setOnlyUsageRemaining,
-                        onKeepResetTimes = viewModel::setKeepResetTimes,
-                        onGroupByLimit = viewModel::setGroupByLimit,
-                        onWidgetBar = viewModel::setWidgetBarVisible,
-                        onMoveWidgetSection = viewModel::moveWidgetSection
+                    WidgetSettingsHeader(
+                        expanded = settingsExpanded,
+                        onClick = { settingsExpanded = !settingsExpanded }
                     )
-                    Accounts(sections, onSignIn = onSignIn, onSignOut = { viewModel.signOut(it) })
-                    TextButton(onClick = onOpenDiagnostics) { Text("Alerts and diagnostics") }
+                    if (settingsExpanded) {
+                        DisplaySettings(
+                            display = display,
+                            onShowCursorOnDemand = viewModel::setShowCursorOnDemand,
+                            onShowGrokOnDemand = viewModel::setShowGrokOnDemand,
+                            onOnlyUsageRemaining = viewModel::setOnlyUsageRemaining,
+                            onKeepResetTimes = viewModel::setKeepResetTimes,
+                            onGroupByLimit = viewModel::setGroupByLimit,
+                            onWidgetBar = viewModel::setWidgetBarVisible,
+                            onMoveWidgetSection = viewModel::moveWidgetSection
+                        )
+                    }
                 }
                 StatusLines(snapshot, sections, nextRefreshAt, now)
                 Text(
@@ -197,6 +216,10 @@ fun DashboardScreen(
                     nowMs = now,
                     onSignIn = { wire -> ProviderId.entries.firstOrNull { it.wireName == wire }?.let(onSignIn) }
                 )
+                Card {
+                    Accounts(sections, onSignIn = onSignIn, onSignOut = viewModel::signOut)
+                    TextButton(onClick = onOpenDiagnostics) { Text("Alerts and diagnostics") }
+                }
                 Text(
                     text = "Numbers come from each site’s own usage page using your sign-in cookie. Endpoints are undocumented and can break.",
                     style = MaterialTheme.typography.bodySmall,
@@ -205,6 +228,31 @@ fun DashboardScreen(
                 Spacer(Modifier.height(24.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun WidgetSettingsHeader(expanded: Boolean, onClick: () -> Unit) {
+    val expansion = stringResource(if (expanded) R.string.widget_settings_expanded else R.string.widget_settings_collapsed)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .semantics { stateDescription = expansion }
+            .clickable(role = Role.Button, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            stringResource(R.string.widget_settings),
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.titleLarge,
+            color = CursorText
+        )
+        Icon(
+            if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+            contentDescription = null,
+            tint = CursorText
+        )
     }
 }
 

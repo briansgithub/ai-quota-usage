@@ -5,6 +5,8 @@ import com.usagewidget.domain.FetchAttempt
 import com.usagewidget.domain.FetchOutcome
 import com.usagewidget.domain.ManualResetCredit
 import com.usagewidget.domain.ManualResets
+import com.usagewidget.domain.MeterBarKind
+import com.usagewidget.domain.MeterIds
 import com.usagewidget.domain.PaceRates
 import com.usagewidget.domain.ProviderId
 import com.usagewidget.domain.ProviderResult
@@ -158,6 +160,37 @@ class WidgetRowsTest {
         val filtered = section.copy(meters = listOf(weekly))
         val rows = widgetRows(listOf(filtered), nowMs = 0, pacingSections = listOf(section))
         assertEquals(12 * hour, rows.filterIsInstance<WidgetRow.Meter>().single().slackMs)
+    }
+
+    @Test fun thePreviewAndWidgetRowsUseBothOnDemandTogglesAndPerBarVisibility() {
+        val cursorCap = "cursor.on_demand"
+        val grokCap = MeterIds.GROK_ON_DEMAND
+        val snapshot = UsageSnapshot(
+            fetchedAtEpochMs = 1,
+            providers = listOf(
+                ProviderSnapshot("cursor", "Cursor", "OK", meters = listOf(
+                    UsageMeter("cursor.models", "Models", usedPercent = 20.0),
+                    UsageMeter(MeterIds.GROK, "Weekly", usedPercent = 30.0),
+                    UsageMeter(cursorCap, "Cursor on-demand", usedPercent = 40.0, barKind = MeterBarKind.CAP),
+                    UsageMeter(grokCap, "Grok Bot on-demand", usedPercent = 50.0, barKind = MeterBarKind.CAP)
+                ))
+            )
+        )
+
+        fun visibleCaps(preferences: DisplayPreferences) =
+            widgetRowsFor(snapshot, preferences, PaceRates(), nowMs = 1)
+                .filterIsInstance<WidgetRow.Meter>()
+                .map { it.meter }
+                .filter { it.isCapBar }
+                .map { it.id }
+
+        val display = DisplayPreferences(onlyUsageRemaining = true)
+        assertEquals(listOf(cursorCap, grokCap), visibleCaps(display))
+        assertEquals(listOf(grokCap), visibleCaps(display.copy(showCursorOnDemand = false)))
+        assertEquals(listOf(cursorCap), visibleCaps(display.copy(showGrokOnDemand = false)))
+        assertEquals(emptyList<String>(), visibleCaps(display.copy(
+            showCursorOnDemand = false, hiddenWidgetBars = setOf(grokCap)
+        )))
     }
 
     @Test fun cachedPercentagesStayNonnegativeAfterANetworkFailure() {
