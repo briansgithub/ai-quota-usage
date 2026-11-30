@@ -5,6 +5,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -21,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Warning
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -32,6 +35,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,6 +50,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +65,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.usagewidget.R
 import com.usagewidget.domain.NyTimeAgo
 import com.usagewidget.domain.PaceWindows
 import com.usagewidget.domain.PacingPolicy
@@ -104,6 +115,7 @@ fun DashboardScreen(
     val alerts by viewModel.alertPreferences.collectAsStateWithLifecycle()
     val display by viewModel.displayPreferences.collectAsStateWithLifecycle()
     val scroll = rememberScrollState()
+    val pullToRefreshState = rememberPullToRefreshState()
     // The widget's gear opens the app with settingsOpen: settings are at the top of the page.
     LaunchedEffect(settingsOpen) {
         if (settingsOpen) {
@@ -118,9 +130,7 @@ fun DashboardScreen(
             TopAppBar(
                 title = { Text("Usage") },
                 actions = {
-                    IconButton(onClick = { viewModel.refresh() }) {
-                        Icon(Icons.Outlined.Refresh, contentDescription = "Refresh")
-                    }
+                    RefreshAction(refreshing = refreshing, onRefresh = viewModel::refresh)
                     IconButton(onClick = onOpenDiagnostics) {
                         Icon(Icons.Outlined.NotificationsNone, contentDescription = "Alerts and diagnostics")
                     }
@@ -135,7 +145,17 @@ fun DashboardScreen(
     ) { padding ->
         PullToRefreshBox(
             isRefreshing = refreshing,
-            onRefresh = { viewModel.refresh() },
+            onRefresh = { if (!refreshing) viewModel.refresh() },
+            state = pullToRefreshState,
+            indicator = {
+                if (!refreshing) {
+                    PullToRefreshDefaults.Indicator(
+                        state = pullToRefreshState,
+                        isRefreshing = false,
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
+                }
+            },
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
@@ -184,6 +204,27 @@ fun DashboardScreen(
                 )
                 Spacer(Modifier.height(24.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun RefreshAction(refreshing: Boolean, onRefresh: () -> Unit) {
+    if (refreshing) {
+        val label = stringResource(R.string.refreshing_usage)
+        Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(24.dp).semantics {
+                    contentDescription = label
+                    liveRegion = LiveRegionMode.Polite
+                },
+                color = CursorBar,
+                strokeWidth = 2.dp
+            )
+        }
+    } else {
+        IconButton(onClick = onRefresh) {
+            Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.refresh))
         }
     }
 }

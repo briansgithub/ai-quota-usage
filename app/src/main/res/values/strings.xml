@@ -4,6 +4,7 @@
     <string name="widget_description">Cursor, Grok Bot, Codex, and Claude usage, grouped by product. Resize or scroll to see every limit.</string>
     <string name="sign_in_again">Sign in again</string>
     <string name="refresh">Refresh</string>
+    <string name="refreshing_usage">Refreshing usage</string>
     <string name="last_updated">Last updated</string>
     <string name="diagnostics">Diagnostics</string>
     <string name="copy_diagnostics">Copy diagnostics</string>
