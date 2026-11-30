@@ -59,6 +59,33 @@ public class WidgetRowsTest
     }
 
     [Fact]
+    public void ThirdPartyStaysUnderGeminiWhenPaceSeparatesTheBars()
+    {
+        var now = 100 * Hour;
+        var reset = now + 2 * Hour;
+        var snapshot = new UsageSnapshot(now, Providers: new[]
+        {
+            new ProviderSnapshot("gemini", "Gemini", "OK", Meters: new[]
+            {
+                M("gemini.gemini-5h", "Gemini 5-hour", reset) with { UsedPercent = 90 },
+                M("gemini.3p-5h", "Third-party 5-hour", reset) with { UsedPercent = 15 }
+            }),
+            new ProviderSnapshot("openai", "Codex", "OK", Meters: new[]
+            {
+                M("openai.five_hour", "5-hour", reset)
+            })
+        });
+        var display = new WidgetDisplay(GroupByLimit: true);
+        var rows = WidgetRows.For(snapshot, display, new PaceRates(), now).ToList();
+        var bars = rows.OfType<WidgetRow.Meter>().ToArray();
+
+        Assert.Equal(new[] { "gemini.3p-5h", "openai.five_hour", "gemini.gemini-5h" }, bars.Select(bar => bar.Value.Id));
+        Assert.Equal(new WidgetRow.Heading("Gemini", Software: true), rows[rows.IndexOf(bars[0]) - 1]);
+        Assert.Equal("3rd-party", bars[0].Title);
+        Assert.Equal(new[] { 15, 40, 90 }, GlanceUsage.From(snapshot, now, display).Lines.Select(line => line.UsedPercent));
+    }
+
+    [Fact]
     public void ManualResetCountAndExpiryAppearOnceAcrossGroups()
     {
         var expiry = DateTimeOffset.Parse("2026-11-12T02:00:00Z").ToUnixTimeMilliseconds();

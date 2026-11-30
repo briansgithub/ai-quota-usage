@@ -73,9 +73,8 @@ public static class LimitGrouping
     }
 
     /// <summary>
-    /// Used-% minus even-pace expected-% (the widget's own bar-color delta, see <see cref="UsedGradient"/>);
-    /// negative means behind even pace (less used than the clock allows, red bar). Null when
-    /// there is no pace marker: spend caps, unknown windows, or no used figure.
+    /// Used-% minus the even-pace expected-%. A negative delta means less quota has been used
+    /// than the elapsed share of the window. Null when there is no pace marker.
     /// </summary>
     public static double? PaceDelta(UsageMeter meter, long nowMs)
     {
@@ -99,11 +98,10 @@ public static class LimitGrouping
         Group(sections, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
 
     /// <summary>
-    /// Groups are ordered Long, Short, then NoData. Within a group, software are ordered by
-    /// their most-behind bar (lowest <see cref="PaceDelta"/>; software with no pace data last),
-    /// ties keeping the incoming <paramref name="sections"/> order. Within a software, bars behind
-    /// even pace come first, then bars on or ahead of pace, then bars without pace data, each
-    /// keeping their original order.
+    /// Groups are ordered Long, Short, then NoData. Long windows keep software together and
+    /// order software by its lowest <see cref="PaceDelta"/>. Short windows order individual
+    /// bars by pace across all software, combining adjacent bars from the same software.
+    /// Ties keep the incoming order, and bars without pace data sort last.
     /// </summary>
     public static IReadOnlyList<LimitGroup> Group(IReadOnlyList<SoftwareSection> sections, long nowMs)
     {
@@ -118,17 +116,14 @@ public static class LimitGrouping
                 noData.Add(new LimitGroupEntry(section, Array.Empty<UsageMeter>(), Primary: true));
                 continue;
             }
-            var shortMeters = new List<UsageMeter>();
             var longMeters = new List<UsageMeter>();
             foreach (var meter in section.MeterList)
             {
                 if (Classify(meter) == LimitKind.Short)
-                    shortMeters.Add(meter);
+                    shortEntries.Add(new LimitGroupEntry(section, new[] { meter }, Primary: false));
                 else
                     longMeters.Add(meter);
             }
-            if (shortMeters.Count > 0)
-                shortEntries.Add(new LimitGroupEntry(section, ByPace(shortMeters, nowMs), Primary: false));
             if (longMeters.Count > 0)
                 longEntries.Add(new LimitGroupEntry(section, ByPace(longMeters, nowMs), Primary: false));
         }
@@ -151,13 +146,26 @@ public static class LimitGrouping
 
         // Long first: card-level lines (primary) land under each software's first displayed entry.
         var orderedLong = Ordered(longEntries);
-        var orderedShort = Ordered(shortEntries);
+        var orderedShort = MergeAdjacentSoftware(Ordered(shortEntries));
 
         var groups = new List<LimitGroup>(3);
         if (orderedLong.Count > 0) groups.Add(new LimitGroup(LimitKind.Long, orderedLong));
         if (orderedShort.Count > 0) groups.Add(new LimitGroup(LimitKind.Short, orderedShort));
         if (noData.Count > 0) groups.Add(new LimitGroup(LimitKind.NoData, noData));
         return groups;
+    }
+
+    private static IReadOnlyList<LimitGroupEntry> MergeAdjacentSoftware(IReadOnlyList<LimitGroupEntry> entries)
+    {
+        var merged = new List<LimitGroupEntry>();
+        foreach (var entry in entries)
+        {
+            if (merged.LastOrDefault() is { } previous && previous.Section.Id == entry.Section.Id)
+                merged[^1] = previous with { Meters = previous.Meters.Concat(entry.Meters).ToArray() };
+            else
+                merged.Add(entry);
+        }
+        return merged;
     }
 
     private static IReadOnlyList<UsageMeter> ByPace(List<UsageMeter> meters, long nowMs) =>

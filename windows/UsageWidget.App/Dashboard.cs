@@ -275,7 +275,7 @@ internal sealed class DisplaySettingsPanel : StackPanel
 
         Children.Add(SectionHeader(
             "WIDGET LAYOUT",
-            "Group by software, or show long limits first. Within each limit group, usage behind pace comes first.",
+            "Show long limits first, then short limits ordered from furthest behind to furthest ahead of even pace.",
             top: 10));
         var layout = PillRow();
         layout.Children.Add(TogglePill("Group by limit length", Settings.GroupByLimit, v => Settings.GroupByLimit = v));
