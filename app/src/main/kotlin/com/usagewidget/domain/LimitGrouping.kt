@@ -65,7 +65,7 @@ object LimitGrouping {
      */
     fun paceDelta(meter: UsageMeter, nowMs: Long): Double? {
         if (meter.isCapBar) return null
-        val used = meter.usedPercent ?: meter.displayUsedPercent?.toDouble() ?: return null
+        val used = meter.usedAmount() ?: return null
         val expected = PaceWindows.expectedUsedPercent(meter, nowMs) ?: return null
         return used - expected
     }

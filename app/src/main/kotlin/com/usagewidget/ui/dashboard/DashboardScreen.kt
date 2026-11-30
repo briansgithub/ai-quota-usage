@@ -363,7 +363,7 @@ private fun PreviewMeter(row: WidgetRow.Meter, nowMs: Long) {
             val widthPx = with(density) { maxWidth.roundToPx() }.coerceAtLeast(8)
             val heightPx = with(density) { 7.dp.roundToPx() }.coerceAtLeast(4)
             val meter = row.meter
-            val used = meter.usedPercent ?: meter.displayUsedPercent?.toDouble() ?: 0.0
+            val used = meter.usedAmount() ?: 0.0
             val expected = if (meter.isCapBar) null else PaceWindows.expectedUsedPercent(meter, nowMs)
             val bitmap = remember(meter, expected, widthPx, heightPx) {
                 PaceBarBitmap.render(used, expected, widthPx, heightPx, meter).asImageBitmap()

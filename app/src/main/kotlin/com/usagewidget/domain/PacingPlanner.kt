@@ -280,12 +280,12 @@ object PacingPlanner {
             SoftwareSectionId.CODEX -> {
                 val five = section.meters.find { it.id == "openai.five_hour" }
                 val weekly = section.meters.find { it.id == "openai.weekly" }
-                val remaining = weekly.remainingAmount() ?: return null
-                val resetAt = weekly?.resetsAtEpochMs ?: return null
+                val remaining = weekly?.remainingAmount() ?: return null
+                val resetAt = weekly.resetsAtEpochMs ?: return null
                 planFiveAndWeekly(
                     weeklyRemaining = remaining,
                     weeklyResetEpochMs = resetAt,
-                    fiveHourRemaining = five.remainingAmount(),
+                    fiveHourRemaining = five?.remainingAmount(),
                     fiveHourResetEpochMs = five?.resetsAtEpochMs,
                     nowMs = nowMs,
                     percentPerWindow = rates.rateFor("codex"),
@@ -296,12 +296,12 @@ object PacingPlanner {
             SoftwareSectionId.CLAUDE -> {
                 val five = section.meters.find { it.id == "claude.five_hour" }
                 val weekly = section.meters.find { it.id == "claude.weekly" }
-                val remaining = weekly.remainingAmount() ?: return null
-                val resetAt = weekly?.resetsAtEpochMs ?: return null
+                val remaining = weekly?.remainingAmount() ?: return null
+                val resetAt = weekly.resetsAtEpochMs ?: return null
                 planFiveAndWeekly(
                     weeklyRemaining = remaining,
                     weeklyResetEpochMs = resetAt,
-                    fiveHourRemaining = five.remainingAmount(),
+                    fiveHourRemaining = five?.remainingAmount(),
                     fiveHourResetEpochMs = five?.resetsAtEpochMs,
                     nowMs = nowMs,
                     percentPerWindow = rates.rateFor("claude"),
@@ -312,8 +312,8 @@ object PacingPlanner {
             SoftwareSectionId.GROK_BOT -> {
                 val meter = section.meters.find { it.id == "cursor.grok_bot" }
                     ?: section.meters.firstOrNull()
-                val remaining = meter.remainingAmount() ?: return null
-                val resetAt = meter?.resetsAtEpochMs ?: return null
+                val remaining = meter?.remainingAmount() ?: return null
+                val resetAt = meter.resetsAtEpochMs ?: return null
                 planWeeklyOnly(
                     remaining = remaining,
                     resetAtEpochMs = resetAt,
@@ -325,8 +325,8 @@ object PacingPlanner {
             SoftwareSectionId.CURSOR -> {
                 val models = section.meters.find { it.id == "cursor.models" }
                 val plan = section.meters.find { it.id == "cursor.plan_reset" }
-                val remaining = models.remainingAmount() ?: return null
-                val resetAt = plan?.resetsAtEpochMs ?: models?.resetsAtEpochMs ?: return null
+                val remaining = models?.remainingAmount() ?: return null
+                val resetAt = plan?.resetsAtEpochMs ?: models.resetsAtEpochMs ?: return null
                 planWeeklyOnly(
                     remaining = remaining,
                     resetAtEpochMs = resetAt,
@@ -378,9 +378,4 @@ object PacingPlanner {
     private fun roundPct(value: Double): Int = value.roundToInt().coerceAtLeast(0)
 
     private fun formatDur(ms: Long): String = NyTime.formatDuration(ms)
-
-    private fun UsageMeter?.remainingAmount(): Double? {
-        if (this == null) return null
-        return remainingPercent ?: usedPercent?.let { (100.0 - it).coerceAtLeast(0.0) }
-    }
 }

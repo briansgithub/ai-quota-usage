@@ -1,15 +1,24 @@
 package com.usagewidget.widget
 
+import com.usagewidget.domain.DisplayPreferences
+import com.usagewidget.domain.FetchAttempt
+import com.usagewidget.domain.FetchOutcome
 import com.usagewidget.domain.ManualResetCredit
 import com.usagewidget.domain.ManualResets
+import com.usagewidget.domain.PaceRates
 import com.usagewidget.domain.ProviderId
+import com.usagewidget.domain.ProviderResult
+import com.usagewidget.domain.ProviderSnapshot
+import com.usagewidget.domain.SnapshotMerger
 import com.usagewidget.domain.ProviderStatus
 import com.usagewidget.domain.SoftwareSection
 import com.usagewidget.domain.SoftwareSectionId
 import com.usagewidget.domain.UsageMeter
 import com.usagewidget.domain.UsageRemaining
+import com.usagewidget.domain.UsageSnapshot
 import java.time.Instant
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WidgetRowsTest {
@@ -149,6 +158,33 @@ class WidgetRowsTest {
         val filtered = section.copy(meters = listOf(weekly))
         val rows = widgetRows(listOf(filtered), nowMs = 0, pacingSections = listOf(section))
         assertEquals(12 * hour, rows.filterIsInstance<WidgetRow.Meter>().single().slackMs)
+    }
+
+    @Test fun cachedPercentagesStayNonnegativeAfterANetworkFailure() {
+        val fetched = Instant.parse("2026-11-30T18:00:00Z").toEpochMilli()
+        val first = meter("openai.five_hour", "5-hour", fetched + 3_600_000).copy(usedPercent = -5.0)
+        val second = meter("openai.weekly", "Weekly", fetched + 604_800_000).copy(
+            usedPercent = null, remainingPercent = -2.0
+        )
+        val original = UsageSnapshot(
+            fetchedAtEpochMs = fetched,
+            providers = listOf(ProviderSnapshot("openai", "Codex", "OK", meters = listOf(first, second)))
+        )
+        val cached = requireNotNull(WidgetGlanceState.decodeSnapshot(WidgetGlanceState.encodeSnapshot(original)))
+        val current = fetched + 900_000
+        val failure = ProviderResult.Failure(
+            "Offline", attempts = listOf(FetchAttempt.of(current, SoftwareSectionId.CODEX, FetchOutcome.NETWORK))
+        )
+        val failed = SnapshotMerger.merge(
+            cached, listOf(SnapshotMerger.ProviderRound(ProviderId.OPENAI, failure, signedIn = true)), current
+        )
+
+        val rows = widgetRowsFor(failed, DisplayPreferences(), PaceRates(), current)
+            .filterIsInstance<WidgetRow.Meter>()
+        assertEquals(listOf("0% used", "100% used"), rows.map { it.meter.usedLabel() })
+        assertEquals(listOf("100% left", "0% left"), rows.map { it.meter.remainingLabel() })
+        assertTrue(rows.all { it.stale })
+        assertEquals(listOf(first, second), failed.health(SoftwareSectionId.CODEX).lastGoodMeters)
     }
 
     @Test fun distinctPlanResetIsVisibleEvenWithoutBars() {

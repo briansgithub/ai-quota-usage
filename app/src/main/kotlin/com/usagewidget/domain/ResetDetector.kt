@@ -135,11 +135,7 @@ object ResetDetector {
         return out
     }
 
-    private fun remainingOf(meter: UsageMeter?): Double? {
-        if (meter == null) return null
-        return meter.remainingPercent
-            ?: meter.usedPercent?.let { (100.0 - it).coerceAtLeast(0.0) }
-    }
+    private fun remainingOf(meter: UsageMeter?): Double? = meter?.remainingAmount()
 
     private fun hourBucket(nowMs: Long): Long = nowMs / 3_600_000L * 3_600_000L
 }

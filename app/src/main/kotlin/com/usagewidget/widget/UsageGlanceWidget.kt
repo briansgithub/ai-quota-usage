@@ -485,7 +485,7 @@ private fun GlancePaceBar(
     val density = context.resources.displayMetrics.density
     val widthPx = (tileWidth.value * density).toInt().coerceAtLeast(8)
     val heightPx = (7f * density).toInt().coerceAtLeast(4)
-    val used = meter.usedPercent ?: meter.displayUsedPercent?.toDouble() ?: 0.0
+    val used = meter.usedAmount() ?: 0.0
     val expected = if (meter.isCapBar) null else PaceWindows.expectedUsedPercent(meter, nowMs)
     val bitmap = PaceBarBitmap.render(used, expected, widthPx, heightPx, meter)
     Image(
