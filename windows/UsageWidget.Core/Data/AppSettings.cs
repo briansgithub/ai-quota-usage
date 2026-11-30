@@ -102,7 +102,7 @@ public sealed class AppSettings
         set { if (_state.OnlyUsageRemaining != value) Set(s => s with { OnlyUsageRemaining = value }); }
     }
 
-    /// <summary>Everything that shapes the mini panel rows and the dashboard preview.</summary>
+    /// <summary>Display settings shared by the mini panel, dashboard preview, and tray popup.</summary>
     public WidgetDisplay WidgetDisplayValue() => new(
         ShowCursorOnDemand,
         ShowGrokOnDemand,

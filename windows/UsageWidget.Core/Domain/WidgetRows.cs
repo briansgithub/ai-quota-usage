@@ -8,7 +8,8 @@ public abstract record WidgetRow
     public sealed record Heading(string Title, bool Software = false) : WidgetRow;
     public sealed record Reset(long At, string? Label = null, bool Indented = false) : WidgetRow;
     public sealed record Manual(string Text, bool Indented) : WidgetRow;
-    public sealed record Meter(UsageMeter Value, string Title, bool Stale, bool Indented, long? SlackMs = null) : WidgetRow;
+    public sealed record Meter(SoftwareSectionId Section, UsageMeter Value, string Title, bool Stale, bool Indented,
+        long? SlackMs = null) : WidgetRow;
     public sealed record SignIn(string Title, ProviderId Provider) : WidgetRow;
     public sealed record Message(string Text) : WidgetRow;
 }
@@ -154,7 +155,7 @@ public static class WidgetRows
             var title = softwareHeading
                 ? (name.Length > 0 ? name : section.Id == SoftwareSectionId.Gemini ? "Google" : "All")
                 : name.Length == 0 ? provider : $"{provider} {name}";
-            rows.Add(new WidgetRow.Meter(meter, title, section.StaleValue.IsStale, softwareHeading,
+            rows.Add(new WidgetRow.Meter(section.Id, meter, title, section.StaleValue.IsStale, softwareHeading,
                 SlackMs: meter.Id == weeklyMeterId ? slackMs : null));
             // One caption beneath a run of bars with the same reset, in pace order.
             var next = index + 1 < meters.Count && !meters[index + 1].SpentShortWindow ? meters[index + 1].ResetsAtEpochMs : null;
