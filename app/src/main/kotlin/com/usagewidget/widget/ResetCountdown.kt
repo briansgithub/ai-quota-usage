@@ -30,7 +30,8 @@ internal object ResetCountdown {
             .filter { it > nowMs }
             .minOrNull()
 
-    fun remoteViews(context: Context, resetAtMs: Long): RemoteViews {
+    fun remoteViews(context: Context, row: WidgetRow.Reset): RemoteViews {
+        val resetAtMs = row.at
         val now = System.currentTimeMillis()
         val base = elapsedDeadline(resetAtMs, now, SystemClock.elapsedRealtime())
         val urgency = ResetEmphasis.of(resetAtMs, now)
@@ -41,6 +42,9 @@ internal object ResetCountdown {
             ResetUrgency.IMMINENT -> Color.rgb(255, 138, 101)
         }
         return RemoteViews(context.packageName, R.layout.widget_reset_countdown).apply {
+            setTextViewText(R.id.reset_clock, row.title)
+            setTextViewText(R.id.reset_credits, row.credits)
+            setViewVisibility(R.id.reset_credits, if (row.credits == null) View.GONE else View.VISIBLE)
             if (base != null) {
                 val timer = if (urgency == ResetUrgency.RELAXED) R.id.reset_timer_plain else R.id.reset_timer_bold
                 val hiddenTimer = if (timer == R.id.reset_timer_plain) R.id.reset_timer_bold else R.id.reset_timer_plain

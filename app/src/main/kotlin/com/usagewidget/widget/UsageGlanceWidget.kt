@@ -151,11 +151,6 @@ private fun WidgetContent(snapshot: UsageSnapshot) {
                     is WidgetRow.Heading -> GroupHeader(row.title, row.software)
                     is WidgetRow.Meter -> MeterGlanceRow(row, now, size.width)
                     is WidgetRow.Reset -> ResetCaption(row)
-                    is WidgetRow.Manual -> Text(
-                        row.text,
-                        modifier = GlanceModifier.padding(start = if (row.indented) 8.dp else 0.dp),
-                        style = TextStyle(color = Muted, fontSize = 11.sp)
-                    )
                     is WidgetRow.SignIn -> SignInRow(row.title, row.providerId)
                     is WidgetRow.Message -> Text(row.text, style = TextStyle(color = Muted, fontSize = 12.sp))
                 }
@@ -184,8 +179,15 @@ internal fun updatedAgoLabel(
 
 internal sealed class WidgetRow {
     data class Heading(val title: String, val software: Boolean = false) : WidgetRow()
-    data class Reset(val at: Long, val label: String? = null, val indented: Boolean = false) : WidgetRow()
-    data class Manual(val text: String, val indented: Boolean) : WidgetRow()
+    data class Reset(
+        val at: Long,
+        val label: String? = null,
+        val indented: Boolean = false,
+        val credits: String? = null
+    ) : WidgetRow() {
+        val title: String
+            get() = listOfNotNull(label, NyTime.formatResetTime(at)).joinToString(" ")
+    }
     data class Meter(
         val meter: UsageMeter,
         val title: String,
@@ -199,7 +201,6 @@ internal sealed class WidgetRow {
     fun stableId(index: Int): Long = when (this) {
         is Heading -> 100L + index
         is Reset -> 500L + index
-        is Manual -> 600L + index
         is Meter -> 200L + meter.id.hashCode()
         is SignIn -> 300L + title.hashCode()
         is Message -> 400L + index
@@ -250,11 +251,7 @@ internal fun widgetRows(
         section.id to pacing.slackMs
     }.toMap()
     if (groupByLimit) {
-        val manualMeterBySection = visible.associate { section ->
-            val meter = section.meters.firstOrNull { it.id == section.weeklyMeterId() }
-                ?: section.meters.firstOrNull { it.id == section.fiveHourMeterId() }
-            section.id to meter?.id
-        }
+        val creditMeterBySection = visible.associate { it.id to it.creditMeterId() }
         val sectionsById = sections.associateBy { it.id }
         for (group in LimitGrouping.group(visible, nowMs)) {
             val lengths = group.entries.flatMap { it.meters }.map(LimitGrouping::windowLengthMs).distinct()
@@ -267,16 +264,20 @@ internal fun widgetRows(
             if (group.entries.any { it.meters.isNotEmpty() }) add(WidgetRow.Heading(window ?: group.kind.title))
             for (entry in group.entries) {
                 val section = sectionsById.getValue(entry.section.id)
-                val manualMeter = manualMeterBySection[section.id]
+                val creditMeter = creditMeterBySection[section.id]
                 addSection(
                     section, entry.meters, window, entry.primary, slackBySection[section.id],
-                    showManual = if (manualMeter == null) entry.primary else entry.meters.any { it.id == manualMeter }
+                    creditMeterId = creditMeter,
+                    showCredits = if (creditMeter == null) entry.primary else entry.meters.any { it.id == creditMeter }
                 )
             }
         }
     } else {
         for ((section, filtered) in sections.zip(visible)) {
-            addSection(section, filtered.meters, null, primary = true, slackMs = slackBySection[section.id])
+            addSection(
+                section, filtered.meters, null, primary = true,
+                slackMs = slackBySection[section.id], creditMeterId = filtered.creditMeterId()
+            )
         }
     }
 
@@ -304,26 +305,36 @@ private fun MutableList<WidgetRow>.addSection(
     window: String?,
     primary: Boolean,
     slackMs: Long?,
-    showManual: Boolean = true
+    creditMeterId: String?,
+    showCredits: Boolean = true
 ) {
     val provider = section.id.title
     val names = meters.map { meter -> widgetMeterName(meter, provider, window) }
-    val manual = if (showManual) section.manualResets?.widgetLine() else null
+    val credits = if (showCredits) section.manualResets?.widgetCredits() else null
     val plan = if (primary) {
         section.meters.firstOrNull { it.id == "cursor.plan_reset" }?.resetsAtEpochMs?.takeUnless { at ->
             section.meters.any { (it.hasUsageBar || it.spentShortWindow) && it.resetsAtEpochMs == at }
         }
     } else null
+    val headingCredits = credits.takeIf { creditMeterId == null && plan == null }
     val softwareHeading = meters.size > 1 || names.any { it.startsWith("3rd-party") } || meters.any { it.spentShortWindow } ||
-        (meters.isEmpty() && (plan != null || manual != null))
-    if (softwareHeading) add(WidgetRow.Heading(provider, software = true))
+        (meters.isEmpty() && plan != null) || headingCredits != null
+    if (softwareHeading) {
+        val heading = if (headingCredits == null) provider else "$provider  $headingCredits"
+        add(WidgetRow.Heading(heading, software = true))
+    }
 
     val weeklyMeterId = section.weeklyMeterId()
+    var creditsForCaption: String? = null
     meters.forEachIndexed { index, meter ->
         val name = names[index]
+        if (meter.id == creditMeterId) creditsForCaption = credits
         if (meter.spentShortWindow) {
             // Spent 5-hour window with "only usage remaining": no bar, just when it frees up.
-            meter.resetsAtEpochMs?.let { add(WidgetRow.Reset(it, label = name.ifEmpty { null }, indented = true)) }
+            meter.resetsAtEpochMs?.let {
+                add(WidgetRow.Reset(it, label = name.ifEmpty { null }, indented = true, credits = creditsForCaption))
+            }
+            creditsForCaption = null
             return@forEachIndexed
         }
         val title = when {
@@ -340,12 +351,19 @@ private fun MutableList<WidgetRow>.addSection(
         val reset = meter.resetsAtEpochMs
         // Put one caption beneath a run of bars with the same reset, in pace order.
         if (reset != null && reset != meters.getOrNull(index + 1)?.takeUnless { it.spentShortWindow }?.resetsAtEpochMs) {
-            add(WidgetRow.Reset(reset, indented = softwareHeading))
+            add(WidgetRow.Reset(reset, indented = softwareHeading, credits = creditsForCaption))
+            creditsForCaption = null
         }
     }
-    if (plan != null) add(WidgetRow.Reset(plan, label = "Plan", indented = softwareHeading))
-    if (manual != null) add(WidgetRow.Manual(manual, softwareHeading))
+    if (plan != null) {
+        add(WidgetRow.Reset(plan, label = "Plan", indented = softwareHeading, credits = credits.takeIf { creditMeterId == null }))
+    }
 }
+
+private fun SoftwareSection.creditMeterId(): String? =
+    listOfNotNull(weeklyMeterId(), fiveHourMeterId()).firstOrNull { id ->
+        meters.any { it.id == id && it.resetsAtEpochMs != null }
+    }
 
 private fun SoftwareSection.weeklyMeterId(): String? = when (id) {
     SoftwareSectionId.CODEX -> "openai.weekly"
@@ -371,14 +389,11 @@ private fun widgetMeterName(meter: UsageMeter, provider: String, window: String?
     return name
 }
 
-private fun ManualResets.widgetLine(): String? {
+private fun ManualResets.widgetCredits(): String? {
     val count = availableCreditCount
     if (count <= 0) return null
     val dates = availableExpiryTimes().map(NyTime::formatMonthDay)
-    return if (dates.isEmpty()) "Manual [$count]" else {
-        val unknown = if (count > dates.size) ", ?" else ""
-        "Manual [$count]  ${dates.joinToString(", ")}$unknown"
-    }
+    return if (dates.isEmpty()) "[$count]" else "[$count] ${dates.joinToString(", ")}"
 }
 
 @Composable
@@ -396,18 +411,10 @@ private fun GroupHeader(title: String, software: Boolean) {
 
 @Composable
 private fun ResetCaption(row: WidgetRow.Reset) {
-    val context = LocalContext.current
-    val time = NyTime.formatResetTime(row.at)
-    Row(
-        modifier = GlanceModifier.padding(start = if (row.indented) 8.dp else 0.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(row.label?.let { "$it $time" } ?: time, style = TextStyle(color = Muted, fontSize = 11.sp))
-        AndroidRemoteViews(
-            remoteViews = ResetCountdown.remoteViews(context, row.at),
-            modifier = GlanceModifier.padding(start = 6.dp)
-        )
-    }
+    AndroidRemoteViews(
+        remoteViews = ResetCountdown.remoteViews(LocalContext.current, row),
+        modifier = GlanceModifier.fillMaxWidth().padding(start = if (row.indented) 8.dp else 0.dp)
+    )
 }
 
 @Composable

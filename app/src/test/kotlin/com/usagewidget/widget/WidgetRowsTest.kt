@@ -87,7 +87,7 @@ class WidgetRowsTest {
         assertEquals("3rd-party", (singleRows[2] as WidgetRow.Meter).title)
     }
 
-    @Test fun manualResetCountAndExpiryAppearOnceAcrossGroups() {
+    @Test fun manualResetCreditsAppearOnWeeklyCaptionInBothLayouts() {
         val expiry = Instant.parse("2026-11-12T02:00:00Z").toEpochMilli()
         val section = SoftwareSection(
             SoftwareSectionId.CODEX, ProviderId.OPENAI, ProviderStatus.OK,
@@ -97,9 +97,44 @@ class WidgetRowsTest {
             ),
             manualResets = ManualResets(2, List(2) { ManualResetCredit(expiresAtEpochMs = expiry) })
         )
+        for (grouped in listOf(false, true)) {
+            val captions = widgetRows(listOf(section), nowMs = 0, groupByLimit = grouped)
+                .filterIsInstance<WidgetRow.Reset>()
+            assertEquals(listOf(1000L, 2000L), captions.map { it.at })
+            assertEquals(listOf("[2] 11/11, 11/11", null), captions.map { it.credits })
+        }
+    }
+
+    @Test fun creditsFollowTheSharedCaptionEvenIfAnotherMeterEndsTheRun() {
+        val section = SoftwareSection(
+            SoftwareSectionId.CODEX, ProviderId.OPENAI, ProviderStatus.OK,
+            meters = listOf(
+                meter("openai.weekly", "Weekly", 1000),
+                meter("openai.code_review", "Review", 1000),
+                meter("openai.five_hour", "5-hour", 2000)
+            ),
+            manualResets = ManualResets(2)
+        )
+        val rows = widgetRows(listOf(section), nowMs = 0)
+        val captions = rows.filterIsInstance<WidgetRow.Reset>()
+        assertEquals(listOf(1000L, 2000L), captions.map { it.at })
+        assertEquals(listOf("[2]", null), captions.map { it.credits })
+        assertEquals("Review", (rows[rows.indexOf(captions.first()) - 1] as WidgetRow.Meter).title)
+    }
+
+    @Test fun creditsUseVisibleSessionWhenWeeklyResetIsUnavailable() {
+        val weekly = meter("openai.weekly", "Weekly", 1000).copy(resetsAtEpochMs = null)
+        val session = UsageMeter(
+            id = "openai.five_hour", title = "5-hour", resetsAtEpochMs = 2000, spentShortWindow = true
+        )
+        val section = SoftwareSection(
+            SoftwareSectionId.CODEX, ProviderId.OPENAI, ProviderStatus.OK,
+            meters = listOf(weekly, session), manualResets = ManualResets(1)
+        )
         val rows = widgetRows(listOf(section), nowMs = 0, groupByLimit = true)
-        assertEquals("Manual [2]  11/11, 11/11", rows.filterIsInstance<WidgetRow.Manual>().single().text)
-        assertEquals(listOf(1000L, 2000L), rows.filterIsInstance<WidgetRow.Reset>().map { it.at })
+        assertEquals(WidgetRow.Reset(2000, indented = true, credits = "[1]"), rows.filterIsInstance<WidgetRow.Reset>().single())
+        val noReset = widgetRows(listOf(section.copy(meters = listOf(weekly))), nowMs = 0)
+        assertEquals(WidgetRow.Heading("Codex  [1]", software = true), noReset.first())
     }
 
     @Test fun slackAppliesToWeeklyBarAndUsesTheHiddenSession() {

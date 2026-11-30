@@ -23,8 +23,8 @@ android {
     applicationId = "com.usagewidget"
     minSdk = 34
     targetSdk = 36
-    versionCode = 29
-    versionName = "1.7.8"
+    versionCode = 30
+    versionName = "1.7.9"
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 

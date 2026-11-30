@@ -323,12 +323,6 @@ private fun WidgetPreview(rows: List<WidgetRow>, nowMs: Long, onSignIn: (String)
                 )
                 is WidgetRow.Meter -> PreviewMeter(row, nowMs)
                 is WidgetRow.Reset -> PreviewReset(row, clock.longValue)
-                is WidgetRow.Manual -> Text(
-                    row.text,
-                    modifier = Modifier.padding(start = if (row.indented) 8.dp else 0.dp),
-                    color = WidgetMuted,
-                    fontSize = 11.sp
-                )
                 is WidgetRow.SignIn -> Text(
                     "${row.title} · Sign in",
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(WidgetSurface)
@@ -388,10 +382,9 @@ private fun PreviewReset(row: WidgetRow.Reset, now: Long) {
         ResetUrgency.NEAR -> WidgetAmber
         ResetUrgency.IMMINENT -> WidgetOrange
     }
-    val time = NyTime.formatResetTime(row.at)
     Text(
         buildAnnotatedString {
-            withStyle(SpanStyle(color = WidgetMuted, fontSize = 11.sp)) { append(row.label?.let { "$it $time" } ?: time) }
+            withStyle(SpanStyle(color = WidgetMuted, fontSize = 11.sp)) { append(row.title) }
             withStyle(
                 SpanStyle(
                     color = tint,
@@ -399,7 +392,11 @@ private fun PreviewReset(row: WidgetRow.Reset, now: Long) {
                     fontWeight = if (urgency == ResetUrgency.RELAXED) FontWeight.Normal else FontWeight.Bold
                 )
             ) { append("  ${NyTime.formatResetRelative(row.at, now)}") }
+            row.credits?.let { credits ->
+                withStyle(SpanStyle(color = WidgetMuted, fontSize = 11.sp)) { append("  $credits") }
+            }
         },
+        maxLines = 1,
         modifier = Modifier.padding(start = if (row.indented) 8.dp else 0.dp)
     )
 }
