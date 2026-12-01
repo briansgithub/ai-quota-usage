@@ -231,6 +231,109 @@ class UsageAlertEngineTest {
         assertTrue(plan.alerts.any { it.dedupeKey.startsWith("pace-expire:") })
     }
 
+    @Test
+    fun globalResetAlertsWhenAnyModelReturnsTo100BeforeScheduledReset() {
+        val scheduled = now + 24 * hour
+        val previous = UsageSnapshot(
+            fetchedAtEpochMs = now - hour,
+            providers = listOf(
+                ProviderSnapshot(
+                    id = ProviderId.GEMINI.wireName,
+                    displayName = "Gemini",
+                    status = ProviderStatus.OK.name,
+                    meters = listOf(
+                        UsageMeter("gemini.gemini-5h", "Gemini 5-hour", usedPercent = 40.0, remainingPercent = 60.0, resetsAtEpochMs = scheduled)
+                    )
+                ),
+                ProviderSnapshot(
+                    id = ProviderId.OPENAI.wireName,
+                    displayName = "ChatGPT / Codex",
+                    status = ProviderStatus.OK.name,
+                    meters = listOf(
+                        UsageMeter("openai.weekly", "Weekly", usedPercent = 10.0, remainingPercent = 90.0, resetsAtEpochMs = scheduled)
+                    )
+                )
+            )
+        )
+        val current = UsageSnapshot(
+            fetchedAtEpochMs = now,
+            providers = listOf(
+                ProviderSnapshot(
+                    id = ProviderId.GEMINI.wireName,
+                    displayName = "Gemini",
+                    status = ProviderStatus.OK.name,
+                    meters = listOf(
+                        UsageMeter("gemini.gemini-5h", "Gemini 5-hour", usedPercent = 0.0, remainingPercent = 100.0, resetsAtEpochMs = scheduled + 5 * hour)
+                    )
+                ),
+                ProviderSnapshot(
+                    id = ProviderId.OPENAI.wireName,
+                    displayName = "ChatGPT / Codex",
+                    status = ProviderStatus.OK.name,
+                    meters = listOf(
+                        UsageMeter("openai.weekly", "Weekly", usedPercent = 0.0, remainingPercent = 100.0, resetsAtEpochMs = scheduled + 7 * 24 * hour)
+                    )
+                )
+            )
+        )
+
+        val plan = UsageAlertEngine.evaluate(previous, current, now, prefs, emptySet())
+        val globals = plan.alerts.filter { it.dedupeKey.startsWith("global-reset:") }
+        assertEquals(2, globals.size)
+        assertTrue(globals.any { it.title == "Global reset: Gemini 5-hour" && it.section == SoftwareSectionId.GEMINI })
+        assertTrue(globals.any { it.title == "Global reset: Codex Weekly" && it.section == SoftwareSectionId.CODEX })
+
+        val disabled = UsageAlertEngine.evaluate(previous, current, now, prefs.copy(notifyGlobalResets = false), emptySet())
+        assertTrue(disabled.alerts.none { it.dedupeKey.startsWith("global-reset:") })
+
+        // Spending a manual reset credit on Codex does not emit a global reset alert.
+        val withManualPrev = previous.copy(
+            providers = previous.providers.map {
+                if (it.id == "openai") it.copy(manualResets = ManualResets(1)) else it
+            }
+        )
+        val withManualCurr = current.copy(
+            providers = current.providers.map {
+                if (it.id == "openai") it.copy(manualResets = ManualResets(0)) else it
+            }
+        )
+        val manualPlan = UsageAlertEngine.evaluate(withManualPrev, withManualCurr, now, prefs, emptySet())
+        assertTrue(manualPlan.alerts.none { it.dedupeKey.startsWith("global-reset:openai.") })
+
+        // Returning to 100% at the scheduled reset time does not emit a global reset alert.
+        val atScheduled = UsageAlertEngine.evaluate(previous, current, scheduled, prefs, emptySet())
+        assertTrue(atScheduled.alerts.none { it.dedupeKey.startsWith("global-reset:") })
+    }
+
+    @Test
+    fun newManualResetGrantAlertsWhenAddedForAnyModel() {
+        val previous = openaiSnapshot(now - hour, 50.0, now + 2 * hour, 40.0, now + 40 * hour)
+        val expiry = now + 30 * 24 * hour
+        val openai = previous.providers.first().copy(
+            manualResets = ManualResets(
+                availableCount = 1,
+                credits = listOf(ManualResetCredit(expiry, "available", "Full reset (Weekly + 5 hr)"))
+            )
+        )
+        val current = previous.copy(fetchedAtEpochMs = now, providers = listOf(openai))
+
+        val first = UsageAlertEngine.evaluate(previous, current, now, prefs, emptySet())
+        val granted = first.alerts.single { it.dedupeKey.startsWith("manual-reset-granted:") }
+        assertEquals("New Codex manual reset", granted.title)
+        assertTrue(granted.body.contains("Full reset (Weekly + 5 hr)"))
+        assertEquals(SoftwareSectionId.CODEX, granted.section)
+
+        val deduped = UsageAlertEngine.evaluate(previous, current, now, prefs, first.newSeenKeys)
+        assertTrue(deduped.alerts.none { it.dedupeKey.startsWith("manual-reset-granted:") })
+
+        val disabled = UsageAlertEngine.evaluate(previous, current, now, prefs.copy(notifyNewManualResets = false), emptySet())
+        assertTrue(disabled.alerts.none { it.dedupeKey.startsWith("manual-reset-granted:") })
+
+        // Initial snapshot with an existing credit must not alert.
+        val initial = UsageAlertEngine.evaluate(UsageSnapshot.empty(now - hour), current, now, prefs, emptySet())
+        assertTrue(initial.alerts.none { it.dedupeKey.startsWith("manual-reset-granted:") })
+    }
+
     private fun openaiSnapshot(
         fetchedAt: Long,
         fiveRemaining: Double,

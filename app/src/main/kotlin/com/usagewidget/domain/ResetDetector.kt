@@ -17,6 +17,25 @@ data class RestoredUsageEvent(
     val dedupeKey: String
 )
 
+data class GlobalResetEvent(
+    val providerId: String,
+    val meterId: String,
+    val meterTitle: String,
+    val scheduledResetAt: Long,
+    val previousRemaining: Double,
+    val newRemaining: Double,
+    val dedupeKey: String
+)
+
+data class ManualResetGrantedEvent(
+    val providerId: String,
+    val addedCount: Int,
+    val totalAvailable: Int,
+    val creditTitle: String?,
+    val expiresAtEpochMs: Long?,
+    val dedupeKey: String
+)
+
 /**
  * Detects a 5-hour or weekly limit coming back from consecutive snapshots.
  *
@@ -27,6 +46,8 @@ data class RestoredUsageEvent(
  */
 object ResetDetector {
     const val JUMP_THRESHOLD = 15.0
+    const val SCHEDULED_RESET_TOLERANCE_MS = 5L * 60 * 1000
+    const val FULL_REMAINING_THRESHOLD = 99.5
 
     private val groups = listOf(
         "codex.five_hour",
@@ -138,4 +159,97 @@ object ResetDetector {
     private fun remainingOf(meter: UsageMeter?): Double? = meter?.remainingAmount()
 
     private fun hourBucket(nowMs: Long): Long = nowMs / 3_600_000L * 3_600_000L
+
+    fun detectGlobalResets(
+        previous: UsageSnapshot,
+        current: UsageSnapshot,
+        nowMs: Long
+    ): List<GlobalResetEvent> {
+        val prevById = previous.providers.associateBy { it.id }
+        val events = mutableListOf<GlobalResetEvent>()
+        for (currProvider in current.providers) {
+            val prevProvider = prevById[currProvider.id] ?: continue
+            val prevAvailable = prevProvider.manualResets?.availableCreditCount ?: 0
+            val currAvailable = currProvider.manualResets?.availableCreditCount ?: 0
+            // Spending a banked manual reset credit restores usage early by user action, not a global reset.
+            if (prevAvailable > currAvailable) continue
+
+            val prevMeters = prevProvider.meters.associateBy { it.id }
+            val prevPlanReset = prevMeters["cursor.plan_reset"]?.resetsAtEpochMs
+            for (currMeter in currProvider.meters) {
+                if (!currMeter.hasUsageBar || currMeter.isCapBar) continue
+                val prevMeter = prevMeters[currMeter.id] ?: continue
+                val prevRemaining = remainingOf(prevMeter) ?: continue
+                val currRemaining = remainingOf(currMeter) ?: continue
+                if (prevRemaining >= FULL_REMAINING_THRESHOLD || currRemaining < FULL_REMAINING_THRESHOLD) continue
+                val prevReset = (prevMeter.resetsAtEpochMs
+                    ?: if (currProvider.id == "cursor" && currMeter.id != "cursor.grok_bot") prevPlanReset else null)
+                    ?: continue
+                if (nowMs >= prevReset - SCHEDULED_RESET_TOLERANCE_MS) continue
+                events += GlobalResetEvent(
+                    providerId = currProvider.id,
+                    meterId = currMeter.id,
+                    meterTitle = currMeter.title,
+                    scheduledResetAt = prevReset,
+                    previousRemaining = prevRemaining,
+                    newRemaining = currRemaining,
+                    dedupeKey = "global-reset:${currMeter.id}:$prevReset"
+                )
+            }
+        }
+        return events
+    }
+
+    fun detectNewManualResets(
+        previous: UsageSnapshot,
+        current: UsageSnapshot,
+        nowMs: Long
+    ): List<ManualResetGrantedEvent> {
+        val prevById = previous.providers.associateBy { it.id }
+        val events = mutableListOf<ManualResetGrantedEvent>()
+        for (currProvider in current.providers) {
+            val currManuals = currProvider.manualResets ?: continue
+            val currCount = currManuals.availableCreditCount
+            if (currCount <= 0) continue
+            val prevProvider = prevById[currProvider.id] ?: continue
+            if (prevProvider.meters.isEmpty() && prevProvider.manualResets == null) continue
+
+            val prevManuals = prevProvider.manualResets
+            val prevCount = prevManuals?.availableCreditCount ?: 0
+            val prevCredits = prevManuals?.credits.orEmpty().filter { it.isAvailable }
+            val currCredits = currManuals.credits.filter { it.isAvailable }
+
+            val remainingPrev = mutableMapOf<Pair<Long?, String>, Int>()
+            prevCredits.forEach { credit ->
+                val key = credit.expiresAtEpochMs to (credit.resetType ?: "")
+                remainingPrev[key] = (remainingPrev[key] ?: 0) + 1
+            }
+            val newCredits = mutableListOf<ManualResetCredit>()
+            currCredits.forEach { credit ->
+                val key = credit.expiresAtEpochMs to (credit.resetType ?: "")
+                val existing = remainingPrev[key] ?: 0
+                if (existing > 0) remainingPrev[key] = existing - 1 else newCredits += credit
+            }
+
+            val countDelta = (currCount - prevCount).coerceAtLeast(0)
+            val added = maxOf(
+                countDelta,
+                if (prevCredits.isNotEmpty() && currCredits.isNotEmpty()) newCredits.size else 0
+            )
+            if (added <= 0) continue
+
+            val sample = newCredits.firstOrNull() ?: currCredits.maxByOrNull { it.expiresAtEpochMs ?: Long.MIN_VALUE }
+            val expiriesKey = newCredits.mapNotNull { it.expiresAtEpochMs }.sorted().joinToString(",")
+            val keySuffix = expiriesKey.ifEmpty { "$currCount:${sample?.expiresAtEpochMs ?: hourBucket(nowMs)}" }
+            events += ManualResetGrantedEvent(
+                providerId = currProvider.id,
+                addedCount = added,
+                totalAvailable = currCount,
+                creditTitle = sample?.title,
+                expiresAtEpochMs = sample?.expiresAtEpochMs,
+                dedupeKey = "manual-reset-granted:${currProvider.id}:$keySuffix"
+            )
+        }
+        return events
+    }
 }

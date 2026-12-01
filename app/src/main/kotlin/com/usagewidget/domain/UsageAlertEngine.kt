@@ -14,7 +14,9 @@ data class AlertPreferences(
     val quietHoursEndHour: Int = QuietHours.DEFAULT_END_HOUR,
     /** Per-model learned weekly % per 5-hour window ([RatioLearner]); empty when learning is off. */
     val learnedRates: Map<String, Double> = emptyMap(),
-    val learnPaceRate: Boolean = true
+    val learnPaceRate: Boolean = true,
+    val notifyGlobalResets: Boolean = true,
+    val notifyNewManualResets: Boolean = true
 ) {
     fun paceRates(): PaceRates = PaceRates(percentPerWindow, learnedRates)
 }
@@ -74,6 +76,16 @@ object UsageAlertEngine {
                 candidates += restoredAlert(event)
             }
         }
+        if (prefs.notifyGlobalResets) {
+            ResetDetector.detectGlobalResets(previous, current, nowMs).forEach { event ->
+                candidates += globalResetAlert(event)
+            }
+        }
+        if (prefs.notifyNewManualResets) {
+            ResetDetector.detectNewManualResets(previous, current, nowMs).forEach { event ->
+                candidates += manualResetGrantedAlert(event)
+            }
+        }
         pacing.forEach { result ->
             candidates += pacingAlerts(result, nowMs, prefs)
         }
@@ -127,6 +139,55 @@ object UsageAlertEngine {
             notificationId = notificationId(AlertChannel.RESTORED, event.dedupeKey),
             section = sectionForGroup(event.group)
         )
+    }
+
+    private fun globalResetAlert(event: GlobalResetEvent): AlertToPost {
+        val section = sectionForMeter(event.providerId, event.meterId)
+        val service = section?.title ?: event.providerId
+        val label = meterLabel(service, event.meterTitle)
+        return AlertToPost(
+            channel = AlertChannel.RESTORED,
+            title = "Global reset: $label",
+            body = "$label returned to 100% before its scheduled reset (${NyTime.formatResetTime(event.scheduledResetAt)}).",
+            dedupeKey = event.dedupeKey,
+            notificationId = notificationId(AlertChannel.RESTORED, event.dedupeKey),
+            section = section
+        )
+    }
+
+    private fun manualResetGrantedAlert(event: ManualResetGrantedEvent): AlertToPost {
+        val section = sectionForMeter(event.providerId, "")
+        val service = section?.title ?: event.providerId
+        val title = if (event.addedCount == 1) "New $service manual reset" else "${event.addedCount} new $service manual resets"
+        val details = buildList {
+            event.creditTitle?.takeIf { it.isNotBlank() }?.let { add(it) }
+            event.expiresAtEpochMs?.let { add("expires ${NyTime.formatMonthDay(it)}") }
+        }.joinToString(", ")
+        val detailPart = if (details.isEmpty()) "" else " ($details)"
+        val noun = if (event.addedCount == 1) "a new $service manual reset" else "${event.addedCount} new $service manual resets"
+        return AlertToPost(
+            channel = AlertChannel.RESTORED,
+            title = title,
+            body = "You received $noun$detailPart. Total available: ${event.totalAvailable}.",
+            dedupeKey = event.dedupeKey,
+            notificationId = notificationId(AlertChannel.RESTORED, event.dedupeKey),
+            section = section
+        )
+    }
+
+    private fun meterLabel(service: String, meterTitle: String): String = when {
+        meterTitle.isBlank() || meterTitle.equals(service, ignoreCase = true) -> service
+        meterTitle.startsWith(service, ignoreCase = true) -> meterTitle
+        else -> "$service $meterTitle"
+    }
+
+    private fun sectionForMeter(providerId: String, meterId: String): SoftwareSectionId? = when {
+        meterId == "cursor.grok_bot" -> SoftwareSectionId.GROK_BOT
+        providerId == "openai" -> SoftwareSectionId.CODEX
+        providerId == "claude" -> SoftwareSectionId.CLAUDE
+        providerId == "cursor" -> SoftwareSectionId.CURSOR
+        providerId == "gemini" -> SoftwareSectionId.GEMINI
+        else -> null
     }
 
     private fun pacingAlerts(

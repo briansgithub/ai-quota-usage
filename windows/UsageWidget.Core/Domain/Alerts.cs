@@ -71,9 +71,28 @@ public sealed record RestoredUsageEvent(
     RestoredReason Reason,
     string DedupeKey);
 
+public sealed record GlobalResetEvent(
+    string ProviderId,
+    string MeterId,
+    string MeterTitle,
+    long ScheduledResetAt,
+    double PreviousRemaining,
+    double NewRemaining,
+    string DedupeKey);
+
+public sealed record ManualResetGrantedEvent(
+    string ProviderId,
+    int AddedCount,
+    int TotalAvailable,
+    string? CreditTitle,
+    long? ExpiresAtEpochMs,
+    string DedupeKey);
+
 public static class ResetDetector
 {
     public const double JumpThreshold = 15.0;
+    public const long ScheduledResetToleranceMs = 5L * 60 * 1000;
+    public const double FullRemainingThreshold = 99.5;
     private static readonly string[] Groups = { "codex.five_hour", "codex.weekly", "claude.five_hour", "claude.weekly", "grok.weekly", "cursor.plan" };
 
     public static IReadOnlyList<RestoredUsageEvent> Detect(UsageSnapshot previous, UsageSnapshot current, long nowMs)
@@ -179,6 +198,99 @@ public static class ResetDetector
 
     private static double? RemainingOf(UsageMeter? meter) => meter?.RemainingAmount();
     private static long HourBucket(long nowMs) => nowMs / 3_600_000L * 3_600_000L;
+
+    public static IReadOnlyList<GlobalResetEvent> DetectGlobalResets(UsageSnapshot previous, UsageSnapshot current, long nowMs)
+    {
+        var prevById = previous.ProviderList.ToDictionary(p => p.Id, StringComparer.OrdinalIgnoreCase);
+        var events = new List<GlobalResetEvent>();
+        foreach (var currProvider in current.ProviderList)
+        {
+            if (!prevById.TryGetValue(currProvider.Id, out var prevProvider)) continue;
+            var prevAvailable = prevProvider.ManualResets?.AvailableCreditCount ?? 0;
+            var currAvailable = currProvider.ManualResets?.AvailableCreditCount ?? 0;
+            // Spending a banked manual reset credit restores usage early by user action, not a global reset.
+            if (prevAvailable > currAvailable) continue;
+
+            var prevMeters = prevProvider.MeterList.ToDictionary(m => m.Id, StringComparer.Ordinal);
+            var prevPlanReset = prevMeters.GetValueOrDefault("cursor.plan_reset")?.ResetsAtEpochMs;
+            foreach (var currMeter in currProvider.MeterList)
+            {
+                if (!currMeter.HasUsageBar || currMeter.IsCapBar) continue;
+                if (!prevMeters.TryGetValue(currMeter.Id, out var prevMeter)) continue;
+                var prevRemaining = RemainingOf(prevMeter);
+                var currRemaining = RemainingOf(currMeter);
+                if (prevRemaining is null || currRemaining is null) continue;
+                if (prevRemaining.Value >= FullRemainingThreshold || currRemaining.Value < FullRemainingThreshold) continue;
+                var prevReset = prevMeter.ResetsAtEpochMs
+                    ?? (currProvider.Id.Equals("cursor", StringComparison.OrdinalIgnoreCase) && currMeter.Id != "cursor.grok_bot"
+                        ? prevPlanReset
+                        : null);
+                if (prevReset is null || nowMs >= prevReset.Value - ScheduledResetToleranceMs) continue;
+                events.Add(new GlobalResetEvent(
+                    currProvider.Id,
+                    currMeter.Id,
+                    currMeter.Title,
+                    prevReset.Value,
+                    prevRemaining.Value,
+                    currRemaining.Value,
+                    $"global-reset:{currMeter.Id}:{prevReset.Value}"));
+            }
+        }
+        return events;
+    }
+
+    public static IReadOnlyList<ManualResetGrantedEvent> DetectNewManualResets(UsageSnapshot previous, UsageSnapshot current, long nowMs)
+    {
+        var prevById = previous.ProviderList.ToDictionary(p => p.Id, StringComparer.OrdinalIgnoreCase);
+        var events = new List<ManualResetGrantedEvent>();
+        foreach (var currProvider in current.ProviderList)
+        {
+            var currManuals = currProvider.ManualResets;
+            if (currManuals is null) continue;
+            var currCount = currManuals.AvailableCreditCount;
+            if (currCount <= 0) continue;
+            if (!prevById.TryGetValue(currProvider.Id, out var prevProvider)) continue;
+            if (prevProvider.MeterList.Count == 0 && prevProvider.ManualResets is null) continue;
+
+            var prevManuals = prevProvider.ManualResets;
+            var prevCount = prevManuals?.AvailableCreditCount ?? 0;
+            var prevCredits = prevManuals?.CreditList.Where(c => c.IsAvailable).ToList() ?? new List<ManualResetCredit>();
+            var currCredits = currManuals.CreditList.Where(c => c.IsAvailable).ToList();
+
+            var remainingPrev = new Dictionary<(long?, string), int>();
+            foreach (var credit in prevCredits)
+            {
+                var key = (credit.ExpiresAtEpochMs, credit.ResetType ?? "");
+                remainingPrev[key] = remainingPrev.GetValueOrDefault(key) + 1;
+            }
+            var newCredits = new List<ManualResetCredit>();
+            foreach (var credit in currCredits)
+            {
+                var key = (credit.ExpiresAtEpochMs, credit.ResetType ?? "");
+                var existing = remainingPrev.GetValueOrDefault(key);
+                if (existing > 0) remainingPrev[key] = existing - 1;
+                else newCredits.Add(credit);
+            }
+
+            var countDelta = Math.Max(0, currCount - prevCount);
+            var added = Math.Max(countDelta, prevCredits.Count > 0 && currCredits.Count > 0 ? newCredits.Count : 0);
+            if (added <= 0) continue;
+
+            var sample = newCredits.FirstOrDefault() ?? currCredits.OrderByDescending(c => c.ExpiresAtEpochMs ?? long.MinValue).FirstOrDefault();
+            var expiriesKey = string.Join(",", newCredits.Where(c => c.ExpiresAtEpochMs.HasValue).Select(c => c.ExpiresAtEpochMs!.Value).OrderBy(x => x));
+            var keySuffix = string.IsNullOrEmpty(expiriesKey)
+                ? $"{currCount}:{sample?.ExpiresAtEpochMs ?? HourBucket(nowMs)}"
+                : expiriesKey;
+            events.Add(new ManualResetGrantedEvent(
+                currProvider.Id,
+                added,
+                currCount,
+                sample?.Title,
+                sample?.ExpiresAtEpochMs,
+                $"manual-reset-granted:{currProvider.Id}:{keySuffix}"));
+        }
+        return events;
+    }
 }
 
 public sealed record AlertPreferences(
@@ -189,7 +301,9 @@ public sealed record AlertPreferences(
     bool NotifyPacingMissed = true,
     bool QuietHoursEnabled = false,
     int QuietHoursStartHour = QuietHours.DefaultStartHour,
-    int QuietHoursEndHour = QuietHours.DefaultEndHour);
+    int QuietHoursEndHour = QuietHours.DefaultEndHour,
+    bool NotifyGlobalResets = true,
+    bool NotifyNewManualResets = true);
 
 public enum AlertChannel { Restored, Pacing, Quota }
 
@@ -216,6 +330,10 @@ public static class UsageAlertEngine
         var candidates = new List<AlertToPost>();
         if (prefs.NotifyUsageRestored)
             candidates.AddRange(restored.Select(RestoredAlert));
+        if (prefs.NotifyGlobalResets)
+            candidates.AddRange(ResetDetector.DetectGlobalResets(previous, current, nowMs).Select(GlobalResetAlert));
+        if (prefs.NotifyNewManualResets)
+            candidates.AddRange(ResetDetector.DetectNewManualResets(previous, current, nowMs).Select(ManualResetGrantedAlert));
         foreach (var result in pacing)
             candidates.AddRange(PacingAlerts(result, nowMs, prefs));
 
@@ -245,6 +363,40 @@ public static class UsageAlertEngine
         };
         return new AlertToPost(AlertChannel.Restored, e.Title, body, e.DedupeKey, NotificationId(AlertChannel.Restored, e.DedupeKey));
     }
+
+    private static AlertToPost GlobalResetAlert(GlobalResetEvent e)
+    {
+        var service = ServiceLabelFor(e.ProviderId, e.MeterId);
+        var label = MeterLabel(service, e.MeterTitle);
+        var body = $"{label} returned to 100% before its scheduled reset ({NyTime.FormatQuotaReset(e.ScheduledResetAt)}).";
+        return new AlertToPost(AlertChannel.Restored, $"Global reset: {label}", body, e.DedupeKey, NotificationId(AlertChannel.Restored, e.DedupeKey));
+    }
+
+    private static AlertToPost ManualResetGrantedAlert(ManualResetGrantedEvent e)
+    {
+        var service = ServiceLabelFor(e.ProviderId, "");
+        var title = e.AddedCount == 1 ? $"New {service} manual reset" : $"{e.AddedCount} new {service} manual resets";
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(e.CreditTitle)) parts.Add(e.CreditTitle!);
+        if (e.ExpiresAtEpochMs is { } exp) parts.Add($"expires {NyTime.FormatMonthDay(exp)}");
+        var detailPart = parts.Count == 0 ? "" : $" ({string.Join(", ", parts)})";
+        var noun = e.AddedCount == 1 ? $"a new {service} manual reset" : $"{e.AddedCount} new {service} manual resets";
+        var body = $"You received {noun}{detailPart}. Total available: {e.TotalAvailable}.";
+        return new AlertToPost(AlertChannel.Restored, title, body, e.DedupeKey, NotificationId(AlertChannel.Restored, e.DedupeKey));
+    }
+
+    private static string MeterLabel(string service, string meterTitle) =>
+        string.IsNullOrWhiteSpace(meterTitle) || meterTitle.Equals(service, StringComparison.OrdinalIgnoreCase) ? service
+        : meterTitle.StartsWith(service, StringComparison.OrdinalIgnoreCase) ? meterTitle
+        : $"{service} {meterTitle}";
+
+    private static string ServiceLabelFor(string providerId, string meterId) =>
+        meterId == "cursor.grok_bot" ? SoftwareSectionId.GrokBot.Title()
+        : providerId.Equals("openai", StringComparison.OrdinalIgnoreCase) ? SoftwareSectionId.Codex.Title()
+        : providerId.Equals("claude", StringComparison.OrdinalIgnoreCase) ? SoftwareSectionId.Claude.Title()
+        : providerId.Equals("cursor", StringComparison.OrdinalIgnoreCase) ? SoftwareSectionId.Cursor.Title()
+        : providerId.Equals("gemini", StringComparison.OrdinalIgnoreCase) ? SoftwareSectionId.Gemini.Title()
+        : providerId;
 
     private static IEnumerable<AlertToPost> PacingAlerts(PacingResult result, long nowMs, AlertPreferences prefs)
     {

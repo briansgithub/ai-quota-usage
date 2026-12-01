@@ -378,4 +378,10 @@ object PacingPlanner {
     private fun roundPct(value: Double): Int = value.roundToInt().coerceAtLeast(0)
 
     private fun formatDur(ms: Long): String = NyTime.formatDuration(ms)
+
+    fun formatSlackWithWindows(slackMs: Long, windowsNeeded: Int?): String {
+        val label = if (slackMs < 0) "short" else "slack"
+        val slackText = "${NyTime.formatDuration(slackMs)} $label"
+        return if (windowsNeeded != null) "${windowsNeeded}×5h · $slackText" else slackText
+    }
 }

@@ -938,6 +938,8 @@ internal sealed class DashboardWindow : Window
         stack.Children.Add(_keepResetTimesCheck);
         stack.Children.Add(Ui.Check("Start with Windows", s.StartWithWindows || StartupManager.IsEnabled(), v => { s.StartWithWindows = v; StartupManager.SetEnabled(v); }));
         stack.Children.Add(Ui.Check("Notify when usage is back", s.NotifyUsageRestored, v => s.NotifyUsageRestored = v));
+        stack.Children.Add(Ui.Check("Notify on unexpected global resets", s.NotifyGlobalResets, v => s.NotifyGlobalResets = v));
+        stack.Children.Add(Ui.Check("Notify when new manual resets are granted", s.NotifyNewManualResets, v => s.NotifyNewManualResets = v));
         stack.Children.Add(Ui.Check("Pacing reminders (start a session)", s.NotifyPacingReminders, v => s.NotifyPacingReminders = v));
         stack.Children.Add(Ui.Check("Missed-window / slack alerts", s.NotifyPacingMissed, v => s.NotifyPacingMissed = v));
         stack.Children.Add(Ui.Check("Stale-data notifications", s.FailureNotificationsEnabled, v => s.FailureNotificationsEnabled = v));

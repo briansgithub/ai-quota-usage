@@ -76,6 +76,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.usagewidget.R
 import com.usagewidget.domain.NyTimeAgo
 import com.usagewidget.domain.PaceWindows
+import com.usagewidget.domain.PacingPlanner
 import com.usagewidget.domain.PacingPolicy
 import com.usagewidget.domain.ProviderId
 import com.usagewidget.domain.ProviderStatus
@@ -434,13 +435,12 @@ private fun PreviewMeter(row: WidgetRow.Meter, nowMs: Long) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(row.title, color = WidgetText, fontSize = 13.sp, modifier = Modifier.weight(1f))
             row.slackMs?.let { slack ->
-                val label = if (slack < 0) "short" else "slack"
                 val color = when {
                     slack <= PacingPolicy.CRITICAL_SLACK_MS -> WidgetOrange
                     slack <= PacingPolicy.TIGHT_SLACK_MS -> WidgetAmber
                     else -> WidgetMuted
                 }
-                Text("${NyTime.formatDuration(slack)} $label", color = color, fontSize = 11.sp, modifier = Modifier.padding(end = 8.dp))
+                Text(PacingPlanner.formatSlackWithWindows(slack, row.windowsNeeded), color = color, fontSize = 11.sp, modifier = Modifier.padding(end = 8.dp))
             }
             Text(
                 (if (row.stale) "~" else "") + "${row.meter.displayUsedPercent}%",

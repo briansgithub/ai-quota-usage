@@ -193,7 +193,8 @@ internal sealed class WidgetRow {
         val title: String,
         val stale: Boolean,
         val indented: Boolean,
-        val slackMs: Long? = null
+        val slackMs: Long? = null,
+        val windowsNeeded: Int? = null
     ) : WidgetRow()
     data class SignIn(val title: String, val providerId: String, val withSuffix: Boolean = true) : WidgetRow()
     data class Message(val text: String) : WidgetRow()
@@ -244,11 +245,11 @@ internal fun widgetRows(
     rates: PaceRates = PaceRates()
 ): List<WidgetRow> = buildList {
     val visible = sections.map { section -> section.copy(meters = section.meters.filter { it.hasUsageBar || it.spentShortWindow }) }
-    val slackBySection = pacingSections.mapNotNull { section ->
+    val pacingBySection = pacingSections.mapNotNull { section ->
         if (section.weeklyMeterId() == null) return@mapNotNull null
         val pacing = PacingPlanner.forSection(section, nowMs, rates)
             ?.takeIf { it.kind == PaceKind.FIVE_AND_WEEKLY } ?: return@mapNotNull null
-        section.id to pacing.slackMs
+        section.id to pacing
     }.toMap()
     if (groupByLimit) {
         val creditMeterBySection = visible.associate { it.id to it.creditMeterId() }
@@ -265,8 +266,10 @@ internal fun widgetRows(
             for (entry in group.entries) {
                 val section = sectionsById.getValue(entry.section.id)
                 val creditMeter = creditMeterBySection[section.id]
+                val pace = pacingBySection[section.id]
                 addSection(
-                    section, entry.meters, window, entry.primary, slackBySection[section.id],
+                    section, entry.meters, window, entry.primary, pace?.slackMs,
+                    windowsNeeded = pace?.windowsNeeded,
                     creditMeterId = creditMeter,
                     showCredits = if (creditMeter == null) entry.primary else entry.meters.any { it.id == creditMeter }
                 )
@@ -274,9 +277,11 @@ internal fun widgetRows(
         }
     } else {
         for ((section, filtered) in sections.zip(visible)) {
+            val pace = pacingBySection[section.id]
             addSection(
                 section, filtered.meters, null, primary = true,
-                slackMs = slackBySection[section.id], creditMeterId = filtered.creditMeterId()
+                slackMs = pace?.slackMs, windowsNeeded = pace?.windowsNeeded,
+                creditMeterId = filtered.creditMeterId()
             )
         }
     }
@@ -307,6 +312,7 @@ private fun MutableList<WidgetRow>.addSection(
     window: String?,
     primary: Boolean,
     slackMs: Long?,
+    windowsNeeded: Int? = null,
     creditMeterId: String?,
     showCredits: Boolean = true
 ) {
@@ -347,7 +353,8 @@ private fun MutableList<WidgetRow>.addSection(
         add(
             WidgetRow.Meter(
                 meter, title, section.stale.isStale, softwareHeading,
-                slackMs = slackMs.takeIf { meter.id == weeklyMeterId }
+                slackMs = slackMs.takeIf { meter.id == weeklyMeterId },
+                windowsNeeded = windowsNeeded.takeIf { meter.id == weeklyMeterId }
             )
         )
         val reset = meter.resetsAtEpochMs
@@ -454,7 +461,7 @@ private fun MeterGlanceRow(row: WidgetRow.Meter, nowMs: Long, tileWidth: Dp) {
                 style = TextStyle(color = TextOn, fontSize = 13.sp),
                 modifier = GlanceModifier.defaultWeight()
             )
-            if (slack != null && inlineSlack) SlackLabel(slack, GlanceModifier.padding(end = 8.dp))
+            if (slack != null && inlineSlack) SlackLabel(slack, row.windowsNeeded, GlanceModifier.padding(end = 8.dp))
             Text(
                 text = (if (row.stale) "~" else "") + "${row.meter.displayUsedPercent}%",
                 style = TextStyle(color = if (row.stale) Amber else TextOn, fontSize = 13.sp)
@@ -462,19 +469,18 @@ private fun MeterGlanceRow(row: WidgetRow.Meter, nowMs: Long, tileWidth: Dp) {
         }
         Spacer(GlanceModifier.height(2.dp))
         GlancePaceBar(row.meter, nowMs, tileWidth)
-        if (slack != null && !inlineSlack) SlackLabel(slack, GlanceModifier.padding(top = 2.dp))
+        if (slack != null && !inlineSlack) SlackLabel(slack, row.windowsNeeded, GlanceModifier.padding(top = 2.dp))
     }
 }
 
 @Composable
-private fun SlackLabel(slackMs: Long, modifier: GlanceModifier) {
-    val label = if (slackMs < 0) "short" else "slack"
+private fun SlackLabel(slackMs: Long, windowsNeeded: Int?, modifier: GlanceModifier) {
     val color = when {
         slackMs <= PacingPolicy.CRITICAL_SLACK_MS -> Orange
         slackMs <= PacingPolicy.TIGHT_SLACK_MS -> Amber
         else -> Muted
     }
-    Text("${NyTime.formatDuration(slackMs)} $label", modifier = modifier, style = TextStyle(color = color, fontSize = 11.sp))
+    Text(PacingPlanner.formatSlackWithWindows(slackMs, windowsNeeded), modifier = modifier, style = TextStyle(color = color, fontSize = 11.sp))
 }
 
 @Composable

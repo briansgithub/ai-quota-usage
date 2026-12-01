@@ -182,7 +182,13 @@ class WidgetRowsTest {
         assertEquals(listOf(12 * hour, null), allRows.filterIsInstance<WidgetRow.Meter>().map { it.slackMs })
         val filtered = section.copy(meters = listOf(weekly))
         val rows = widgetRows(listOf(filtered), nowMs = 0, pacingSections = listOf(section))
-        assertEquals(12 * hour, rows.filterIsInstance<WidgetRow.Meter>().single().slackMs)
+        val weeklyRow = rows.filterIsInstance<WidgetRow.Meter>().single()
+        assertEquals(12 * hour, weeklyRow.slackMs)
+        assertEquals(6, weeklyRow.windowsNeeded)
+        assertEquals(
+            "6×5h · 12h slack",
+            com.usagewidget.domain.PacingPlanner.formatSlackWithWindows(weeklyRow.slackMs!!, weeklyRow.windowsNeeded)
+        )
     }
 
     @Test fun thePreviewAndWidgetRowsUseBothOnDemandTogglesAndPerBarVisibility() {

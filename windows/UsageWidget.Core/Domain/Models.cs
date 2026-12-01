@@ -149,6 +149,9 @@ public sealed record ManualResets(
     public bool IsPresent =>
         AvailableCount > 0 || CreditList.Any(c => c.IsAvailable);
 
+    public int AvailableCreditCount =>
+        AvailableCount > 0 ? AvailableCount : CreditList.Count(c => c.IsAvailable);
+
     public string? DisplayLine()
     {
         if (!IsPresent) return null;

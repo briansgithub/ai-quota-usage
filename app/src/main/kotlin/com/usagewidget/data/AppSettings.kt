@@ -92,6 +92,20 @@ class AppSettings private constructor(context: Context) {
             publishAlerts()
         }
 
+    var notifyGlobalResets: Boolean
+        get() = prefs.getBoolean(KEY_NOTIFY_GLOBAL_RESETS, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_NOTIFY_GLOBAL_RESETS, value).apply()
+            publishAlerts()
+        }
+
+    var notifyNewManualResets: Boolean
+        get() = prefs.getBoolean(KEY_NOTIFY_NEW_MANUAL_RESETS, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_NOTIFY_NEW_MANUAL_RESETS, value).apply()
+            publishAlerts()
+        }
+
     var notifyPacingReminders: Boolean
         get() = prefs.getBoolean(KEY_NOTIFY_PACE, true)
         set(value) {
@@ -295,7 +309,8 @@ class AppSettings private constructor(context: Context) {
     }
 
     fun wantsNotificationPermission(): Boolean =
-        failureNotificationsEnabled || notifyUsageRestored || notifyPacingReminders ||
+        failureNotificationsEnabled || notifyUsageRestored || notifyGlobalResets ||
+            notifyNewManualResets || notifyPacingReminders ||
             notifyPacingMissed || quotaAlertsEnabled
 
     fun seenAlertKeys(): LinkedHashSet<String> {
@@ -334,7 +349,9 @@ class AppSettings private constructor(context: Context) {
         notifyPacingMissed = notifyPacingMissed,
         quietHoursEnabled = quietHoursEnabled,
         quietHoursStartHour = quietHoursStartHour,
-        quietHoursEndHour = quietHoursEndHour
+        quietHoursEndHour = quietHoursEndHour,
+        notifyGlobalResets = notifyGlobalResets,
+        notifyNewManualResets = notifyNewManualResets
     )
 
     private fun readQuotaPreferences(): QuotaThresholdPreferences {
@@ -394,6 +411,8 @@ class AppSettings private constructor(context: Context) {
         private const val KEY_PACE_SAMPLES = "pace_rate_samples"
         private const val KEY_PACE_LEARNED = "pace_rate_learned"
         private const val KEY_NOTIFY_RESTORED = "notify_usage_restored"
+        private const val KEY_NOTIFY_GLOBAL_RESETS = "notify_global_resets"
+        private const val KEY_NOTIFY_NEW_MANUAL_RESETS = "notify_new_manual_resets"
         private const val KEY_NOTIFY_PACE = "notify_pacing_reminders"
         private const val KEY_NOTIFY_MISSED = "notify_pacing_missed"
         private const val KEY_QUIET = "quiet_hours_enabled"

@@ -59,6 +59,14 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         repo.settings().notifyUsageRestored = enabled
     }
 
+    fun setNotifyGlobalResets(enabled: Boolean) {
+        repo.settings().notifyGlobalResets = enabled
+    }
+
+    fun setNotifyNewManualResets(enabled: Boolean) {
+        repo.settings().notifyNewManualResets = enabled
+    }
+
     fun setNotifyPacingReminders(enabled: Boolean) {
         repo.settings().notifyPacingReminders = enabled
     }

@@ -23,6 +23,8 @@ public sealed class AppSettings
         set => Set(s => s with { PercentPerWindow = PacingPolicy.ClampPercentPerWindow(value) });
     }
     public bool NotifyUsageRestored { get => _state.NotifyUsageRestored; set => Set(s => s with { NotifyUsageRestored = value }); }
+    public bool NotifyGlobalResets { get => _state.NotifyGlobalResets; set => Set(s => s with { NotifyGlobalResets = value }); }
+    public bool NotifyNewManualResets { get => _state.NotifyNewManualResets; set => Set(s => s with { NotifyNewManualResets = value }); }
     public bool NotifyPacingReminders { get => _state.NotifyPacingReminders; set => Set(s => s with { NotifyPacingReminders = value }); }
     public bool NotifyPacingMissed { get => _state.NotifyPacingMissed; set => Set(s => s with { NotifyPacingMissed = value }); }
     public bool QuietHoursEnabled { get => _state.QuietHoursEnabled; set => Set(s => s with { QuietHoursEnabled = value }); }
@@ -127,7 +129,9 @@ public sealed class AppSettings
         NotifyPacingMissed,
         QuietHoursEnabled,
         QuietHoursStartHour,
-        QuietHoursEndHour);
+        QuietHoursEndHour,
+        NotifyGlobalResets,
+        NotifyNewManualResets);
 
     public QuotaThresholdPreferences QuotaPreferences()
     {
@@ -195,6 +199,8 @@ public sealed record SettingsState(
     bool QuietHoursEnabled = false,
     int QuietHoursStartHour = QuietHours.DefaultStartHour,
     int QuietHoursEndHour = QuietHours.DefaultEndHour,
+    bool NotifyGlobalResets = true,
+    bool NotifyNewManualResets = true,
     long NextRefreshAtEpochMs = 0,
     long LastPeriodicRunEpochMs = 0,
     bool AlwaysOnTop = false,
