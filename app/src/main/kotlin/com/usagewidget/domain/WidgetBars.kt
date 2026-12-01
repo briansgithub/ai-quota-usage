@@ -28,8 +28,8 @@ object WidgetBars {
         WidgetBarOption(SoftwareSectionId.CLAUDE, ClaudeMeterIds.WEEKLY_OPUS, "Opus"),
         WidgetBarOption(SoftwareSectionId.GEMINI, "gemini.gemini-5h", "Gemini 5-hour"),
         WidgetBarOption(SoftwareSectionId.GEMINI, "gemini.gemini-weekly", "Gemini weekly"),
-        WidgetBarOption(SoftwareSectionId.GEMINI, "gemini.3p-5h", "Third-party 5-hour"),
-        WidgetBarOption(SoftwareSectionId.GEMINI, "gemini.3p-weekly", "Third-party weekly"),
+        WidgetBarOption(SoftwareSectionId.GEMINI, "gemini.3p-5h", "Other models 5-hour"),
+        WidgetBarOption(SoftwareSectionId.GEMINI, "gemini.3p-weekly", "Other models weekly"),
         WidgetBarOption(SoftwareSectionId.GEMINI, "gemini.argon-weekly", "Argon weekly")
     )
 

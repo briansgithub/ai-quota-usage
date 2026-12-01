@@ -317,7 +317,8 @@ private fun MutableList<WidgetRow>.addSection(
         }
     } else null
     val headingCredits = credits.takeIf { creditMeterId == null && plan == null }
-    val softwareHeading = meters.size > 1 || names.any { it.startsWith("3rd-party") } || meters.any { it.spentShortWindow } ||
+    val softwareHeading = (section.id == SoftwareSectionId.GEMINI && meters.isNotEmpty()) ||
+        meters.size > 1 || meters.any { it.spentShortWindow } ||
         (meters.isEmpty() && plan != null) || headingCredits != null
     if (softwareHeading) {
         val heading = if (headingCredits == null) provider else "$provider  $headingCredits"
@@ -338,7 +339,7 @@ private fun MutableList<WidgetRow>.addSection(
             return@forEachIndexed
         }
         val title = when {
-            softwareHeading -> name.ifEmpty { if (section.id == SoftwareSectionId.GEMINI) "Google" else "All" }
+            softwareHeading -> name.ifEmpty { "All" }
             name.isEmpty() -> provider
             else -> "$provider $name"
         }
@@ -380,7 +381,6 @@ private fun SoftwareSection.fiveHourMeterId(): String? = when (id) {
 private fun widgetMeterName(meter: UsageMeter, provider: String, window: String?): String {
     val label = WidgetBars.catalog.firstOrNull { it.meterId == meter.id }?.label ?: meter.title
     var name = label.replace("5-hour", "5h", ignoreCase = true)
-        .replace("Third-party", "3rd-party", ignoreCase = true)
         .removePrefix("$provider ").trim()
     if (window != null) {
         name = name.split(' ').filterNot { it.equals(window, ignoreCase = true) }.joinToString(" ")

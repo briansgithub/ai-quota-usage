@@ -7,7 +7,7 @@ enum class SoftwareSectionId(val title: String, val wireName: String) {
     GROK_BOT("Grok Bot", "grok_bot"),
     CODEX("Codex", "codex"),
     CLAUDE("Claude", "claude"),
-    GEMINI("Gemini", "gemini");
+    GEMINI("Google", "gemini");
 
     companion object {
         fun fromWire(value: String): SoftwareSectionId =

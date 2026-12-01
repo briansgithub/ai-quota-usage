@@ -75,7 +75,7 @@ class WidgetRowsTest {
         assertEquals(WidgetRow.Heading("Cursor", software = true), rows.first())
     }
 
-    @Test fun identicalResetsShareOneCaptionWithinGemini() {
+    @Test fun googleKeepsGeminiAndOtherModelsSeparateWithSharedResetCaptions() {
         val section = SoftwareSection(
             SoftwareSectionId.GEMINI, ProviderId.GEMINI, ProviderStatus.OK,
             meters = listOf(
@@ -85,20 +85,28 @@ class WidgetRowsTest {
             )
         )
         val rows = widgetRows(listOf(section), nowMs = 0, groupByLimit = true)
-        val thirdParty = rows.filterIsInstance<WidgetRow.Meter>().single { it.title == "3rd-party" }
-        assertEquals(true, thirdParty.indented)
-        val gemini = rows.indexOf(WidgetRow.Heading("Gemini", software = true))
-        assertEquals("Google", (rows[gemini + 1] as WidgetRow.Meter).title)
-        assertEquals(thirdParty, rows[gemini + 2])
+        val otherModels = rows.filterIsInstance<WidgetRow.Meter>().single { it.title == "Other models" }
+        assertEquals(true, otherModels.indented)
+        val shortHeading = rows.indexOf(WidgetRow.Heading("5h"))
+        assertEquals(WidgetRow.Heading("Google", software = true), rows[shortHeading + 1])
+        assertEquals("Gemini", (rows[shortHeading + 2] as WidgetRow.Meter).title)
+        assertEquals(otherModels, rows[shortHeading + 3])
         assertEquals(listOf(2000L, 1000L), rows.filterIsInstance<WidgetRow.Reset>().map { it.at })
 
-        val thirdPartyOnly = section.copy(meters = listOf(thirdParty.meter))
-        val singleRows = widgetRows(listOf(thirdPartyOnly), nowMs = 0, groupByLimit = true)
-        assertEquals(WidgetRow.Heading("Gemini", software = true), singleRows[1])
-        assertEquals("3rd-party", (singleRows[2] as WidgetRow.Meter).title)
+        val ungrouped = widgetRows(listOf(section), nowMs = 0)
+        assertEquals(WidgetRow.Heading("Google", software = true), ungrouped.first())
+        assertEquals(
+            listOf("Gemini 5h", "Other models 5h", "Gemini weekly"),
+            ungrouped.filterIsInstance<WidgetRow.Meter>().map { it.title }
+        )
+
+        val otherModelsOnly = section.copy(meters = listOf(otherModels.meter))
+        val singleRows = widgetRows(listOf(otherModelsOnly), nowMs = 0, groupByLimit = true)
+        assertEquals(WidgetRow.Heading("Google", software = true), singleRows[1])
+        assertEquals("Other models", (singleRows[2] as WidgetRow.Meter).title)
     }
 
-    @Test fun thirdPartyBarKeepsItsGeminiHeadingWhenPaceSeparatesItFromGoogle() {
+    @Test fun bothGoogleBarsKeepTheirHeadingWhenPaceSeparatesThem() {
         val hour = 3_600_000L
         val now = 100 * hour
         val reset = now + 2 * hour
@@ -116,9 +124,12 @@ class WidgetRowsTest {
         val rows = widgetRows(listOf(gemini, codex), nowMs = now, groupByLimit = true)
         val bars = rows.filterIsInstance<WidgetRow.Meter>()
         assertEquals(listOf("gemini.3p-5h", "openai.five_hour", "gemini.gemini-5h"), bars.map { it.meter.id })
-        assertEquals(listOf("5h", "Gemini"), rows.filterIsInstance<WidgetRow.Heading>().map { it.title })
-        assertEquals(WidgetRow.Heading("Gemini", software = true), rows[rows.indexOf(bars.first()) - 1])
-        assertEquals("3rd-party", bars.first().title)
+        assertEquals(listOf("5h", "Google", "Google"), rows.filterIsInstance<WidgetRow.Heading>().map { it.title })
+        assertEquals("Other models", bars.first().title)
+        assertEquals("Gemini", bars.last().title)
+        for (bar in listOf(bars.first(), bars.last())) {
+            assertEquals(WidgetRow.Heading("Google", software = true), rows[rows.indexOf(bar) - 1])
+        }
     }
 
     @Test fun manualResetCreditsAppearOnWeeklyCaptionInBothLayouts() {
