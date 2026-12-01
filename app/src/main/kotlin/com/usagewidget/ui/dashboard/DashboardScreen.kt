@@ -334,7 +334,7 @@ private fun accountName(provider: ProviderId): String = when (provider) {
 }
 
 private fun accountStatus(section: SoftwareSection): String = when (section.status) {
-    ProviderStatus.OK -> listOfNotNull("Signed in", section.subtitle).joinToString(" · ")
+    ProviderStatus.OK -> listOfNotNull("Signed in", section.subtitle, section.notice).joinToString(" · ")
     ProviderStatus.UNSIGNED -> "Not signed in"
     ProviderStatus.NEEDS_SIGN_IN -> "Sign-in expired"
     ProviderStatus.LOADING -> "Loading…"
@@ -415,7 +415,7 @@ private fun WidgetPreview(rows: List<WidgetRow>, nowMs: Long, onSignIn: (String)
                 is WidgetRow.Meter -> PreviewMeter(row, nowMs)
                 is WidgetRow.Reset -> PreviewReset(row, clock.longValue)
                 is WidgetRow.SignIn -> Text(
-                    "${row.title} · Sign in",
+                    if (row.withSuffix) "${row.title} · Sign in" else row.title,
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(WidgetSurface)
                         .clickable { onSignIn(row.providerId) }.padding(8.dp),
                     color = WidgetWarn,

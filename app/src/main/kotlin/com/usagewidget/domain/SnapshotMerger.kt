@@ -287,7 +287,8 @@ object SnapshotMerger {
             planLabel = planLabel ?: thisRound?.planLabel ?: previous?.planLabel,
             meters = meters,
             manualResets = manualResets,
-            diagnosticJson = diagnosticJson
+            diagnosticJson = diagnosticJson,
+            notice = (result as? ProviderResult.Success)?.let { thisRound?.notice }
         )
     }
 }

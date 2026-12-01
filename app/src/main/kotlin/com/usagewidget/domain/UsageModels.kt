@@ -108,7 +108,9 @@ data class ProviderSnapshot(
     val planLabel: String? = null,
     val meters: List<UsageMeter> = emptyList(),
     val manualResets: ManualResets? = null,
-    val diagnosticJson: String? = null
+    val diagnosticJson: String? = null,
+    /** A fetch that worked but is incomplete, with what the user can do (e.g. sign in again). Not an error. */
+    val notice: String? = null
 ) {
     val providerId: ProviderId get() = ProviderId.fromWire(id)
     val providerStatus: ProviderStatus
