@@ -42,6 +42,7 @@ object GeminiUsageParser {
                 put("bucketId", id)
                 put("window", window)
                 put("remainingFraction", fraction)
+                put("own", true)
                 resetSec?.let { put("resetTime", Instant.ofEpochSecond(it).toString()) }
             }
         }
@@ -128,9 +129,15 @@ object GeminiUsageParser {
                 ?: runCatching { Instant.parse(raw).toEpochMilli() }.getOrNull()
         }
         if (hasNonNullReset && reset == null) return null
-        if (isPlaceholder(fraction, reset, nowMs)) return null
+        // Production's full-and-one-window-out answer is a made-up placeholder: drop it. Antigravity's
+        // own quota (aicode, "own") answers the same way for a pool nobody has touched, and that is the
+        // truth (100% left): keep the bar but not the reset, which only slides with every request.
+        val placeholder = isPlaceholder(fraction, reset, nowMs)
+        val own = (obj["own"] as? JsonPrimitive)?.booleanOrNull == true
+        if (placeholder && !own) return null
+        val resetAt = if (placeholder) null else reset
         return UsageMeter(id, title, usedPercent = (1 - fraction) * 100, remainingPercent = fraction * 100,
-            resetsAtEpochMs = reset, windowStartEpochMs = reset?.minus(duration), windowLengthMs = duration)
+            resetsAtEpochMs = resetAt, windowStartEpochMs = resetAt?.minus(duration), windowLengthMs = duration)
     }
 
     /**

@@ -139,6 +139,23 @@ class GeminiUsageTest {
         assertEquals(GeminiUsageParser.REAUTH_NOTICE, (result as ProviderResult.Failure).message)
     }
 
+    /**
+     * Regression (seen on the 9 Pro, 2026-12-01): aicode answered 200 with Gemini's own pools untouched,
+     * 100% left and "resetting" exactly one window out. The placeholder rule meant for cloudcode-pa
+     * dropped them, leaving only the third-party bars. They must show, at 0% used, without a reset.
+     */
+    @Test fun untouchedGeminiPoolsFromAicodeAreShownNotDroppedAsPlaceholders() {
+        val t = Instant.parse("2026-12-01T14:22:40Z").toEpochMilli()
+        val fresh = """[[[null,[[[["gemini-weekly","Weekly Limit Remaining","weekly",1,null,["${(t + GeminiUsageParser.WEEK) / 1000}"]],["gemini-5h","Five Hour Limit Remaining","5h",1,null,["${(t + GeminiUsageParser.FIVE_HOURS) / 1000}"]]],"Gemini Models","x"],[[["3p-weekly","Weekly Limit Remaining","weekly",0.5,null,["1796272401"]],["3p-5h","Five Hour Limit Remaining","5h",1]],"Claude and GPT models","y"]],"z"]]]"""
+        val client = GeminiQuotaClient(now = { t }, aicode = { GeminiResponse(200, fresh) }) { _, _, _, _ -> GeminiResponse(200, "{}") }
+        val snap = client.fetch()!!
+        assertEquals(listOf(GEMINI_5H, "gemini.gemini-weekly", "gemini.3p-5h", "gemini.3p-weekly"), snap.meters.map { it.id })
+        val five = snap.meters.first { it.id == GEMINI_5H }
+        assertEquals(0, five.displayUsedPercent)
+        assertNull(five.resetsAtEpochMs)
+        assertNull(snap.notice)
+    }
+
     @Test fun placeholderNeedsAFullPoolResettingExactlyOneWindowAhead() {
         val t = 1_000_000_000_000L
         assertTrue(GeminiUsageParser.isPlaceholder(1.0, t + GeminiUsageParser.FIVE_HOURS, t))
