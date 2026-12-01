@@ -100,6 +100,45 @@ class GeminiUsageTest {
         assertFalse(old.authRejected)
     }
 
+    /**
+     * Regression: a Google sign-in made before the aicode scope existed gets 403 from Antigravity's own
+     * quota call, and production only answers placeholders for the Gemini pools. The app showed just the
+     * third-party bars and never said why. It must now say to sign in again, and stop saying it once the
+     * sign-in has the scope.
+     */
+    @Test fun oldSignInGetsAReauthNoticeInsteadOfSilentlyMissingBars() {
+        val t = Instant.parse("2026-12-01T02:49:53Z").toEpochMilli()
+        val placeholderPlus3p = """{"groups":[
+            {"displayName":"Gemini Models","buckets":[{"bucketId":"gemini-5h","remainingFraction":1,"resetTime":"2026-12-01T07:49:53Z"},
+                {"bucketId":"gemini-weekly","remainingFraction":1,"resetTime":"2026-12-08T02:49:53Z"}]},
+            {"displayName":"Claude / GPT","buckets":[{"bucketId":"3p-weekly","remainingFraction":0.5,"resetTime":"2026-12-03T02:00:00Z"}]}]}"""
+        fun client(aicodeStatus: Int, summary: String = placeholderPlus3p) =
+            GeminiQuotaClient(now = { t }, aicode = { GeminiResponse(aicodeStatus, if (aicodeStatus == 200) aicode else "[7]") }) { _, method, _, _ ->
+                GeminiResponse(200, if (method == "retrieveUserQuotaSummary") summary else "{}")
+            }
+
+        val old = client(403).fetch()!!
+        assertEquals(listOf("gemini.3p-weekly"), old.meters.map { it.id })
+        assertEquals(GeminiUsageParser.REAUTH_NOTICE, old.notice)
+        assertEquals("OK", old.status)
+        assertNull(old.error)
+
+        val current = client(200).fetch()!!
+        assertTrue(current.meters.any { it.id == GEMINI_5H })
+        assertNull(current.notice)
+
+        // Nothing usable at all: still tell the user why, not just "try again later".
+        val onlyPlaceholders = """{"groups":[{"displayName":"Gemini Models","buckets":[{"bucketId":"gemini-5h","remainingFraction":1,"resetTime":"2026-12-01T07:49:53Z"}]}]}"""
+        var stored: String? = """{"access_token":"synthetic","refresh_token":"synthetic-refresh","expiry_date":${t + 3600_000}}"""
+        val result = GeminiOAuth.fetchWith(
+            readTokens = { stored }, saveTokens = { stored = it }, now = t,
+            quotaPost = { _, _, method, _, _ -> GeminiResponse(200, if (method == "retrieveUserQuotaSummary") onlyPlaceholders else "{}") },
+            aicodePost = { GeminiResponse(403, "[7]") }
+        )
+        assertTrue(result is ProviderResult.Failure)
+        assertEquals(GeminiUsageParser.REAUTH_NOTICE, (result as ProviderResult.Failure).message)
+    }
+
     @Test fun placeholderNeedsAFullPoolResettingExactlyOneWindowAhead() {
         val t = 1_000_000_000_000L
         assertTrue(GeminiUsageParser.isPlaceholder(1.0, t + GeminiUsageParser.FIVE_HOURS, t))

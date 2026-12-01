@@ -151,7 +151,7 @@ private fun WidgetContent(snapshot: UsageSnapshot) {
                     is WidgetRow.Heading -> GroupHeader(row.title, row.software)
                     is WidgetRow.Meter -> MeterGlanceRow(row, now, size.width)
                     is WidgetRow.Reset -> ResetCaption(row)
-                    is WidgetRow.SignIn -> SignInRow(row.title, row.providerId)
+                    is WidgetRow.SignIn -> SignInRow(if (row.withSuffix) "${row.title} · Sign in" else row.title, row.providerId)
                     is WidgetRow.Message -> Text(row.text, style = TextStyle(color = Muted, fontSize = 12.sp))
                 }
                 Spacer(GlanceModifier.height(if (row is WidgetRow.Meter || compact) 3.dp else 5.dp))
@@ -195,7 +195,7 @@ internal sealed class WidgetRow {
         val indented: Boolean,
         val slackMs: Long? = null
     ) : WidgetRow()
-    data class SignIn(val title: String, val providerId: String) : WidgetRow()
+    data class SignIn(val title: String, val providerId: String, val withSuffix: Boolean = true) : WidgetRow()
     data class Message(val text: String) : WidgetRow()
 
     fun stableId(index: Int): Long = when (this) {
@@ -290,6 +290,8 @@ internal fun widgetRows(
                     add(WidgetRow.SignIn(title, section.signInProvider.wireName))
                 }
             }
+            section.notice != null && section.status == ProviderStatus.OK ->
+                add(WidgetRow.SignIn(section.notice, section.signInProvider.wireName, withSuffix = false))
             section.meters.isEmpty() && section.status == ProviderStatus.ERROR ->
                 add(WidgetRow.Message("${section.id.title} unavailable"))
             section.meters.isEmpty() && section.status == ProviderStatus.LOADING ->
@@ -418,7 +420,7 @@ private fun ResetCaption(row: WidgetRow.Reset) {
 }
 
 @Composable
-private fun SignInRow(title: String, providerId: String) {
+private fun SignInRow(label: String, providerId: String) {
     val context = LocalContext.current
     val intent = Intent(context, MainActivity::class.java).apply {
         putExtra(MainActivity.EXTRA_SIGN_IN_PROVIDER, providerId)
@@ -434,7 +436,7 @@ private fun SignInRow(title: String, providerId: String) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = "$title · Sign in",
+            text = label,
             style = TextStyle(color = Warn, fontSize = 12.sp),
             modifier = GlanceModifier.defaultWeight()
         )

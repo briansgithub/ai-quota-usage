@@ -265,4 +265,18 @@ class WidgetRowsTest {
             rows
         )
     }
+
+    @Test fun geminiReauthNoticeBecomesATappableSignInRowOnlyWhileItApplies() {
+        fun gemini(notice: String?) = SoftwareSection(
+            SoftwareSectionId.GEMINI, ProviderId.GEMINI, ProviderStatus.OK,
+            meters = listOf(meter("gemini.3p-weekly", "Third-party weekly", 1000)),
+            notice = notice
+        )
+        val withNotice = widgetRows(listOf(gemini("Sign in again for Gemini's own bars")), nowMs = 0)
+        val row = withNotice.filterIsInstance<WidgetRow.SignIn>().single()
+        assertEquals("Sign in again for Gemini's own bars", row.title)
+        assertEquals("gemini", row.providerId)
+        assertTrue(!row.withSuffix)
+        assertTrue(widgetRows(listOf(gemini(null)), nowMs = 0).none { it is WidgetRow.SignIn })
+    }
 }
