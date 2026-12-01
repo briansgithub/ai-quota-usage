@@ -8,6 +8,8 @@ public static class GeminiUsageParser
 {
     public const long FiveHours = 18_000_000;
     public const long Week = 604_800_000;
+    /// <summary>Antigravity's own quota call refused this sign-in: it predates the aicode scope. Signing in again adds it.</summary>
+    public const string ReauthNotice = "Sign in again for Gemini's own 5-hour and weekly bars";
     public static JsonObject Object(string? raw)
     {
         try { return JsonNode.Parse(raw ?? "{}") as JsonObject ?? new(); }
@@ -50,7 +52,9 @@ public static class GeminiUsageParser
             var window = Text(a[2]);
             if (id is null || window is not ("5h" or "weekly")) return null;
             if (a[3] is not JsonValue v || v.GetValueKind() != JsonValueKind.Number || !v.TryGetValue<double>(out var fraction)) return null;
-            var bucket = new JsonObject { ["bucketId"] = id, ["window"] = window, ["remainingFraction"] = fraction };
+            var bucket = new JsonObject { ["bucketId"] = id, ["window"] = window, ["remainingFraction"] = fraction, ["own"] = true };
+            if (a.Count > 7 && a[7] is JsonValue dis && (dis.TryGetValue<bool>(out var disBool) && disBool || dis.TryGetValue<long>(out var disInt) && disInt == 1))
+                bucket["disabled"] = true;
             if (a.Count > 5 && a[5] is JsonArray reset && reset.Count > 0 && long.TryParse(Text(reset[0]) ?? reset[0]?.ToString(), out var seconds))
                 bucket["resetTime"] = DateTimeOffset.FromUnixTimeSeconds(seconds).ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
             return bucket;
@@ -127,9 +131,15 @@ public static class GeminiUsageParser
         long? reset = DateTimeOffset.TryParse(obj.Str("resetTime"), CultureInfo.InvariantCulture,
             DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var at) ? at.ToUnixTimeMilliseconds() : null;
         if (hasNonNullReset && reset is null) return null;
-        if (IsPlaceholder(fraction, reset, nowMs)) return null;
+        // Production's full-and-one-window-out answer is a made-up placeholder: drop it. Antigravity's
+        // own quota (aicode, "own") answers the same way for a pool nobody has touched, and that is the
+        // truth (100% left): keep the bar but not the reset, which only slides with every request.
+        var placeholder = IsPlaceholder(fraction, reset, nowMs);
+        var own = obj["own"] is JsonValue o && o.TryGetValue<bool>(out var isOwn) && isOwn;
+        if (placeholder && !own) return null;
+        var resetAt = placeholder ? null : reset;
         return new UsageMeter(id, title, UsedPercent: (1 - fraction) * 100, RemainingPercent: fraction * 100,
-            ResetsAtEpochMs: reset, WindowStartEpochMs: reset - duration, WindowLengthMs: duration);
+            ResetsAtEpochMs: resetAt, WindowStartEpochMs: resetAt - duration, WindowLengthMs: duration);
     }
 
     public static UsageMeter? Models(string? raw) => Models(raw, NowMs());
@@ -217,6 +227,7 @@ public sealed class GeminiQuotaClient(Func<string, string, string, int, GeminiRe
                 { meters.Insert(0, meter); break; }
             }
         }
-        return meters.Count == 0 ? null : new ProviderSnapshot("gemini", "Gemini (Antigravity)", "OK", Source: "cloud-code", PlanLabel: GeminiUsageParser.Plan(metadata), Meters: meters);
+        return meters.Count == 0 ? null : new ProviderSnapshot("gemini", "Gemini (Antigravity)", "OK", Source: "cloud-code", PlanLabel: GeminiUsageParser.Plan(metadata), Meters: meters,
+            Notice: NeedsAicodeScope ? GeminiUsageParser.ReauthNotice : null);
     }
 }

@@ -177,7 +177,8 @@ public sealed record ProviderSnapshot(
     string? PlanLabel = null,
     IReadOnlyList<UsageMeter>? Meters = null,
     ManualResets? ManualResets = null,
-    string? DiagnosticJson = null)
+    string? DiagnosticJson = null,
+    string? Notice = null)
 {
     public IReadOnlyList<UsageMeter> MeterList => Meters ?? Array.Empty<UsageMeter>();
     public ProviderId ProviderId => ProviderIds.FromWire(Id);

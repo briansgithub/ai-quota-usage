@@ -280,6 +280,10 @@ internal static class Ui
             {
                 stack.Children.Add(T(section.Error!, Theme.BarWarnBrush, 12));
             }
+            if (section.Status == ProviderStatus.Ok && !string.IsNullOrWhiteSpace(section.Notice) && !stale.IsStale && !compact)
+            {
+                stack.Children.Add(T(section.Notice!, Theme.ImminentBrush, 12));
+            }
 
             var buttons = new WrapPanel { Margin = new Thickness(0, compact ? 6 : 8, 0, 0) };
             if (AuthCopy.ShowSignIn(section))

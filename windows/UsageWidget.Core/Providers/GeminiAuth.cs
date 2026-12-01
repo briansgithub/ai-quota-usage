@@ -673,6 +673,7 @@ public sealed class GeminiUsageClient(ICookieStore store, string? credentialRoot
 
             var sawAuthRejected = false;
             var sawTransientFailure = false;
+            var sawNeedsAicodeScope = false;
             var transientOutcome = FetchOutcome.Unknown;
 
             foreach (var (credentials, sourceRefresh) in candidates)
@@ -708,6 +709,7 @@ public sealed class GeminiUsageClient(ICookieStore store, string? credentialRoot
 
                 var client = Client(access);
                 var snapshot = client.Fetch();
+                sawNeedsAicodeScope |= client.NeedsAicodeScope;
                 if (snapshot is null && client.AuthRejected)
                 {
                     if (!refreshed)
@@ -717,6 +719,7 @@ public sealed class GeminiUsageClient(ICookieStore store, string? credentialRoot
                         {
                             var retryClient = Client(retry.AccessToken);
                             snapshot = retryClient.Fetch();
+                            sawNeedsAicodeScope |= retryClient.NeedsAicodeScope;
                             if (snapshot is not null)
                                 return Success(snapshot, now);
                             if (retryClient.AuthRejected) { sawAuthRejected = true; continue; }
@@ -741,13 +744,17 @@ public sealed class GeminiUsageClient(ICookieStore store, string? credentialRoot
             }
 
             if (sawTransientFailure)
-                return new ProviderResult.Failure("Gemini quota unavailable. Try again later.", "cloud-code",
-                    new[] { FetchAttempt.Of(now, SoftwareSectionId.Gemini, transientOutcome, message: "Gemini quota unavailable. Try again later.", source: "cloud-code") });
+            {
+                var message = sawNeedsAicodeScope ? GeminiUsageParser.ReauthNotice : "Gemini quota unavailable. Try again later.";
+                return new ProviderResult.Failure(message, "cloud-code",
+                    new[] { FetchAttempt.Of(now, SoftwareSectionId.Gemini, transientOutcome, message: message, source: "cloud-code") });
+            }
             if (sawAuthRejected)
                 return new ProviderResult.NeedsSignIn("Antigravity session expired. Sign in again on this PC.",
                     new[] { FetchAttempt.Of(now, SoftwareSectionId.Gemini, FetchOutcome.AuthExpired, message: "Antigravity session expired. Sign in again on this PC.", source: "cloud-code") });
-            return new ProviderResult.Failure("Gemini quota unavailable. Try again later.", "cloud-code",
-                new[] { FetchAttempt.Of(now, SoftwareSectionId.Gemini, FetchOutcome.Unknown, message: "Gemini quota unavailable. Try again later.", source: "cloud-code") });
+            var fallbackMessage = sawNeedsAicodeScope ? GeminiUsageParser.ReauthNotice : "Gemini quota unavailable. Try again later.";
+            return new ProviderResult.Failure(fallbackMessage, "cloud-code",
+                new[] { FetchAttempt.Of(now, SoftwareSectionId.Gemini, FetchOutcome.Unknown, message: fallbackMessage, source: "cloud-code") });
         }
         catch (Exception ex)
         {

@@ -377,4 +377,16 @@ class GeminiUsageTest {
         val ids = GeminiUsageParser.merge(json).map { it.id }
         assertEquals(listOf("gemini.gemini-5h", "gemini.gemini-weekly", "gemini.3p-5h", "gemini.3p-weekly"), ids)
     }
+
+    @Test
+    fun aicodeDisabledBucketIsSkipped() {
+        val raw = """
+            [[[null,[
+              [[["gemini-5h","5h","5h",0.86,null,["1796166740"],"ok"]],"Gemini Models",""],
+              [[["3p-weekly","Weekly","weekly",0,null,["1796272401"],"hit"],["3p-5h","5h","5h",0,null,["1796157926"],"disabled",1]],"Claude and GPT models",""]
+            ]]]]
+        """.trimIndent()
+        val meters = GeminiUsageParser.merge(GeminiUsageParser.aicodeSummary(raw))
+        assertEquals(listOf("gemini.gemini-5h", "gemini.3p-weekly"), meters.map { it.id })
+    }
 }

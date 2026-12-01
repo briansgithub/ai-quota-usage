@@ -38,11 +38,14 @@ object GeminiUsageParser {
             if (window != "5h" && window != "weekly") return null
             val fraction = (a.getOrNull(3) as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull ?: return null
             val resetSec = ((a.getOrNull(5) as? JsonArray)?.getOrNull(0) as? JsonPrimitive)?.content?.toLongOrNull()
+            val disabledFlag = a.getOrNull(7) as? JsonPrimitive
+            val disabled = disabledFlag?.let { (!it.isString && it.booleanOrNull == true) || it.longOrNull == 1L } == true
             return buildJsonObject {
                 put("bucketId", id)
                 put("window", window)
                 put("remainingFraction", fraction)
                 put("own", true)
+                if (disabled) put("disabled", true)
                 resetSec?.let { put("resetTime", Instant.ofEpochSecond(it).toString()) }
             }
         }
