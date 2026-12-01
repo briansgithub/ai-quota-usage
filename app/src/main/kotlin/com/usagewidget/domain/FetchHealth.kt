@@ -92,7 +92,7 @@ data class SectionHealth(
         get() = runCatching { FetchOutcome.valueOf(lastOutcome) }.getOrDefault(FetchOutcome.NEVER)
 
     val hasLastGood: Boolean
-        get() = lastGoodMeters.any { it.usedPercent != null || it.resetsAtEpochMs != null }
+        get() = lastGoodMeters.any { it.hasUsageBar || it.resetsAtEpochMs != null }
 
     fun staleView(nowMs: Long): StaleView = StalePolicy.evaluate(this, nowMs)
 }
@@ -246,7 +246,7 @@ object HealthSynthesis {
     ): SectionHealth {
         val status = provider?.providerStatus ?: ProviderStatus.UNSIGNED
         val signedIn = status != ProviderStatus.UNSIGNED
-        val hasGood = meters.any { it.usedPercent != null || it.resetsAtEpochMs != null }
+        val hasGood = meters.any { it.hasUsageBar || it.resetsAtEpochMs != null }
         val outcome = when (status) {
             ProviderStatus.OK -> FetchOutcome.SUCCESS
             ProviderStatus.NEEDS_SIGN_IN -> FetchOutcome.AUTH_EXPIRED

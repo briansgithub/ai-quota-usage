@@ -1,15 +1,26 @@
 package com.usagewidget.widget
 
+import com.usagewidget.domain.DisplayPreferences
+import com.usagewidget.domain.FetchAttempt
+import com.usagewidget.domain.FetchOutcome
 import com.usagewidget.domain.ManualResetCredit
 import com.usagewidget.domain.ManualResets
+import com.usagewidget.domain.MeterBarKind
+import com.usagewidget.domain.MeterIds
+import com.usagewidget.domain.PaceRates
 import com.usagewidget.domain.ProviderId
+import com.usagewidget.domain.ProviderResult
+import com.usagewidget.domain.ProviderSnapshot
+import com.usagewidget.domain.SnapshotMerger
 import com.usagewidget.domain.ProviderStatus
 import com.usagewidget.domain.SoftwareSection
 import com.usagewidget.domain.SoftwareSectionId
 import com.usagewidget.domain.UsageMeter
 import com.usagewidget.domain.UsageRemaining
+import com.usagewidget.domain.UsageSnapshot
 import java.time.Instant
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WidgetRowsTest {
@@ -87,7 +98,30 @@ class WidgetRowsTest {
         assertEquals("3rd-party", (singleRows[2] as WidgetRow.Meter).title)
     }
 
-    @Test fun manualResetCountAndExpiryAppearOnceAcrossGroups() {
+    @Test fun thirdPartyBarKeepsItsGeminiHeadingWhenPaceSeparatesItFromGoogle() {
+        val hour = 3_600_000L
+        val now = 100 * hour
+        val reset = now + 2 * hour
+        val gemini = SoftwareSection(
+            SoftwareSectionId.GEMINI, ProviderId.GEMINI, ProviderStatus.OK,
+            meters = listOf(
+                meter("gemini.gemini-5h", "Gemini 5-hour", reset).copy(usedPercent = 90.0),
+                meter("gemini.3p-5h", "Third-party 5-hour", reset).copy(usedPercent = 15.0)
+            )
+        )
+        val codex = SoftwareSection(
+            SoftwareSectionId.CODEX, ProviderId.OPENAI, ProviderStatus.OK,
+            meters = listOf(meter("openai.five_hour", "5-hour", reset))
+        )
+        val rows = widgetRows(listOf(gemini, codex), nowMs = now, groupByLimit = true)
+        val bars = rows.filterIsInstance<WidgetRow.Meter>()
+        assertEquals(listOf("gemini.3p-5h", "openai.five_hour", "gemini.gemini-5h"), bars.map { it.meter.id })
+        assertEquals(listOf("5h", "Gemini"), rows.filterIsInstance<WidgetRow.Heading>().map { it.title })
+        assertEquals(WidgetRow.Heading("Gemini", software = true), rows[rows.indexOf(bars.first()) - 1])
+        assertEquals("3rd-party", bars.first().title)
+    }
+
+    @Test fun manualResetCreditsAppearOnWeeklyCaptionInBothLayouts() {
         val expiry = Instant.parse("2026-11-12T02:00:00Z").toEpochMilli()
         val section = SoftwareSection(
             SoftwareSectionId.CODEX, ProviderId.OPENAI, ProviderStatus.OK,
@@ -97,9 +131,44 @@ class WidgetRowsTest {
             ),
             manualResets = ManualResets(2, List(2) { ManualResetCredit(expiresAtEpochMs = expiry) })
         )
+        for (grouped in listOf(false, true)) {
+            val captions = widgetRows(listOf(section), nowMs = 0, groupByLimit = grouped)
+                .filterIsInstance<WidgetRow.Reset>()
+            assertEquals(listOf(1000L, 2000L), captions.map { it.at })
+            assertEquals(listOf("[2] 11/11, 11/11", null), captions.map { it.credits })
+        }
+    }
+
+    @Test fun creditsFollowTheSharedCaptionEvenIfAnotherMeterEndsTheRun() {
+        val section = SoftwareSection(
+            SoftwareSectionId.CODEX, ProviderId.OPENAI, ProviderStatus.OK,
+            meters = listOf(
+                meter("openai.weekly", "Weekly", 1000),
+                meter("openai.code_review", "Review", 1000),
+                meter("openai.five_hour", "5-hour", 2000)
+            ),
+            manualResets = ManualResets(2)
+        )
+        val rows = widgetRows(listOf(section), nowMs = 0)
+        val captions = rows.filterIsInstance<WidgetRow.Reset>()
+        assertEquals(listOf(1000L, 2000L), captions.map { it.at })
+        assertEquals(listOf("[2]", null), captions.map { it.credits })
+        assertEquals("Review", (rows[rows.indexOf(captions.first()) - 1] as WidgetRow.Meter).title)
+    }
+
+    @Test fun creditsUseVisibleSessionWhenWeeklyResetIsUnavailable() {
+        val weekly = meter("openai.weekly", "Weekly", 1000).copy(resetsAtEpochMs = null)
+        val session = UsageMeter(
+            id = "openai.five_hour", title = "5-hour", resetsAtEpochMs = 2000, spentShortWindow = true
+        )
+        val section = SoftwareSection(
+            SoftwareSectionId.CODEX, ProviderId.OPENAI, ProviderStatus.OK,
+            meters = listOf(weekly, session), manualResets = ManualResets(1)
+        )
         val rows = widgetRows(listOf(section), nowMs = 0, groupByLimit = true)
-        assertEquals("Manual [2]  11/11, 11/11", rows.filterIsInstance<WidgetRow.Manual>().single().text)
-        assertEquals(listOf(1000L, 2000L), rows.filterIsInstance<WidgetRow.Reset>().map { it.at })
+        assertEquals(WidgetRow.Reset(2000, indented = true, credits = "[1]"), rows.filterIsInstance<WidgetRow.Reset>().single())
+        val noReset = widgetRows(listOf(section.copy(meters = listOf(weekly))), nowMs = 0)
+        assertEquals(WidgetRow.Heading("Codex  [1]", software = true), noReset.first())
     }
 
     @Test fun slackAppliesToWeeklyBarAndUsesTheHiddenSession() {
@@ -114,6 +183,64 @@ class WidgetRowsTest {
         val filtered = section.copy(meters = listOf(weekly))
         val rows = widgetRows(listOf(filtered), nowMs = 0, pacingSections = listOf(section))
         assertEquals(12 * hour, rows.filterIsInstance<WidgetRow.Meter>().single().slackMs)
+    }
+
+    @Test fun thePreviewAndWidgetRowsUseBothOnDemandTogglesAndPerBarVisibility() {
+        val cursorCap = "cursor.on_demand"
+        val grokCap = MeterIds.GROK_ON_DEMAND
+        val snapshot = UsageSnapshot(
+            fetchedAtEpochMs = 1,
+            providers = listOf(
+                ProviderSnapshot("cursor", "Cursor", "OK", meters = listOf(
+                    UsageMeter("cursor.models", "Models", usedPercent = 20.0),
+                    UsageMeter(MeterIds.GROK, "Weekly", usedPercent = 30.0),
+                    UsageMeter(cursorCap, "Cursor on-demand", usedPercent = 40.0, barKind = MeterBarKind.CAP),
+                    UsageMeter(grokCap, "Grok Bot on-demand", usedPercent = 50.0, barKind = MeterBarKind.CAP)
+                ))
+            )
+        )
+
+        fun visibleCaps(preferences: DisplayPreferences) =
+            widgetRowsFor(snapshot, preferences, PaceRates(), nowMs = 1)
+                .filterIsInstance<WidgetRow.Meter>()
+                .map { it.meter }
+                .filter { it.isCapBar }
+                .map { it.id }
+
+        val display = DisplayPreferences(onlyUsageRemaining = true)
+        assertEquals(listOf(cursorCap, grokCap), visibleCaps(display))
+        assertEquals(listOf(grokCap), visibleCaps(display.copy(showCursorOnDemand = false)))
+        assertEquals(listOf(cursorCap), visibleCaps(display.copy(showGrokOnDemand = false)))
+        assertEquals(emptyList<String>(), visibleCaps(display.copy(
+            showCursorOnDemand = false, hiddenWidgetBars = setOf(grokCap)
+        )))
+    }
+
+    @Test fun cachedPercentagesStayNonnegativeAfterANetworkFailure() {
+        val fetched = Instant.parse("2026-11-30T18:00:00Z").toEpochMilli()
+        val first = meter("openai.five_hour", "5-hour", fetched + 3_600_000).copy(usedPercent = -5.0)
+        val second = meter("openai.weekly", "Weekly", fetched + 604_800_000).copy(
+            usedPercent = null, remainingPercent = -2.0
+        )
+        val original = UsageSnapshot(
+            fetchedAtEpochMs = fetched,
+            providers = listOf(ProviderSnapshot("openai", "Codex", "OK", meters = listOf(first, second)))
+        )
+        val cached = requireNotNull(WidgetGlanceState.decodeSnapshot(WidgetGlanceState.encodeSnapshot(original)))
+        val current = fetched + 900_000
+        val failure = ProviderResult.Failure(
+            "Offline", attempts = listOf(FetchAttempt.of(current, SoftwareSectionId.CODEX, FetchOutcome.NETWORK))
+        )
+        val failed = SnapshotMerger.merge(
+            cached, listOf(SnapshotMerger.ProviderRound(ProviderId.OPENAI, failure, signedIn = true)), current
+        )
+
+        val rows = widgetRowsFor(failed, DisplayPreferences(), PaceRates(), current)
+            .filterIsInstance<WidgetRow.Meter>()
+        assertEquals(listOf("0% used", "100% used"), rows.map { it.meter.usedLabel() })
+        assertEquals(listOf("100% left", "0% left"), rows.map { it.meter.remainingLabel() })
+        assertTrue(rows.all { it.stale })
+        assertEquals(listOf(first, second), failed.health(SoftwareSectionId.CODEX).lastGoodMeters)
     }
 
     @Test fun distinctPlanResetIsVisibleEvenWithoutBars() {

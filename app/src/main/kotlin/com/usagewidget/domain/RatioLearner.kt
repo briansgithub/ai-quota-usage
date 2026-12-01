@@ -103,8 +103,8 @@ object RatioLearner {
             val fiveReset = curFive.resetsAtEpochMs ?: continue
             val longReset = curLong.resetsAtEpochMs ?: continue
             if (!sameWindow(prevFive, curFive) || !sameWindow(prevLong, curLong)) continue
-            val dFive = (used(curFive) ?: continue) - (used(prevFive) ?: continue)
-            val dLong = (used(curLong) ?: continue) - (used(prevLong) ?: continue)
+            val dFive = (curFive.usedAmount() ?: continue) - (prevFive.usedAmount() ?: continue)
+            val dLong = (curLong.usedAmount() ?: continue) - (prevLong.usedAmount() ?: continue)
             // A drop means a reset the window identity didn't show (e.g. a manual reset): skip.
             if (dFive < -1.0 || dLong < -1.0) continue
             if (dFive <= 0.0 && dLong <= 0.0) continue
@@ -175,9 +175,6 @@ object RatioLearner {
     private fun UsageSnapshot.meter(provider: ProviderId, id: String): UsageMeter? =
         provider(provider)?.meters?.firstOrNull { it.id == id }
 
-    private fun used(meter: UsageMeter): Double? =
-        meter.usedPercent ?: meter.remainingPercent?.let { 100.0 - it }
-
     /**
      * Same window when both resets agree (within [SAME_WINDOW_TOLERANCE_MS]), or the earlier
      * reading was an idle window (no reset yet, nothing used) that this reading started.
@@ -185,7 +182,7 @@ object RatioLearner {
     private fun sameWindow(previous: UsageMeter, current: UsageMeter): Boolean {
         val prevReset = previous.resetsAtEpochMs
         val curReset = current.resetsAtEpochMs ?: return false
-        if (prevReset == null) return (used(previous) ?: 0.0) <= 0.0
+        if (prevReset == null) return (previous.usedAmount() ?: 0.0) <= 0.0
         return abs(prevReset - curReset) <= SAME_WINDOW_TOLERANCE_MS
     }
 }

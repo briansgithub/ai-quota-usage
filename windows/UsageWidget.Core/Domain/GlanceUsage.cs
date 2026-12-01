@@ -39,14 +39,18 @@ public static class GlanceUsage
         bool showGrokOnDemand = true,
         IReadOnlySet<string>? hiddenBars = null,
         IReadOnlyList<SoftwareSectionId>? sectionOrder = null,
-        bool groupByLimit = false)
+        bool groupByLimit = false,
+        bool onlyUsageRemaining = false)
     {
         var lines = new List<GlanceLine>();
         var hadBar = false;
-        var sections = WidgetBars.Apply(
-            OnDemandDisplay.Apply(UsageSections.From(snapshot, nowMs), showCursorOnDemand, showGrokOnDemand),
-            hiddenBars,
-            sectionOrder);
+        var sections = UsageRemaining.Apply(
+            WidgetBars.Apply(
+                OnDemandDisplay.Apply(UsageSections.From(snapshot, nowMs), showCursorOnDemand, showGrokOnDemand),
+                hiddenBars,
+                sectionOrder),
+            onlyUsageRemaining,
+            dropSpentCards: true);
 
         void AppendMeters(SoftwareSectionId sectionId, IEnumerable<UsageMeter> meters, string? groupTitle)
         {

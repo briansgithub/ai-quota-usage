@@ -5,6 +5,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,13 +15,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Warning
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -32,11 +38,16 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,19 +56,29 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import com.usagewidget.R
 import com.usagewidget.domain.NyTimeAgo
 import com.usagewidget.domain.PaceWindows
 import com.usagewidget.domain.PacingPolicy
 import com.usagewidget.domain.ProviderId
 import com.usagewidget.domain.ProviderStatus
-import com.usagewidget.domain.RefreshSchedule
 import com.usagewidget.domain.ResetEmphasis
 import com.usagewidget.domain.ResetUrgency
 import com.usagewidget.domain.SoftwareSection
@@ -77,14 +98,15 @@ import com.usagewidget.ui.theme.StaleRed
 import com.usagewidget.ui.theme.StaleRedBg
 import com.usagewidget.util.NyTime
 import com.usagewidget.widget.PaceBarBitmap
+import com.usagewidget.widget.ResetCountdown
 import com.usagewidget.widget.WidgetRow
 import com.usagewidget.widget.widgetRowsFor
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
- * One page: widget settings first, then a live preview of the home-screen widget built from
- * the same rows ([widgetRowsFor]) and bar renderer ([PaceBarBitmap]), so every visibility,
- * order, usage-left and group-by-limit setting shows here exactly as on the widget.
+ * The dashboard keeps widget settings alongside a preview using the same rows
+ * ([widgetRowsFor]) and bar renderer ([PaceBarBitmap]) as the home screen.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -101,9 +123,12 @@ fun DashboardScreen(
     val alerts by viewModel.alertPreferences.collectAsStateWithLifecycle()
     val display by viewModel.displayPreferences.collectAsStateWithLifecycle()
     val scroll = rememberScrollState()
-    // The widget's gear opens the app with settingsOpen: settings are at the top of the page.
+    val scope = rememberCoroutineScope()
+    var settingsExpanded by rememberSaveable { mutableStateOf(false) }
+    val pullToRefreshState = rememberPullToRefreshState()
     LaunchedEffect(settingsOpen) {
         if (settingsOpen) {
+            settingsExpanded = true
             scroll.scrollTo(0)
             onSettingsChange(false)
         }
@@ -115,8 +140,12 @@ fun DashboardScreen(
             TopAppBar(
                 title = { Text("Usage") },
                 actions = {
-                    IconButton(onClick = { viewModel.refresh() }) {
-                        Icon(Icons.Outlined.Refresh, contentDescription = "Refresh")
+                    RefreshAction(refreshing = refreshing, onRefresh = viewModel::refresh)
+                    IconButton(onClick = {
+                        settingsExpanded = true
+                        scope.launch { scroll.animateScrollTo(0) }
+                    }) {
+                        Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.open_widget_settings))
                     }
                     IconButton(onClick = onOpenDiagnostics) {
                         Icon(Icons.Outlined.NotificationsNone, contentDescription = "Alerts and diagnostics")
@@ -132,7 +161,17 @@ fun DashboardScreen(
     ) { padding ->
         PullToRefreshBox(
             isRefreshing = refreshing,
-            onRefresh = { viewModel.refresh() },
+            onRefresh = { if (!refreshing) viewModel.refresh() },
+            state = pullToRefreshState,
+            indicator = {
+                if (!refreshing) {
+                    PullToRefreshDefaults.Indicator(
+                        state = pullToRefreshState,
+                        isRefreshing = false,
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
+                }
+            },
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
@@ -147,19 +186,22 @@ fun DashboardScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Card {
-                    Text("Widget settings", style = MaterialTheme.typography.titleLarge, color = CursorText)
-                    DisplaySettings(
-                        display = display,
-                        onShowCursorOnDemand = viewModel::setShowCursorOnDemand,
-                        onShowGrokOnDemand = viewModel::setShowGrokOnDemand,
-                        onOnlyUsageRemaining = viewModel::setOnlyUsageRemaining,
-                        onKeepResetTimes = viewModel::setKeepResetTimes,
-                        onGroupByLimit = viewModel::setGroupByLimit,
-                        onWidgetBar = viewModel::setWidgetBarVisible,
-                        onMoveWidgetSection = viewModel::moveWidgetSection
+                    WidgetSettingsHeader(
+                        expanded = settingsExpanded,
+                        onClick = { settingsExpanded = !settingsExpanded }
                     )
-                    Accounts(sections, onSignIn = onSignIn, onSignOut = { viewModel.signOut(it) })
-                    TextButton(onClick = onOpenDiagnostics) { Text("Alerts and diagnostics") }
+                    if (settingsExpanded) {
+                        DisplaySettings(
+                            display = display,
+                            onShowCursorOnDemand = viewModel::setShowCursorOnDemand,
+                            onShowGrokOnDemand = viewModel::setShowGrokOnDemand,
+                            onOnlyUsageRemaining = viewModel::setOnlyUsageRemaining,
+                            onKeepResetTimes = viewModel::setKeepResetTimes,
+                            onGroupByLimit = viewModel::setGroupByLimit,
+                            onWidgetBar = viewModel::setWidgetBarVisible,
+                            onMoveWidgetSection = viewModel::moveWidgetSection
+                        )
+                    }
                 }
                 StatusLines(snapshot, sections, nextRefreshAt, now)
                 Text(
@@ -174,6 +216,10 @@ fun DashboardScreen(
                     nowMs = now,
                     onSignIn = { wire -> ProviderId.entries.firstOrNull { it.wireName == wire }?.let(onSignIn) }
                 )
+                Card {
+                    Accounts(sections, onSignIn = onSignIn, onSignOut = viewModel::signOut)
+                    TextButton(onClick = onOpenDiagnostics) { Text("Alerts and diagnostics") }
+                }
                 Text(
                     text = "Numbers come from each site’s own usage page using your sign-in cookie. Endpoints are undocumented and can break.",
                     style = MaterialTheme.typography.bodySmall,
@@ -181,6 +227,52 @@ fun DashboardScreen(
                 )
                 Spacer(Modifier.height(24.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun WidgetSettingsHeader(expanded: Boolean, onClick: () -> Unit) {
+    val expansion = stringResource(if (expanded) R.string.widget_settings_expanded else R.string.widget_settings_collapsed)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .semantics { stateDescription = expansion }
+            .clickable(role = Role.Button, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            stringResource(R.string.widget_settings),
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.titleLarge,
+            color = CursorText
+        )
+        Icon(
+            if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+            contentDescription = null,
+            tint = CursorText
+        )
+    }
+}
+
+@Composable
+private fun RefreshAction(refreshing: Boolean, onRefresh: () -> Unit) {
+    if (refreshing) {
+        val label = stringResource(R.string.refreshing_usage)
+        Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(24.dp).semantics {
+                    contentDescription = label
+                    liveRegion = LiveRegionMode.Polite
+                },
+                color = CursorBar,
+                strokeWidth = 2.dp
+            )
+        }
+    } else {
+        IconButton(onClick = onRefresh) {
+            Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.refresh))
         }
     }
 }
@@ -293,6 +385,19 @@ private val WidgetBright = Color(0xFFF5F5F5)
 /** Compose mirror of the Glance widget's row rendering in [com.usagewidget.widget.UsageGlanceWidget]. */
 @Composable
 private fun WidgetPreview(rows: List<WidgetRow>, nowMs: Long, onSignIn: (String) -> Unit) {
+    val clock = remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val resets = rows.filterIsInstance<WidgetRow.Reset>().map { it.at }
+    LaunchedEffect(lifecycle, resets) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val now = System.currentTimeMillis()
+                clock.longValue = now
+                val next = ResetCountdown.nextTransition(resets.asSequence(), now) ?: break
+                delay(next - now)
+            }
+        }
+    }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(WidgetChrome).padding(12.dp)
     ) {
@@ -308,13 +413,7 @@ private fun WidgetPreview(rows: List<WidgetRow>, nowMs: Long, onSignIn: (String)
                     fontWeight = FontWeight.Bold
                 )
                 is WidgetRow.Meter -> PreviewMeter(row, nowMs)
-                is WidgetRow.Reset -> PreviewReset(row, nowMs)
-                is WidgetRow.Manual -> Text(
-                    row.text,
-                    modifier = Modifier.padding(start = if (row.indented) 8.dp else 0.dp),
-                    color = WidgetMuted,
-                    fontSize = 11.sp
-                )
+                is WidgetRow.Reset -> PreviewReset(row, clock.longValue)
                 is WidgetRow.SignIn -> Text(
                     "${row.title} · Sign in",
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(WidgetSurface)
@@ -355,7 +454,7 @@ private fun PreviewMeter(row: WidgetRow.Meter, nowMs: Long) {
             val widthPx = with(density) { maxWidth.roundToPx() }.coerceAtLeast(8)
             val heightPx = with(density) { 7.dp.roundToPx() }.coerceAtLeast(4)
             val meter = row.meter
-            val used = meter.usedPercent ?: meter.displayUsedPercent?.toDouble() ?: 0.0
+            val used = meter.usedAmount() ?: 0.0
             val expected = if (meter.isCapBar) null else PaceWindows.expectedUsedPercent(meter, nowMs)
             val bitmap = remember(meter, expected, widthPx, heightPx) {
                 PaceBarBitmap.render(used, expected, widthPx, heightPx, meter).asImageBitmap()
@@ -367,6 +466,7 @@ private fun PreviewMeter(row: WidgetRow.Meter, nowMs: Long) {
 
 @Composable
 private fun PreviewReset(row: WidgetRow.Reset, now: Long) {
+    val duration = ResetCountdown.remainingLabel(row.at, now) ?: stringResource(R.string.widget_reset_due)
     val urgency = ResetEmphasis.of(row.at, now)
     val tint = when (urgency) {
         ResetUrgency.RELAXED -> WidgetText
@@ -374,18 +474,21 @@ private fun PreviewReset(row: WidgetRow.Reset, now: Long) {
         ResetUrgency.NEAR -> WidgetAmber
         ResetUrgency.IMMINENT -> WidgetOrange
     }
-    val time = NyTime.formatResetTime(row.at)
     Text(
         buildAnnotatedString {
-            withStyle(SpanStyle(color = WidgetMuted, fontSize = 11.sp)) { append(row.label?.let { "$it $time" } ?: time) }
+            withStyle(SpanStyle(color = WidgetMuted, fontSize = 11.sp)) { append(row.title) }
             withStyle(
                 SpanStyle(
                     color = tint,
                     fontSize = if (urgency == ResetUrgency.IMMINENT) 12.sp else 11.sp,
                     fontWeight = if (urgency == ResetUrgency.RELAXED) FontWeight.Normal else FontWeight.Bold
                 )
-            ) { append("  ${NyTime.formatResetRelative(row.at, now)}") }
+            ) { append("  $duration") }
+            row.credits?.let { credits ->
+                withStyle(SpanStyle(color = WidgetMuted, fontSize = 11.sp)) { append("  $credits") }
+            }
         },
+        maxLines = 1,
         modifier = Modifier.padding(start = if (row.indented) 8.dp else 0.dp)
     )
 }
@@ -397,11 +500,13 @@ private fun NextRefreshLabel(nextEpochMs: Long) {
     LaunchedEffect(nextEpochMs) {
         while (true) {
             now = System.currentTimeMillis()
-            delay(1_000)
+            val next = ResetCountdown.nextLabelChange(nextEpochMs, now) ?: break
+            delay(next - now)
         }
     }
+    val remaining = ResetCountdown.remainingLabel(nextEpochMs, now) ?: stringResource(R.string.widget_reset_due)
     Text(
-        text = RefreshSchedule.formatCountdown(RefreshSchedule.remainingMs(nextEpochMs, now)),
+        text = stringResource(R.string.next_refresh_countdown, remaining),
         style = MaterialTheme.typography.bodySmall,
         color = CursorMuted.copy(alpha = 0.45f)
     )

@@ -9,7 +9,10 @@ android {
   compileSdk = 36
   signingConfigs {
     getByName("debug") {
-      val persisted = file("/cursor/stores/self/usage-widget-debug.keystore").takeIf { it.isFile }
+      // One debug key for every machine (Windows, Linux shells), so a build from any of them
+      // updates the installed app in place. The file is gitignored (*.keystore).
+      val persisted = rootProject.file("signing/usage-widget-debug.keystore").takeIf { it.isFile }
+        ?: file("/cursor/stores/self/usage-widget-debug.keystore").takeIf { it.isFile }
         ?: file("${System.getenv("USERPROFILE") ?: System.getProperty("user.home")}/.usage-widget/usage-widget-debug.keystore")
       if (persisted.isFile) {
         storeFile = persisted
@@ -23,8 +26,8 @@ android {
     applicationId = "com.usagewidget"
     minSdk = 34
     targetSdk = 36
-    versionCode = 28
-    versionName = "1.7.7"
+    versionCode = 35
+    versionName = "1.7.14"
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 

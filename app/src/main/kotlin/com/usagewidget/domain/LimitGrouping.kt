@@ -59,13 +59,13 @@ object LimitGrouping {
     }
 
     /**
-     * Used-% minus even-pace expected-% (the widget's own bar-color delta, see [UsedGradient]);
-     * negative means behind even pace (less used than the clock allows, red bar). Null when
+     * Used-% minus the even-pace expected-%. A negative delta means less quota has been used
+     * than the elapsed share of the window. Null when
      * there is no pace marker: spend caps, unknown windows, or no used figure.
      */
     fun paceDelta(meter: UsageMeter, nowMs: Long): Double? {
         if (meter.isCapBar) return null
-        val used = meter.usedPercent ?: meter.displayUsedPercent?.toDouble() ?: return null
+        val used = meter.usedAmount() ?: return null
         val expected = PaceWindows.expectedUsedPercent(meter, nowMs) ?: return null
         return used - expected
     }
@@ -77,10 +77,10 @@ object LimitGrouping {
     }
 
     /**
-     * Groups are ordered Long, Short, then NO_DATA. Within a group, software are ordered by
-     * their most-behind bar (lowest [paceDelta]; software with no pace data last), ties keeping
-     * the incoming [sections] order. Within a software, bars behind even pace come first, then
-     * bars on or ahead of pace, then bars without pace data, each keeping their original order.
+     * Groups are ordered Long, Short, then NO_DATA. Long windows keep software together and
+     * order software by its lowest [paceDelta]. Short windows order individual bars by [paceDelta]
+     * across all software, combining adjacent bars from the same software under one heading.
+     * Ties keep the incoming order, and bars without pace data sort last.
      */
     fun group(
         sections: List<SoftwareSection>,
@@ -97,7 +97,9 @@ object LimitGrouping {
             val byKind = section.meters.groupBy { classify(it) }
             val short = byKind[LimitKind.SHORT].orEmpty()
             val long = byKind[LimitKind.LONG].orEmpty()
-            if (short.isNotEmpty()) shortEntries += LimitGroupEntry(section, short.byPace(nowMs), primary = false)
+            for (meter in short) {
+                shortEntries += LimitGroupEntry(section, listOf(meter), primary = false)
+            }
             if (long.isNotEmpty()) longEntries += LimitGroupEntry(section, long.byPace(nowMs), primary = false)
         }
         val seen = mutableSetOf<SoftwareSectionId>()
@@ -106,12 +108,23 @@ object LimitGrouping {
         }.map { it.copy(primary = seen.add(it.section.id)) }
         // Long first: card-level lines (primary) land under each software's first displayed entry.
         val long = longEntries.ordered()
-        val short = shortEntries.ordered()
+        val short = shortEntries.ordered().mergeAdjacentSoftware()
         return listOf(
             LimitGroup(LimitKind.LONG, long),
             LimitGroup(LimitKind.SHORT, short),
             LimitGroup(LimitKind.NO_DATA, noData)
         ).filter { it.entries.isNotEmpty() }
+    }
+
+    private fun List<LimitGroupEntry>.mergeAdjacentSoftware(): List<LimitGroupEntry> = buildList {
+        for (entry in this@mergeAdjacentSoftware) {
+            val previous = lastOrNull()
+            if (previous?.section?.id == entry.section.id) {
+                this[lastIndex] = previous.copy(meters = previous.meters + entry.meters)
+            } else {
+                add(entry)
+            }
+        }
     }
 
     private fun List<UsageMeter>.byPace(nowMs: Long): List<UsageMeter> = sortedBy { paceRank(it, nowMs) }

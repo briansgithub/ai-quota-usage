@@ -70,7 +70,7 @@ class GeminiLoginActivity : ComponentActivity() {
                 .appendQueryParameter("client_id", GeminiOAuth.CLIENT_ID)
                 .appendQueryParameter("redirect_uri", redirect)
                 .appendQueryParameter("response_type", "code")
-                .appendQueryParameter("scope", "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email")
+                .appendQueryParameter("scope", "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/aicode")
                 .appendQueryParameter("access_type", "offline").appendQueryParameter("prompt", "consent")
                 .appendQueryParameter("state", state).appendQueryParameter("code_challenge", challenge)
                 .appendQueryParameter("code_challenge_method", "S256").build()

@@ -88,6 +88,14 @@ public sealed record UsageMeter(
     long? WindowLengthMs = null,
     MeterBarKind BarKind = MeterBarKind.Pace)
 {
+    /// <summary>
+    /// Display-only: a meter at 100% whose bar was removed by <see cref="UsageRemaining"/> (a short
+    /// window, or any spent window when "keep reset times" is on). Only its reset time is shown.
+    /// Never persisted.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool SpentShortWindow { get; init; }
+
     public bool IsCapBar => BarKind == MeterBarKind.Cap;
 
     public int? DisplayUsedPercent =>

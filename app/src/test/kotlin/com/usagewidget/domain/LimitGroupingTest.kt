@@ -208,6 +208,30 @@ class LimitGroupingTest {
     }
 
     @Test
+    fun shortBarsSortAcrossSoftwareAndConsecutiveBarsShareAnEntry() {
+        val fiveHour = 5 * hour
+        val gemini = section(
+            SoftwareSectionId.GEMINI,
+            paced("google", fiveHour, 50.0, 80.0), // +30
+            paced("third-party", fiveHour, 50.0, 10.0), // -40
+            paced("extra", fiveHour, 50.0, 90.0) // +40
+        )
+        val codex = section(SoftwareSectionId.CODEX, paced("codex", fiveHour, 50.0, 40.0)) // -10
+        val claude = section(
+            SoftwareSectionId.CLAUDE,
+            meter("unknown-pace", lengthMs = fiveHour),
+            paced("claude", fiveHour, 50.0, 50.0) // even
+        )
+        val entries = LimitGrouping.group(listOf(gemini, codex, claude), now).single().entries
+
+        assertEquals(
+            listOf(listOf("third-party"), listOf("codex"), listOf("claude"), listOf("google", "extra"), listOf("unknown-pace")),
+            entries.map { entry -> entry.meters.map { it.id } }
+        )
+        assertEquals(listOf(true, true, true, false, false), entries.map { it.primary })
+    }
+
+    @Test
     fun primaryFollowsDisplayOrderNotSoftwareSortOrder() {
         val x = section(SoftwareSectionId.CLAUDE, paced("x.short", 5 * hour, 50.0, 10.0), paced("x.long", week, 50.0, 90.0))
         val groups = LimitGrouping.group(listOf(x), now)

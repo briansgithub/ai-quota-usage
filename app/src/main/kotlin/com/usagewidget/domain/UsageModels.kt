@@ -64,15 +64,11 @@ data class UsageMeter(
      */
     @Transient val spentShortWindow: Boolean = false
 ) {
-    val displayUsedPercent: Int?
-        get() = usedPercent?.let { Percent.round(it) }
-            ?: remainingPercent?.let { Percent.round((100.0 - it).coerceAtLeast(0.0)) }
+    val displayUsedPercent: Int? get() = usedAmount()?.let(Percent::round)
 
-    val displayRemainingPercent: Int?
-        get() = remainingPercent?.let { Percent.round(it) }
-            ?: usedPercent?.let { Percent.round(100.0 - it) }
+    val displayRemainingPercent: Int? get() = remainingAmount()?.let(Percent::round)
 
-    val hasUsageBar: Boolean get() = remainingPercent != null || usedPercent != null
+    val hasUsageBar: Boolean get() = usedAmount() != null
 
     val isCapBar: Boolean get() = barKind == MeterBarKind.CAP
 
@@ -80,8 +76,19 @@ data class UsageMeter(
 
     fun remainingLabel(): String? = displayRemainingPercent?.let { "$it% left" }
 
-    fun remainingAmount(): Double? =
-        remainingPercent ?: usedPercent?.let { (100.0 - it).coerceAtLeast(0.0) }
+    // Keep the raw fields for diagnostics and old snapshots. Prefer the complementary
+    // reading when a provider supplies a negative value or an out-of-range balance.
+    fun usedAmount(): Double? {
+        val used = usedPercent?.takeIf(Double::isFinite)
+        return used?.takeIf { it >= 0.0 }
+            ?: Percent.usedFromRemaining(reportedRemaining())
+            ?: used?.coerceAtLeast(0.0)
+            ?: Percent.usedFromRemaining(remainingPercent)
+    }
+
+    fun remainingAmount(): Double? = reportedRemaining() ?: Percent.remainingFromUsed(usedAmount())
+
+    private fun reportedRemaining(): Double? = remainingPercent?.takeIf { it in 0.0..100.0 }
 
     /** Quota-window identity: period start plus reset, so a reset reseeds even if the overlaid reset timestamp is unchanged. */
     fun quotaWindowKey(): String {
@@ -150,11 +157,12 @@ data class UsageSnapshot(
 }
 
 object Percent {
-    fun remainingFromUsed(used: Double?): Double? =
-        used?.let { (100.0 - it).coerceAtLeast(0.0) }
+    fun remainingFromUsed(used: Double?): Double? = complement(used)
 
-    fun usedFromRemaining(remaining: Double?): Double? =
-        remaining?.let { (100.0 - it).coerceAtLeast(0.0) }
+    fun usedFromRemaining(remaining: Double?): Double? = complement(remaining)
+
+    private fun complement(value: Double?): Double? =
+        value?.takeIf(Double::isFinite)?.let { (100.0 - it).coerceIn(0.0, 100.0) }
 
     /**
      * Wire percents from Cursor, Grok, and Codex WHAM are already 0–100

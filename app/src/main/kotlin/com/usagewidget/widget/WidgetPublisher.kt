@@ -24,7 +24,8 @@ object WidgetPublisher {
     ) {
         val app = context.applicationContext
         val snap = snapshot ?: UsageRepository.get(app).snapshot.value
-        val next = nextRefreshAt ?: AppSettings.get(app).nextRefreshAtEpochMs.value
+        val settings = AppSettings.get(app)
+        val next = nextRefreshAt ?: settings.nextRefreshAtEpochMs.value
         val manager = GlanceAppWidgetManager(app)
         val ids = runCatching { manager.getGlanceIds(UsageGlanceWidget::class.java) }
             .getOrElse { emptyList() }
@@ -33,10 +34,33 @@ object WidgetPublisher {
                 WidgetGlanceState.write(prefs, snap, next)
             }
         }
-        UsageGlanceWidget().updateAll(app)
+        updateViews(app, snap.takeIf { ids.isNotEmpty() }, settings)
         Log.i(
             TAG,
             "updateAll widgets=${ids.size} fetchedAt=${snap.fetchedAtEpochMs} next=$next"
         )
+    }
+
+    /** Rebind presentation without replacing the cached usage snapshot or starting a fetch. */
+    suspend fun rebindCountdowns(context: Context) {
+        val manager = GlanceAppWidgetManager(context)
+        val ids = manager.getGlanceIds(UsageGlanceWidget::class.java)
+        for (id in ids) {
+            updateAppWidgetState(context, id) { prefs ->
+                WidgetGlanceState.invalidate(prefs)
+            }
+        }
+        val snapshot = if (ids.isEmpty()) null else UsageRepository.get(context).snapshot.value
+        updateViews(context, snapshot, AppSettings.get(context))
+    }
+
+    private suspend fun updateViews(context: Context, snapshot: UsageSnapshot?, settings: AppSettings) {
+        val now = System.currentTimeMillis()
+        val transition = snapshot?.let {
+            val rows = widgetRowsFor(it, settings.displayPreferences.value, settings.alertPreferencesValue().paceRates(), now)
+            ResetCountdown.nextTransition(rows.asSequence().filterIsInstance<WidgetRow.Reset>().map { row -> row.at }, now)
+        }
+        ResetCountdown.schedule(context, transition)
+        UsageGlanceWidget().updateAll(context)
     }
 }

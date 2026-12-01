@@ -7,6 +7,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import com.usagewidget.auth.SecureCookieStore
 import com.usagewidget.refresh.UsageRefreshWorker
 import com.usagewidget.refresh.WakeRefreshReceiver
+import com.usagewidget.widget.ResetCountdown
 import com.usagewidget.widget.WidgetPublisher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +23,7 @@ class UsageWidgetApp : Application() {
         runCatching { SecureCookieStore.get(this).restoreIntoCookieManager() }
         UsageRefreshWorker.enqueuePeriodic(this, ExistingPeriodicWorkPolicy.KEEP)
         WakeRefreshReceiver.register(this)
+        ResetCountdown.registerClockUpdates(this)
         appScope.launch { WidgetPublisher.push(this@UsageWidgetApp) }
         runCatching { WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG) }
     }
