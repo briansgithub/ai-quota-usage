@@ -100,6 +100,62 @@ class GeminiUsageTest {
         assertFalse(old.authRejected)
     }
 
+    /**
+     * Regression: a Google sign-in made before the aicode scope existed gets 403 from Antigravity's own
+     * quota call, and production only answers placeholders for the Gemini pools. The app showed just the
+     * third-party bars and never said why. It must now say to sign in again, and stop saying it once the
+     * sign-in has the scope.
+     */
+    @Test fun oldSignInGetsAReauthNoticeInsteadOfSilentlyMissingBars() {
+        val t = Instant.parse("2026-12-01T02:49:53Z").toEpochMilli()
+        val placeholderPlus3p = """{"groups":[
+            {"displayName":"Gemini Models","buckets":[{"bucketId":"gemini-5h","remainingFraction":1,"resetTime":"2026-12-01T07:49:53Z"},
+                {"bucketId":"gemini-weekly","remainingFraction":1,"resetTime":"2026-12-08T02:49:53Z"}]},
+            {"displayName":"Claude / GPT","buckets":[{"bucketId":"3p-weekly","remainingFraction":0.5,"resetTime":"2026-12-03T02:00:00Z"}]}]}"""
+        fun client(aicodeStatus: Int, summary: String = placeholderPlus3p) =
+            GeminiQuotaClient(now = { t }, aicode = { GeminiResponse(aicodeStatus, if (aicodeStatus == 200) aicode else "[7]") }) { _, method, _, _ ->
+                GeminiResponse(200, if (method == "retrieveUserQuotaSummary") summary else "{}")
+            }
+
+        val old = client(403).fetch()!!
+        assertEquals(listOf("gemini.3p-weekly"), old.meters.map { it.id })
+        assertEquals(GeminiUsageParser.REAUTH_NOTICE, old.notice)
+        assertEquals("OK", old.status)
+        assertNull(old.error)
+
+        val current = client(200).fetch()!!
+        assertTrue(current.meters.any { it.id == GEMINI_5H })
+        assertNull(current.notice)
+
+        // Nothing usable at all: still tell the user why, not just "try again later".
+        val onlyPlaceholders = """{"groups":[{"displayName":"Gemini Models","buckets":[{"bucketId":"gemini-5h","remainingFraction":1,"resetTime":"2026-12-01T07:49:53Z"}]}]}"""
+        var stored: String? = """{"access_token":"synthetic","refresh_token":"synthetic-refresh","expiry_date":${t + 3600_000}}"""
+        val result = GeminiOAuth.fetchWith(
+            readTokens = { stored }, saveTokens = { stored = it }, now = t,
+            quotaPost = { _, _, method, _, _ -> GeminiResponse(200, if (method == "retrieveUserQuotaSummary") onlyPlaceholders else "{}") },
+            aicodePost = { GeminiResponse(403, "[7]") }
+        )
+        assertTrue(result is ProviderResult.Failure)
+        assertEquals(GeminiUsageParser.REAUTH_NOTICE, (result as ProviderResult.Failure).message)
+    }
+
+    /**
+     * Regression (seen on the 9 Pro, 2026-12-01): aicode answered 200 with Gemini's own pools untouched,
+     * 100% left and "resetting" exactly one window out. The placeholder rule meant for cloudcode-pa
+     * dropped them, leaving only the third-party bars. They must show, at 0% used, without a reset.
+     */
+    @Test fun untouchedGeminiPoolsFromAicodeAreShownNotDroppedAsPlaceholders() {
+        val t = Instant.parse("2026-12-01T14:22:40Z").toEpochMilli()
+        val fresh = """[[[null,[[[["gemini-weekly","Weekly Limit Remaining","weekly",1,null,["${(t + GeminiUsageParser.WEEK) / 1000}"]],["gemini-5h","Five Hour Limit Remaining","5h",1,null,["${(t + GeminiUsageParser.FIVE_HOURS) / 1000}"]]],"Gemini Models","x"],[[["3p-weekly","Weekly Limit Remaining","weekly",0.5,null,["1796272401"]],["3p-5h","Five Hour Limit Remaining","5h",1]],"Claude and GPT models","y"]],"z"]]]"""
+        val client = GeminiQuotaClient(now = { t }, aicode = { GeminiResponse(200, fresh) }) { _, _, _, _ -> GeminiResponse(200, "{}") }
+        val snap = client.fetch()!!
+        assertEquals(listOf(GEMINI_5H, "gemini.gemini-weekly", "gemini.3p-5h", "gemini.3p-weekly"), snap.meters.map { it.id })
+        val five = snap.meters.first { it.id == GEMINI_5H }
+        assertEquals(0, five.displayUsedPercent)
+        assertNull(five.resetsAtEpochMs)
+        assertNull(snap.notice)
+    }
+
     @Test fun placeholderNeedsAFullPoolResettingExactlyOneWindowAhead() {
         val t = 1_000_000_000_000L
         assertTrue(GeminiUsageParser.isPlaceholder(1.0, t + GeminiUsageParser.FIVE_HOURS, t))

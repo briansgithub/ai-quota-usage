@@ -9,6 +9,8 @@ import java.time.OffsetDateTime
 object GeminiUsageParser {
     const val FIVE_HOURS = 18_000_000L
     const val WEEK = 604_800_000L
+    /** Antigravity's own quota call refused this sign-in: it predates the aicode scope. Signing in again adds it. */
+    const val REAUTH_NOTICE = "Sign in again for Gemini's own 5-hour and weekly bars"
     fun obj(raw: String?): JsonObject = runCatching { Json.parseToJsonElement(raw ?: "{}").jsonObject }.getOrDefault(JsonObject(emptyMap()))
     fun text(obj: JsonObject?, key: String): String? = (obj?.get(key) as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
     fun plan(root: JsonObject): String? {
@@ -40,6 +42,7 @@ object GeminiUsageParser {
                 put("bucketId", id)
                 put("window", window)
                 put("remainingFraction", fraction)
+                put("own", true)
                 resetSec?.let { put("resetTime", Instant.ofEpochSecond(it).toString()) }
             }
         }
@@ -126,9 +129,15 @@ object GeminiUsageParser {
                 ?: runCatching { Instant.parse(raw).toEpochMilli() }.getOrNull()
         }
         if (hasNonNullReset && reset == null) return null
-        if (isPlaceholder(fraction, reset, nowMs)) return null
+        // Production's full-and-one-window-out answer is a made-up placeholder: drop it. Antigravity's
+        // own quota (aicode, "own") answers the same way for a pool nobody has touched, and that is the
+        // truth (100% left): keep the bar but not the reset, which only slides with every request.
+        val placeholder = isPlaceholder(fraction, reset, nowMs)
+        val own = (obj["own"] as? JsonPrimitive)?.booleanOrNull == true
+        if (placeholder && !own) return null
+        val resetAt = if (placeholder) null else reset
         return UsageMeter(id, title, usedPercent = (1 - fraction) * 100, remainingPercent = fraction * 100,
-            resetsAtEpochMs = reset, windowStartEpochMs = reset?.minus(duration), windowLengthMs = duration)
+            resetsAtEpochMs = resetAt, windowStartEpochMs = resetAt?.minus(duration), windowLengthMs = duration)
     }
 
     /**
@@ -198,7 +207,8 @@ class GeminiQuotaClient(
                 if (meter != null) { meters.add(0, meter); break }
             }
         }
-        return if (meters.isEmpty()) null else ProviderSnapshot("gemini", "Gemini (Antigravity)", "OK", source = "cloud-code", planLabel = GeminiUsageParser.plan(metadata), meters = meters)
+        return if (meters.isEmpty()) null else ProviderSnapshot("gemini", "Gemini (Antigravity)", "OK", source = "cloud-code", planLabel = GeminiUsageParser.plan(metadata), meters = meters,
+            notice = if (needsAicodeScope) GeminiUsageParser.REAUTH_NOTICE else null)
     }
     companion object {
         const val DAILY = "https://daily-cloudcode-pa.googleapis.com"

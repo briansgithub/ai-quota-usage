@@ -244,4 +244,24 @@ class SnapshotMergerTest {
 
     private fun success(section: SoftwareSectionId, at: Long = now): FetchAttempt =
         FetchAttempt.of(at, section, FetchOutcome.SUCCESS, source = "json")
+
+    @Test
+    fun geminiNoticeLastsOnlyForTheRoundThatReportedIt() {
+        fun round(notice: String?) = SnapshotMerger.ProviderRound(
+            ProviderId.GEMINI,
+            ProviderResult.Success(
+                snapshot = ProviderSnapshot(
+                    "gemini", "Gemini (Antigravity)", "OK",
+                    meters = listOf(UsageMeter("gemini.3p-weekly", "Third-party weekly", usedPercent = 50.0, remainingPercent = 50.0)),
+                    notice = notice
+                ),
+                attempts = listOf(success(SoftwareSectionId.GEMINI))
+            ),
+            signedIn = true
+        )
+        val noticed = SnapshotMerger.merge(UsageSnapshot(fetchedAtEpochMs = now - 1), listOf(round("sign in again")), now)
+        assertEquals("sign in again", noticed.provider(ProviderId.GEMINI)!!.notice)
+        val cleared = SnapshotMerger.merge(noticed, listOf(round(null)), now + 1)
+        assertNull(cleared.provider(ProviderId.GEMINI)!!.notice)
+    }
 }

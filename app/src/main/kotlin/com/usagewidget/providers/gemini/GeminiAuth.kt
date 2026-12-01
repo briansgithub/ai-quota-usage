@@ -146,7 +146,7 @@ object GeminiOAuth {
             }
             fun client(): GeminiQuotaClient {
                 val access = GeminiUsageParser.text(token, "access_token") ?: ""
-                return GeminiQuotaClient(aicode = aicodePost?.let { post -> { post(access) } }) { host, method, body, seconds ->
+                return GeminiQuotaClient(now = { now }, aicode = aicodePost?.let { post -> { post(access) } }) { host, method, body, seconds ->
                     quotaPost(access, host, method, body, seconds)
                 }
             }
@@ -163,7 +163,7 @@ object GeminiOAuth {
                 if (snapshot == null && quota.authRejected) return@runCatching authExpired(now)
             }
             if (snapshot == null) {
-                failure(now, FetchOutcome.NETWORK)
+                failure(now, FetchOutcome.NETWORK, if (quota.needsAicodeScope) GeminiUsageParser.REAUTH_NOTICE else null)
             } else {
                 ProviderResult.Success(
                     snapshot,
@@ -180,11 +180,12 @@ object GeminiOAuth {
         )
     )
 
-    private fun failure(now: Long, outcome: FetchOutcome): ProviderResult.Failure = ProviderResult.Failure(
-        message = "Gemini quota unavailable. Try again later.",
-        cause = "cloud-code",
-        attempts = listOf(
-            FetchAttempt.of(now, SoftwareSectionId.GEMINI, outcome, message = "Gemini quota unavailable. Try again later.", source = "cloud-code")
+    private fun failure(now: Long, outcome: FetchOutcome, message: String? = null): ProviderResult.Failure {
+        val text = message ?: "Gemini quota unavailable. Try again later."
+        return ProviderResult.Failure(
+            message = text,
+            cause = "cloud-code",
+            attempts = listOf(FetchAttempt.of(now, SoftwareSectionId.GEMINI, outcome, message = text, source = "cloud-code"))
         )
-    )
+    }
 }

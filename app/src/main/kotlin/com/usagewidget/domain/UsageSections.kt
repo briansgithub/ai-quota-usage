@@ -25,7 +25,9 @@ data class SoftwareSection(
     val meters: List<UsageMeter> = emptyList(),
     val health: SectionHealth = SectionHealth(id.wireName),
     val stale: StaleView = StaleView.fresh,
-    val manualResets: ManualResets? = null
+    val manualResets: ManualResets? = null,
+    /** Fetch worked but is incomplete; shown as a sign-in-again row, not as an error. */
+    val notice: String? = null
 )
 
 object OnDemandDisplay {
@@ -86,7 +88,8 @@ object UsageSections {
             error = stale.shortReason ?: gemini?.error,
             meters = sourceMeters,
             health = health,
-            stale = stale
+            stale = stale,
+            notice = gemini?.notice.takeIf { status == ProviderStatus.OK }
         )
     }
 
