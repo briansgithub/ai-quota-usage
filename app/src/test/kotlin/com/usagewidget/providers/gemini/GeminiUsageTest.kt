@@ -72,15 +72,47 @@ class GeminiUsageTest {
 
     @Test fun antigravityOwnQuotaGivesAllFourPools() {
         val t = Instant.parse("2026-12-01T02:49:53Z").toEpochMilli()
-        val meters = GeminiUsageParser.merge(GeminiUsageParser.aicodeSummary(aicode), nowMs = t).associateBy { it.id }
+        val meters = GeminiUsageParser.merge(nowMs = t, antigravity = aicode).associateBy { it.id }
         assertEquals(4, meters[GEMINI_5H]!!.displayUsedPercent)
         assertEquals(1796100500_000L, meters[GEMINI_5H]!!.resetsAtEpochMs)
         assertEquals(86, meters["gemini.gemini-weekly"]!!.displayUsedPercent)
         assertEquals(50, meters["gemini.3p-weekly"]!!.displayUsedPercent)
         assertEquals(0, meters["gemini.3p-5h"]!!.displayUsedPercent)
         assertNull(meters["gemini.3p-5h"]!!.resetsAtEpochMs)
-        assertNull(GeminiUsageParser.aicodeSummary("[7,\"Request had insufficient authentication scopes.\"]"))
-        assertNull(GeminiUsageParser.aicodeSummary("not json"))
+        assertNull(GeminiUsageParser.aicodeSummary("[7,\"Request had insufficient authentication scopes.\"]", t))
+        assertNull(GeminiUsageParser.aicodeSummary("not json", t))
+    }
+
+    @Test fun fullAntigravityPoolsKeepTheirRowsWithoutMovingResetCountdowns() {
+        val t = Instant.parse("2026-12-01T02:49:53Z").toEpochMilli()
+        val fiveHourReset = (t + GeminiUsageParser.FIVE_HOURS) / 1000
+        val weeklyReset = (t + GeminiUsageParser.WEEK) / 1000
+        val activeReset = (t + 3_600_000) / 1000
+        val quota = """[[[[["gemini-5h","Five Hour Limit Remaining","5h",1,null,["$fiveHourReset"]],
+            ["gemini-weekly","Weekly Limit Remaining","weekly",1,null,["$weeklyReset"]]],"Gemini Models"],
+            [[["3p-5h","Five Hour Limit Remaining","5h",0.25,null,["$activeReset"]],
+            ["3p-weekly","Weekly Limit Remaining","weekly",0.5,null,["$weeklyReset"]]],"Claude and GPT models"]]]"""
+        val snapshot = GeminiQuotaClient(now = { t }, aicode = { GeminiResponse(200, quota) }) { _, _, _, _ ->
+            GeminiResponse(200, "{}")
+        }.fetch()!!
+        val meters = snapshot.meters.associateBy { it.id }
+
+        assertEquals(setOf(GEMINI_5H, "gemini.gemini-weekly", "gemini.3p-5h", "gemini.3p-weekly"), meters.keys)
+        for (id in listOf(GEMINI_5H, "gemini.gemini-weekly")) {
+            val meter = meters.getValue(id)
+            assertEquals(0, meter.displayUsedPercent)
+            assertNull(meter.resetsAtEpochMs)
+            assertNull(meter.windowStartEpochMs)
+        }
+        assertEquals(activeReset * 1000, meters.getValue("gemini.3p-5h").resetsAtEpochMs)
+        assertEquals(weeklyReset * 1000, meters.getValue("gemini.3p-weekly").resetsAtEpochMs)
+        assertNull(snapshot.notice)
+
+        val fixedWeeklyQuota = quota.replaceFirst(weeklyReset.toString(), fiveHourReset.toString())
+        val fixedWeekly = GeminiUsageParser.merge(nowMs = t, antigravity = fixedWeeklyQuota)
+            .single { it.id == "gemini.gemini-weekly" }
+        assertEquals(0, fixedWeekly.displayUsedPercent)
+        assertEquals(fiveHourReset * 1000, fixedWeekly.resetsAtEpochMs)
     }
 
     @Test fun aicodeWinsAndItsScopeRefusalFallsBackWithoutRejectingTheToken() {

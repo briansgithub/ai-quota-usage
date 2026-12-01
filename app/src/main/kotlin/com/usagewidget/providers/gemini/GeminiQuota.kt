@@ -29,20 +29,29 @@ object GeminiUsageParser {
      * Cloud Code summary shape so [merge] handles both. Group: [buckets, name, about]. Bucket:
      * [id, label, window, remainingFraction, _, [resetEpochSeconds], message].
      */
-    fun aicodeSummary(raw: String?): String? {
+    fun aicodeSummary(raw: String?, nowMs: Long): String? {
         val root = runCatching { Json.parseToJsonElement(raw ?: return null) }.getOrNull() ?: return null
         fun bucket(e: JsonElement): JsonObject? {
             val a = e as? JsonArray ?: return null
             val id = (a.getOrNull(0) as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
             val window = (a.getOrNull(2) as? JsonPrimitive)?.takeIf { it.isString }?.content
-            if (window != "5h" && window != "weekly") return null
+            val duration = when (window) {
+                "5h" -> FIVE_HOURS
+                "weekly" -> WEEK
+                else -> return null
+            }
             val fraction = (a.getOrNull(3) as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull ?: return null
             val resetSec = ((a.getOrNull(5) as? JsonArray)?.getOrNull(0) as? JsonPrimitive)?.content?.toLongOrNull()
+            val reset = resetSec?.let(Instant::ofEpochSecond)
             return buildJsonObject {
                 put("bucketId", id)
                 put("window", window)
                 put("remainingFraction", fraction)
-                resetSec?.let { put("resetTime", Instant.ofEpochSecond(it).toString()) }
+                // Antigravity reports full pools with a reset one window from each request.
+                // The quota is valid, but there is no fixed countdown until the pool is used.
+                if (reset != null && !(fraction == 1.0 && isOneWindowAhead(reset.toEpochMilli(), nowMs, duration))) {
+                    put("resetTime", reset.toString())
+                }
             }
         }
         val groups = mutableListOf<JsonObject>()
@@ -60,10 +69,16 @@ object GeminiUsageParser {
         return if (groups.isEmpty()) null else buildJsonObject { put("groups", JsonArray(groups)) }.toString()
     }
 
-    /** Ordered daily then production; exact IDs, first usable bucket wins. */
-    fun merge(vararg summaries: String?, nowMs: Long = System.currentTimeMillis()): List<UsageMeter> {
+    /** Prefer Antigravity, then daily and production Cloud Code. The first usable bucket wins. */
+    fun merge(
+        vararg summaries: String?,
+        nowMs: Long = System.currentTimeMillis(),
+        antigravity: String? = null
+    ): List<UsageMeter> {
         val meters = linkedMapOf<String, UsageMeter>()
-        for (raw in summaries) {
+        val sources = sequenceOf(aicodeSummary(antigravity, nowMs) to false) +
+            summaries.asSequence().map { it to true }
+        for ((raw, filterPlaceholders) in sources) {
             val root = obj(raw)
             val groups = (root["groups"] ?: (root["response"] as? JsonObject)?.get("groups") ?: root["quotaGroups"]) as? JsonArray ?: continue
             val argonBucketCount = groups.filterIsInstance<JsonObject>().filter {
@@ -87,7 +102,8 @@ object GeminiUsageParser {
                         else -> if (argon && buckets.size == 1 && text(bucket, "window") == "weekly") "Gemini 4 Argon weekly" else null
                     } ?: continue
                     val duration = if (title == "Gemini 4 Argon weekly") WEEK else if (id.endsWith("5h")) FIVE_HOURS else WEEK
-                    meter(bucket, if (title == "Gemini 4 Argon weekly") "gemini.argon-weekly" else "gemini.$id", title, duration, nowMs)?.let { meters[id] = it }
+                    val meterId = if (title == "Gemini 4 Argon weekly") "gemini.argon-weekly" else "gemini.$id"
+                    meter(bucket, meterId, title, duration, nowMs, filterPlaceholders)?.let { meters[id] = it }
                 }
             }
         }
@@ -111,12 +127,22 @@ object GeminiUsageParser {
      */
     fun isPlaceholder(fraction: Double, resetMs: Long?, nowMs: Long): Boolean {
         if (fraction < 1.0 || resetMs == null) return false
-        val left = resetMs - nowMs
-        return listOf(FIVE_HOURS, WEEK).any { kotlin.math.abs(left - it) <= PLACEHOLDER_SLACK_MS }
+        return isOneWindowAhead(resetMs, nowMs, FIVE_HOURS) || isOneWindowAhead(resetMs, nowMs, WEEK)
     }
+
+    private fun isOneWindowAhead(resetMs: Long, nowMs: Long, durationMs: Long): Boolean =
+        kotlin.math.abs(resetMs - nowMs - durationMs) <= PLACEHOLDER_SLACK_MS
+
     private const val PLACEHOLDER_SLACK_MS = 5 * 60_000L
 
-    private fun meter(obj: JsonObject, id: String, title: String, duration: Long, nowMs: Long): UsageMeter? {
+    private fun meter(
+        obj: JsonObject,
+        id: String,
+        title: String,
+        duration: Long,
+        nowMs: Long,
+        filterPlaceholders: Boolean = true
+    ): UsageMeter? {
         if ("disabled" in obj && ((obj["disabled"] as? JsonPrimitive)?.let { !it.isString && it.booleanOrNull == false } != true)) return null
         val value = obj["remainingFraction"] as? JsonPrimitive ?: return null
         val fraction = value.doubleOrNull?.takeIf { !value.isString && it.isFinite() && it in 0.0..1.0 } ?: return null
@@ -128,7 +154,7 @@ object GeminiUsageParser {
                 ?: runCatching { Instant.parse(raw).toEpochMilli() }.getOrNull()
         }
         if (hasNonNullReset && reset == null) return null
-        if (isPlaceholder(fraction, reset, nowMs)) return null
+        if (filterPlaceholders && isPlaceholder(fraction, reset, nowMs)) return null
         return UsageMeter(id, title, usedPercent = (1 - fraction) * 100, remainingPercent = fraction * 100,
             resetsAtEpochMs = reset, windowStartEpochMs = reset?.minus(duration), windowLengthMs = duration)
     }
@@ -178,7 +204,7 @@ class GeminiQuotaClient(
         // made before the aicode scope was requested get 403 here and still work below.
         val own = aicode?.let { call -> runCatching { call() }.getOrDefault(GeminiResponse(0, "")) }
         needsAicodeScope = own?.status == 403
-        val ownSummary = own?.takeIf { it.status in 200..299 }?.let { GeminiUsageParser.aicodeSummary(it.body) }
+        val ownSummary = own?.takeIf { it.status in 200..299 }?.body
         val load = request(PRODUCTION, "loadCodeAssist", "{}", 5)
         val metadata = GeminiUsageParser.obj(load.body.takeIf { load.status in 200..299 })
         val project = GeminiUsageParser.text(metadata, "cloudaicompanionProject")
@@ -190,7 +216,10 @@ class GeminiQuotaClient(
             responses.indices.forEach { i -> if (responses[i].status in listOf(401, 403)) responses[i] = request(hosts[i], "retrieveUserQuotaSummary", "{}") }
         }
         authRejected = responses.any { it.status in listOf(401, 403) }
-        val meters = GeminiUsageParser.merge(ownSummary, *responses.map { it.body.takeIf { _ -> it.status in 200..299 } }.toTypedArray(), nowMs = now()).toMutableList()
+        val summaries = responses.map { response -> response.body.takeIf { response.status in 200..299 } }
+        val meters = GeminiUsageParser.merge(
+            *summaries.toTypedArray(), nowMs = now(), antigravity = ownSummary
+        ).toMutableList()
         if (meters.none { it.id in listOf("gemini.gemini-5h", "gemini.gemini-weekly") }) {
             // Daily first: it carries the live per-model counters; production answers placeholders.
             for (host in listOf(DAILY, PRODUCTION)) {
