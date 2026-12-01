@@ -22,6 +22,34 @@ public sealed class AppSettings
         get => PacingPolicy.ClampPercentPerWindow(_state.PercentPerWindow);
         set => Set(s => s with { PercentPerWindow = PacingPolicy.ClampPercentPerWindow(value) });
     }
+    /// <summary>Learn each model's weekly % per 5-hour window from usage (<see cref="RatioLearner"/>).</summary>
+    public bool LearnPaceRate { get => _state.LearnPaceRate; set => Set(s => s with { LearnPaceRate = value }); }
+
+    public IReadOnlyList<PaceSample> PaceSamples() =>
+        (IReadOnlyList<PaceSample>?)_state.PaceSamples ?? Array.Empty<PaceSample>();
+
+    /// <summary>Called after every refresh: adds this round's usage, then re-learns the per-model rates.</summary>
+    public void RecordPaceSamples(UsageSnapshot previous, UsageSnapshot current, long nowMs)
+    {
+        var samples = RatioLearner.Observe(PaceSamples(), previous, current, nowMs).ToList();
+        var learned = RatioLearner.LearnedRates(samples, current, PercentPerFiveHourWindow, nowMs);
+        Set(s => s with { PaceSamples = samples, LearnedPaceRates = new Dictionary<string, double>(learned) });
+    }
+
+    /// <summary>Recomputes the learned rates (e.g. after the starting guess changed).</summary>
+    public void RelearnPaceRates(UsageSnapshot snapshot, long nowMs)
+    {
+        var learned = RatioLearner.LearnedRates(PaceSamples(), snapshot, PercentPerFiveHourWindow, nowMs);
+        Set(s => s with { LearnedPaceRates = new Dictionary<string, double>(learned) });
+    }
+
+    public IReadOnlyList<PaceEstimate> PaceEstimates(UsageSnapshot snapshot, long nowMs) =>
+        RatioLearner.Estimates(PaceSamples(), snapshot, PercentPerFiveHourWindow, nowMs);
+
+    /// <summary>Rates the planner uses: learned per model when enabled, else the manual value.</summary>
+    public PaceRates PaceRatesValue() => new(
+        PercentPerFiveHourWindow,
+        LearnPaceRate ? _state.LearnedPaceRates ?? new Dictionary<string, double>() : null);
     public bool NotifyUsageRestored { get => _state.NotifyUsageRestored; set => Set(s => s with { NotifyUsageRestored = value }); }
     public bool NotifyGlobalResets { get => _state.NotifyGlobalResets; set => Set(s => s with { NotifyGlobalResets = value }); }
     public bool NotifyNewManualResets { get => _state.NotifyNewManualResets; set => Set(s => s with { NotifyNewManualResets = value }); }
@@ -131,7 +159,8 @@ public sealed class AppSettings
         QuietHoursStartHour,
         QuietHoursEndHour,
         NotifyGlobalResets,
-        NotifyNewManualResets);
+        NotifyNewManualResets,
+        PaceRatesValue().Learned);
 
     public QuotaThresholdPreferences QuotaPreferences()
     {
@@ -228,7 +257,10 @@ public sealed record SettingsState(
     List<string>? WidgetSectionOrder = null,
     bool GroupByLimit = false,
     bool OnlyUsageRemaining = false,
-    bool KeepResetTimes = false);
+    bool KeepResetTimes = false,
+    bool LearnPaceRate = true,
+    List<PaceSample>? PaceSamples = null,
+    Dictionary<string, double>? LearnedPaceRates = null);
 
 public interface ISettingsStore
 {

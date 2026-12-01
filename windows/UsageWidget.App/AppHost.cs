@@ -42,7 +42,7 @@ internal sealed class AppHost : IDisposable
         Settings = new AppSettings(new JsonSettingsStore(Paths.SettingsPath));
         _cookies = new DpapiCookieStore();
         var html = new WebViewHtmlExtractor(Dispatcher.CurrentDispatcher);
-        _repo = new UsageRepository(_cookies, html);
+        _repo = new UsageRepository(_cookies, html, settings: Settings);
         Settings.Changed += () => Dispatcher.CurrentDispatcher.BeginInvoke(Render);
         _repo.SnapshotChanged += _ => Dispatcher.CurrentDispatcher.BeginInvoke(Render);
         _repo.RefreshingChanged += _ => Dispatcher.CurrentDispatcher.BeginInvoke(Render);

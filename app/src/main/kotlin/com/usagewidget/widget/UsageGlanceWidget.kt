@@ -245,11 +245,12 @@ internal fun widgetRows(
     rates: PaceRates = PaceRates()
 ): List<WidgetRow> = buildList {
     val visible = sections.map { section -> section.copy(meters = section.meters.filter { it.hasUsageBar || it.spentShortWindow }) }
-    val pacingBySection = pacingSections.mapNotNull { section ->
-        if (section.weeklyMeterId() == null) return@mapNotNull null
-        val pacing = PacingPlanner.forSection(section, nowMs, rates)
-            ?.takeIf { it.kind == PaceKind.FIVE_AND_WEEKLY } ?: return@mapNotNull null
-        section.id to pacing
+    val pacingByMeter = pacingSections.flatMap { section ->
+        section.weeklyMeterIds().mapNotNull { weeklyId ->
+            val pacing = PacingPlanner.forWeeklyMeter(section, weeklyId, nowMs, rates)
+                ?.takeIf { it.kind == PaceKind.FIVE_AND_WEEKLY } ?: return@mapNotNull null
+            weeklyId to pacing
+        }
     }.toMap()
     if (groupByLimit) {
         val creditMeterBySection = visible.associate { it.id to it.creditMeterId() }
@@ -266,10 +267,9 @@ internal fun widgetRows(
             for (entry in group.entries) {
                 val section = sectionsById.getValue(entry.section.id)
                 val creditMeter = creditMeterBySection[section.id]
-                val pace = pacingBySection[section.id]
                 addSection(
-                    section, entry.meters, window, entry.primary, pace?.slackMs,
-                    windowsNeeded = pace?.windowsNeeded,
+                    section, entry.meters, window, entry.primary,
+                    pacingByMeter = pacingByMeter,
                     creditMeterId = creditMeter,
                     showCredits = if (creditMeter == null) entry.primary else entry.meters.any { it.id == creditMeter }
                 )
@@ -277,10 +277,9 @@ internal fun widgetRows(
         }
     } else {
         for ((section, filtered) in sections.zip(visible)) {
-            val pace = pacingBySection[section.id]
             addSection(
                 section, filtered.meters, null, primary = true,
-                slackMs = pace?.slackMs, windowsNeeded = pace?.windowsNeeded,
+                pacingByMeter = pacingByMeter,
                 creditMeterId = filtered.creditMeterId()
             )
         }
@@ -311,8 +310,7 @@ private fun MutableList<WidgetRow>.addSection(
     meters: List<UsageMeter>,
     window: String?,
     primary: Boolean,
-    slackMs: Long?,
-    windowsNeeded: Int? = null,
+    pacingByMeter: Map<String, com.usagewidget.domain.PacingResult> = emptyMap(),
     creditMeterId: String?,
     showCredits: Boolean = true
 ) {
@@ -332,7 +330,6 @@ private fun MutableList<WidgetRow>.addSection(
         add(WidgetRow.Heading(heading, software = true))
     }
 
-    val weeklyMeterId = section.weeklyMeterId()
     var creditsForCaption: String? = null
     meters.forEachIndexed { index, meter ->
         val name = names[index]
@@ -350,11 +347,12 @@ private fun MutableList<WidgetRow>.addSection(
             name.isEmpty() -> provider
             else -> "$provider $name"
         }
+        val pace = pacingByMeter[meter.id]
         add(
             WidgetRow.Meter(
                 meter, title, section.stale.isStale, softwareHeading,
-                slackMs = slackMs.takeIf { meter.id == weeklyMeterId },
-                windowsNeeded = windowsNeeded.takeIf { meter.id == weeklyMeterId }
+                slackMs = pace?.slackMs,
+                windowsNeeded = pace?.windowsNeeded
             )
         )
         val reset = meter.resetsAtEpochMs
@@ -378,6 +376,13 @@ private fun SoftwareSection.weeklyMeterId(): String? = when (id) {
     SoftwareSectionId.CODEX -> "openai.weekly"
     SoftwareSectionId.CLAUDE -> "claude.weekly"
     else -> null
+}
+
+private fun SoftwareSection.weeklyMeterIds(): List<String> = when (id) {
+    SoftwareSectionId.CODEX -> listOf("openai.weekly")
+    SoftwareSectionId.CLAUDE -> listOf("claude.weekly")
+    SoftwareSectionId.GEMINI -> listOf("gemini.gemini-weekly", "gemini.3p-weekly")
+    else -> emptyList()
 }
 
 private fun SoftwareSection.fiveHourMeterId(): String? = when (id) {

@@ -19,13 +19,15 @@ public sealed class UsageRepository
     private readonly ClaudeUsageClient _claude;
     private readonly GeminiUsageClient _gemini;
     private readonly IHtmlExtractor _html;
+    private readonly AppSettings? _settings;
     private readonly object _gate = new();
     private UsageSnapshot _snapshot;
     private bool _refreshing;
 
-    public UsageRepository(ICookieStore cookies, IHtmlExtractor? html = null, AuthenticatedHttp? http = null)
+    public UsageRepository(ICookieStore cookies, IHtmlExtractor? html = null, AuthenticatedHttp? http = null, AppSettings? settings = null)
     {
         _cookies = cookies;
+        _settings = settings;
         _http = http ?? new AuthenticatedHttp(cookies);
         _cursor = new CursorUsageClient(_http, cookies);
         _openai = new OpenAiUsageClient(_http, cookies);
@@ -72,6 +74,8 @@ public sealed class UsageRepository
                 new SnapshotMerger.ProviderRound(ProviderId.Gemini, geminiResult, geminiResult is not ProviderResult.NeedsSignIn)
             }, now);
             Persist(combined);
+            try { _settings?.RecordPaceSamples(previous, combined, now); }
+            catch { /* learning is best-effort */ }
             lock (_gate) _snapshot = combined;
             SnapshotChanged?.Invoke(combined);
             Refreshed?.Invoke(previous, combined, now);

@@ -18,8 +18,13 @@ public static class PacingPolicy
     public const long CriticalSlackMs = 2L * 60 * 60 * 1000;
     public const double RemainingEps = 0.5;
 
+    /// <summary>Manual setting (starting guess) range.</summary>
     public static double ClampPercentPerWindow(double value) =>
         Math.Clamp(value, MinPercentPerWindow, MaxPercentPerWindow);
+
+    /// <summary>Range for any rate the planner uses, manual or learned (<see cref="RatioLearner"/>).</summary>
+    public static double ClampRate(double value) =>
+        Math.Clamp(value, RatioLearner.LearnedMin, RatioLearner.LearnedMax);
 }
 
 public enum PaceKind { FiveAndWeekly, WeeklyOnly }
@@ -64,7 +69,7 @@ public static class PacingPlanner
 {
     public static int WindowsNeeded(double remaining, double percentPerWindow)
     {
-        var p = PacingPolicy.ClampPercentPerWindow(percentPerWindow);
+        var p = PacingPolicy.ClampRate(percentPerWindow);
         if (remaining <= PacingPolicy.RemainingEps || p <= 0) return 0;
         return (int)Math.Ceiling(remaining / p);
     }
@@ -96,7 +101,7 @@ public static class PacingPlanner
         IReadOnlyList<ManualResetCredit>? manuals = null,
         string sectionId = "codex")
     {
-        var p = PacingPolicy.ClampPercentPerWindow(percentPerWindow);
+        var p = PacingPolicy.ClampRate(percentPerWindow);
         var state = FiveHourStateOf(fiveHourRemaining);
         var currentDeliverable = state == FiveHourWindowState.Active
             ? Math.Min(weeklyRemaining, (fiveHourRemaining ?? 0) / 100.0 * p)
@@ -179,7 +184,7 @@ public static class PacingPlanner
         long nowMs,
         double percentPerWindow = PacingPolicy.DefaultPercentPerWindow)
     {
-        var p = PacingPolicy.ClampPercentPerWindow(percentPerWindow);
+        var p = PacingPolicy.ClampRate(percentPerWindow);
         var windows = WindowsNeeded(PacingPolicy.ManualFullResetPercent, p);
         var timeNeeded = windows * PacingPolicy.WindowMs;
         return credits.Where(c => c.IsAvailable).Select(credit =>
@@ -203,42 +208,49 @@ public static class PacingPlanner
         }).ToList();
     }
 
-    public static PacingResult? ForSection(SoftwareSection section, long nowMs, double percentPerWindow = PacingPolicy.DefaultPercentPerWindow)
+    private sealed record FiveAndWeeklySpec(SoftwareSectionId SectionId, string FiveId, string LongId, string RateKey, string Label);
+
+    private static readonly IReadOnlyList<FiveAndWeeklySpec> FiveAndWeeklySpecs = new[]
+    {
+        new FiveAndWeeklySpec(SoftwareSectionId.Codex, "openai.five_hour", "openai.weekly", "codex", "Codex"),
+        new FiveAndWeeklySpec(SoftwareSectionId.Claude, ClaudeMeterIds.FiveHour, ClaudeMeterIds.Weekly, "claude", "Claude"),
+        new FiveAndWeeklySpec(SoftwareSectionId.Gemini, "gemini.gemini-5h", "gemini.gemini-weekly", "gemini:main", "Google"),
+        new FiveAndWeeklySpec(SoftwareSectionId.Gemini, "gemini.3p-5h", "gemini.3p-weekly", "gemini:3p", "3rd-party")
+    };
+
+    private static PacingResult? PlanSpec(SoftwareSection section, FiveAndWeeklySpec spec, long nowMs, PaceRates rates)
+    {
+        var five = section.MeterList.FirstOrDefault(m => m.Id == spec.FiveId);
+        var weekly = section.MeterList.FirstOrDefault(m => m.Id == spec.LongId);
+        var remaining = weekly?.RemainingAmount();
+        if (remaining is null || weekly?.ResetsAtEpochMs is null) return null;
+        return PlanFiveAndWeekly(
+            remaining.Value,
+            weekly.ResetsAtEpochMs.Value,
+            five?.RemainingAmount(),
+            five?.ResetsAtEpochMs,
+            nowMs,
+            rates.RateFor(spec.RateKey),
+            section.ManualResets?.CreditList,
+            section.Id.Wire());
+    }
+
+    public static PacingResult? ForSection(SoftwareSection section, long nowMs, double percentPerWindow = PacingPolicy.DefaultPercentPerWindow) =>
+        ForSection(section, nowMs, PaceRates.Fixed(percentPerWindow));
+
+    /// <summary><paramref name="rates"/> gives each model's learned weekly % per 5-hour window (<see cref="RatioLearner"/>).</summary>
+    public static PacingResult? ForSection(SoftwareSection section, long nowMs, PaceRates rates)
     {
         switch (section.Id)
         {
             case SoftwareSectionId.Codex:
-            {
-                var five = section.MeterList.FirstOrDefault(m => m.Id == "openai.five_hour");
-                var weekly = section.MeterList.FirstOrDefault(m => m.Id == "openai.weekly");
-                var remaining = weekly?.RemainingAmount();
-                if (remaining is null || weekly?.ResetsAtEpochMs is null) return null;
-                return PlanFiveAndWeekly(
-                    remaining.Value,
-                    weekly.ResetsAtEpochMs.Value,
-                    five?.RemainingAmount(),
-                    five?.ResetsAtEpochMs,
-                    nowMs,
-                    percentPerWindow,
-                    section.ManualResets?.CreditList,
-                    section.Id.Wire());
-            }
             case SoftwareSectionId.Claude:
-            {
-                var five = section.MeterList.FirstOrDefault(m => m.Id == ClaudeMeterIds.FiveHour);
-                var weekly = section.MeterList.FirstOrDefault(m => m.Id == ClaudeMeterIds.Weekly);
-                var remaining = weekly?.RemainingAmount();
-                if (remaining is null || weekly?.ResetsAtEpochMs is null) return null;
-                return PlanFiveAndWeekly(
-                    remaining.Value,
-                    weekly.ResetsAtEpochMs.Value,
-                    five?.RemainingAmount(),
-                    five?.ResetsAtEpochMs,
-                    nowMs,
-                    percentPerWindow,
-                    section.ManualResets?.CreditList,
-                    section.Id.Wire());
-            }
+            case SoftwareSectionId.Gemini:
+                foreach (var spec in FiveAndWeeklySpecs.Where(s => s.SectionId == section.Id))
+                {
+                    if (PlanSpec(section, spec, nowMs, rates) is { } result) return result;
+                }
+                return null;
             case SoftwareSectionId.GrokBot:
             {
                 var meter = section.MeterList.FirstOrDefault(m => m.Id == "cursor.grok_bot") ?? section.MeterList.FirstOrDefault();
@@ -258,6 +270,26 @@ public static class PacingPlanner
             default:
                 return null;
         }
+    }
+
+    public static IReadOnlyList<(string WeeklyMeterId, string Label, PacingResult Result)> ForSectionAll(
+        SoftwareSection section,
+        long nowMs,
+        PaceRates rates)
+    {
+        if (section.Id is SoftwareSectionId.Codex or SoftwareSectionId.Claude or SoftwareSectionId.Gemini)
+        {
+            var list = new List<(string, string, PacingResult)>();
+            foreach (var spec in FiveAndWeeklySpecs.Where(s => s.SectionId == section.Id))
+            {
+                if (PlanSpec(section, spec, nowMs, rates) is { } result)
+                    list.Add((spec.LongId, spec.Label, result));
+            }
+            return list;
+        }
+        return ForSection(section, nowMs, rates) is { } single
+            ? new[] { ("", section.Id.Title(), single) }
+            : Array.Empty<(string, string, PacingResult)>();
     }
 
     private static string FormatFiveLine(FiveHourWindowState state, int extraWindows, long slackMs, double lost)
