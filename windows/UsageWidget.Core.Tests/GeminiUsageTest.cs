@@ -23,6 +23,89 @@ public class GeminiUsageTest
         Assert.Equal(0, GeminiUsageParser.Merge(F("production"), F("daily"))[0].DisplayUsedPercent);
     }
 
+    private static long T(string iso) => DateTimeOffset.Parse(iso).ToUnixTimeMilliseconds();
+
+    // aicode GetUserQuotaSummary as Antigravity's Models & Usage page received it on 2026-11-30.
+    private const string Aicode = """[[[null,[[[["gemini-weekly","Weekly Limit Remaining","weekly",0.14351593,null,["1796281320"],"You have used some of your weekly limit."],["gemini-5h","Five Hour Limit Remaining","5h",0.96279013,null,["1796100500"],"You have used some of your 5-hour limit."]],"Gemini Models","Models within this group: Gemini 4 Neon"],[[["3p-weekly","Weekly Limit Remaining","weekly",0.5,null,["1796272401"],"You have used some of your weekly limit."],["3p-5h","Five Hour Limit Remaining","5h",1]],"Claude and GPT models","Models within this group: Claude Opus 5.5"]],"Within each group, models share a weekly limit and a 5-hour limit."]]]""";
+
+    private const string DailySummary = """{"groups":[{"displayName":"Claude and GPT models","buckets":[{"bucketId":"3p-weekly","window":"weekly","remainingFraction":0.5,"resetTime":"2026-12-03T04:33:21Z"},{"bucketId":"3p-5h","window":"5h","remainingFraction":1}]}]}""";
+    private const string ProductionSummary = """{"groups":[{"displayName":"Gemini Models","buckets":[{"bucketId":"gemini-weekly","remainingFraction":1,"resetTime":"2026-12-08T02:49:53Z"},{"bucketId":"gemini-5h","remainingFraction":1,"resetTime":"2026-12-01T07:49:53Z"}]},{"displayName":"Claude and GPT models","buckets":[{"bucketId":"3p-weekly","remainingFraction":1,"resetTime":"2026-12-08T02:49:53Z"},{"bucketId":"3p-5h","remainingFraction":1,"resetTime":"2026-12-01T07:49:53Z"}]}]}""";
+    private const string DailyModels = """{"models":{"gemini-3-flash":{"displayName":"Gemini 3 Flash","quotaInfo":{"remainingFraction":0.14351593,"resetTime":"2026-12-03T07:02:00Z"}},"claude-opus-5-5-high":{"displayName":"Claude Opus 5.5","quotaInfo":{"remainingFraction":1,"resetTime":"2026-12-01T07:49:53Z"}}}}""";
+    private const string ProductionModels = """{"models":{"gemini-3-flash":{"displayName":"Gemini 3 Flash","quotaInfo":{"remainingFraction":1,"resetTime":"2026-12-01T07:49:53Z"}}}}""";
+
+    [Fact]
+    public void AntigravityOwnQuotaGivesAllFourPools()
+    {
+        var meters = GeminiUsageParser.Merge(T("2026-12-01T02:49:53Z"), GeminiUsageParser.AicodeSummary(Aicode)).ToDictionary(m => m.Id);
+        Assert.Equal(4, meters["gemini.gemini-5h"].DisplayUsedPercent);
+        Assert.Equal(1796100500_000L, meters["gemini.gemini-5h"].ResetsAtEpochMs);
+        Assert.Equal(86, meters["gemini.gemini-weekly"].DisplayUsedPercent);
+        Assert.Equal(50, meters["gemini.3p-weekly"].DisplayUsedPercent);
+        Assert.Equal(0, meters["gemini.3p-5h"].DisplayUsedPercent);
+        Assert.Null(meters["gemini.3p-5h"].ResetsAtEpochMs);
+        Assert.Null(GeminiUsageParser.AicodeSummary("""[7,"Request had insufficient authentication scopes."]"""));
+        Assert.Null(GeminiUsageParser.AicodeSummary("not json"));
+    }
+
+    // Shapes seen 2026-11-30 21:49 EST while Antigravity showed Gemini weekly 14% left and Claude weekly 50% left.
+    [Fact]
+    public void ProductionPlaceholdersAreIgnoredAndDailyModelsGiveTheGeminiWeekly()
+    {
+        var t = T("2026-12-01T02:49:53Z");
+        var merged = GeminiUsageParser.Merge(t, DailySummary, ProductionSummary);
+        Assert.DoesNotContain(merged, m => m.Id.StartsWith("gemini.gemini", StringComparison.Ordinal));
+        Assert.Equal(50, merged.Single(m => m.Id == "gemini.3p-weekly").DisplayUsedPercent);
+        Assert.Null(GeminiUsageParser.Models(ProductionModels, t));
+
+        var asked = new List<(string Host, string Method)>();
+        var client = new GeminiQuotaClient((host, method, body, timeout) =>
+        {
+            asked.Add((host, method));
+            return method switch
+            {
+                "loadCodeAssist" => new(200, """{"cloudaicompanionProject":"p","paidTier":{"id":"g1-pro-tier"}}"""),
+                "retrieveUserQuotaSummary" => new(200, host == GeminiQuotaClient.Daily ? DailySummary : ProductionSummary),
+                _ => new(200, host == GeminiQuotaClient.Daily ? DailyModels : ProductionModels)
+            };
+        }, now: () => t);
+        var meters = client.Fetch()!.Meters;
+        var weekly = meters.Single(m => m.Id == "gemini.gemini-weekly");
+        Assert.Equal("Gemini weekly", weekly.Title);
+        Assert.Equal(86, weekly.DisplayUsedPercent);
+        Assert.Equal(T("2026-12-03T07:02:00Z"), weekly.ResetsAtEpochMs);
+        Assert.DoesNotContain(meters, m => m.Id == "gemini.gemini-5h");
+        Assert.Equal((GeminiQuotaClient.Daily, "fetchAvailableModels"), asked.First(a => a.Method == "fetchAvailableModels"));
+    }
+
+    [Fact]
+    public void AicodeWinsAndItsScopeRefusalFallsBackWithoutRejectingTheToken()
+    {
+        var t = T("2026-12-01T02:49:53Z");
+        GeminiQuotaClient Client(int aicodeStatus) => new((h, method, b, timeout) =>
+            new(200, method == "retrieveUserQuotaSummary" ? ProductionSummary : "{}"),
+            aicode: () => new(aicodeStatus, aicodeStatus == 200 ? Aicode : "[7]"), now: () => t);
+
+        var full = Client(200);
+        Assert.Equal(new[] { "gemini.gemini-5h", "gemini.gemini-weekly", "gemini.3p-5h", "gemini.3p-weekly" }, full.Fetch()!.Meters.Select(m => m.Id));
+        Assert.False(full.NeedsAicodeScope);
+
+        var old = Client(403);
+        Assert.Null(old.Fetch());
+        Assert.True(old.NeedsAicodeScope);
+        Assert.False(old.AuthRejected);
+    }
+
+    [Fact]
+    public void PlaceholderNeedsAFullPoolResettingExactlyOneWindowAhead()
+    {
+        const long t = 1_000_000_000_000;
+        Assert.True(GeminiUsageParser.IsPlaceholder(1.0, t + GeminiUsageParser.FiveHours, t));
+        Assert.True(GeminiUsageParser.IsPlaceholder(1.0, t + GeminiUsageParser.Week - 30_000, t));
+        Assert.False(GeminiUsageParser.IsPlaceholder(0.96, t + GeminiUsageParser.FiveHours, t));
+        Assert.False(GeminiUsageParser.IsPlaceholder(1.0, null, t));
+        Assert.False(GeminiUsageParser.IsPlaceholder(1.0, t + 2 * 3_600_000L, t));
+    }
+
     [Fact]
     public void DisabledMalformedArgonAndInvalidFractionsAreHidden() => Assert.Empty(GeminiUsageParser.Merge(F("disabled"), "not json", "[]"));
 

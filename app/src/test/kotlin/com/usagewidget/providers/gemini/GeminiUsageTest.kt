@@ -7,6 +7,7 @@ import org.junit.Test
 import java.time.Instant
 
 class GeminiUsageTest {
+    private val GEMINI_5H = "gemini.gemini-5h"
     private fun f(name: String) = loadFixture("gemini-$name.json")
     private val now = Instant.parse("2026-11-25T03:00:00Z").toEpochMilli()
 
@@ -21,6 +22,91 @@ class GeminiUsageTest {
         assertEquals(GeminiUsageParser.FIVE_HOURS, meters[0].windowLengthMs)
         assertEquals(60.0, PaceWindows.expectedUsedPercent(meters[0], now)!!, 0.001)
         assertEquals(0, GeminiUsageParser.merge(f("production"), f("daily"))[0].displayUsedPercent)
+    }
+
+    /** Shapes seen 2026-11-30 21:49 EST while Antigravity showed Gemini weekly 14% left and Claude weekly 50% left. */
+    @Test fun productionPlaceholdersAreIgnoredAndDailyModelsGiveTheGeminiWeekly() {
+        val t = Instant.parse("2026-12-01T02:49:53Z").toEpochMilli()
+        val dailySummary = """{"groups":[{"displayName":"Claude and GPT models","buckets":[
+            {"bucketId":"3p-weekly","window":"weekly","remainingFraction":0.5,"resetTime":"2026-12-03T04:33:21Z"},
+            {"bucketId":"3p-5h","window":"5h","remainingFraction":1}]}]}"""
+        val productionSummary = """{"groups":[{"displayName":"Gemini Models","buckets":[
+            {"bucketId":"gemini-weekly","remainingFraction":1,"resetTime":"2026-12-08T02:49:53Z"},
+            {"bucketId":"gemini-5h","remainingFraction":1,"resetTime":"2026-12-01T07:49:53Z"}]},
+            {"displayName":"Claude and GPT models","buckets":[
+            {"bucketId":"3p-weekly","remainingFraction":1,"resetTime":"2026-12-08T02:49:53Z"},
+            {"bucketId":"3p-5h","remainingFraction":1,"resetTime":"2026-12-01T07:49:53Z"}]}]}"""
+        val dailyModels = """{"models":{
+            "gemini-3-flash":{"displayName":"Gemini 3 Flash","quotaInfo":{"remainingFraction":0.14351593,"resetTime":"2026-12-03T07:02:00Z"}},
+            "gemini-3.8-flash-high":{"displayName":"Gemini 3.8 Flash","quotaInfo":{"remainingFraction":0.14351593,"resetTime":"2026-12-03T07:02:00Z"}},
+            "claude-opus-5-5-high":{"displayName":"Claude Opus 5.5","quotaInfo":{"remainingFraction":1,"resetTime":"2026-12-01T07:49:53Z"}}}}"""
+        val productionModels = """{"models":{
+            "gemini-3-flash":{"displayName":"Gemini 3 Flash","quotaInfo":{"remainingFraction":1,"resetTime":"2026-12-01T07:49:53Z"}}}}"""
+
+        // Placeholders alone produce no Gemini meters, and the real Claude weekly survives.
+        val merged = GeminiUsageParser.merge(dailySummary, productionSummary, nowMs = t)
+        assertTrue(merged.none { it.id.startsWith("gemini.gemini") })
+        assertEquals(50, merged.first { it.id == "gemini.3p-weekly" }.displayUsedPercent)
+        assertNull(GeminiUsageParser.models(productionModels, t))
+
+        val asked = mutableListOf<Pair<String, String>>()
+        val client = GeminiQuotaClient(now = { t }) { host, method, _, _ ->
+            asked += host to method
+            when (method) {
+                "loadCodeAssist" -> GeminiResponse(200, """{"cloudaicompanionProject":"p","paidTier":{"id":"g1-pro-tier"}}""")
+                "retrieveUserQuotaSummary" -> GeminiResponse(200, if (host == GeminiQuotaClient.DAILY) dailySummary else productionSummary)
+                else -> GeminiResponse(200, if (host == GeminiQuotaClient.DAILY) dailyModels else productionModels)
+            }
+        }
+        val meters = client.fetch()!!.meters
+        val weekly = meters.first { it.id == "gemini.gemini-weekly" }
+        assertEquals("Gemini weekly", weekly.title)
+        assertEquals(86, weekly.displayUsedPercent)
+        assertEquals(Instant.parse("2026-12-03T07:02:00Z").toEpochMilli(), weekly.resetsAtEpochMs)
+        assertTrue(meters.none { it.id == "gemini.gemini-5h" })
+        assertEquals(GeminiQuotaClient.DAILY to "fetchAvailableModels", asked.first { it.second == "fetchAvailableModels" })
+    }
+
+    /** aicode GetUserQuotaSummary as Antigravity's Models & Usage page received it on 2026-11-30. */
+    private val aicode = """[[[null,[[[["gemini-weekly","Weekly Limit Remaining","weekly",0.14351593,null,["1796281320"],"You have used some of your weekly limit."],["gemini-5h","Five Hour Limit Remaining","5h",0.96279013,null,["1796100500"],"You have used some of your 5-hour limit."]],"Gemini Models","Models within this group: Gemini 4 Neon"],[[["3p-weekly","Weekly Limit Remaining","weekly",0.5,null,["1796272401"],"You have used some of your weekly limit."],["3p-5h","Five Hour Limit Remaining","5h",1]],"Claude and GPT models","Models within this group: Claude Opus 5.5"]],"Within each group, models share a weekly limit and a 5-hour limit."]]]"""
+
+    @Test fun antigravityOwnQuotaGivesAllFourPools() {
+        val t = Instant.parse("2026-12-01T02:49:53Z").toEpochMilli()
+        val meters = GeminiUsageParser.merge(GeminiUsageParser.aicodeSummary(aicode), nowMs = t).associateBy { it.id }
+        assertEquals(4, meters[GEMINI_5H]!!.displayUsedPercent)
+        assertEquals(1796100500_000L, meters[GEMINI_5H]!!.resetsAtEpochMs)
+        assertEquals(86, meters["gemini.gemini-weekly"]!!.displayUsedPercent)
+        assertEquals(50, meters["gemini.3p-weekly"]!!.displayUsedPercent)
+        assertEquals(0, meters["gemini.3p-5h"]!!.displayUsedPercent)
+        assertNull(meters["gemini.3p-5h"]!!.resetsAtEpochMs)
+        assertNull(GeminiUsageParser.aicodeSummary("[7,\"Request had insufficient authentication scopes.\"]"))
+        assertNull(GeminiUsageParser.aicodeSummary("not json"))
+    }
+
+    @Test fun aicodeWinsAndItsScopeRefusalFallsBackWithoutRejectingTheToken() {
+        val t = Instant.parse("2026-12-01T02:49:53Z").toEpochMilli()
+        val placeholder = """{"groups":[{"displayName":"Gemini Models","buckets":[{"bucketId":"gemini-5h","remainingFraction":1,"resetTime":"2026-12-01T07:49:53Z"}]}]}"""
+        fun client(aicodeStatus: Int) = GeminiQuotaClient(now = { t }, aicode = { GeminiResponse(aicodeStatus, if (aicodeStatus == 200) aicode else "[7]") }) { _, method, _, _ ->
+            GeminiResponse(200, if (method == "retrieveUserQuotaSummary") placeholder else "{}")
+        }
+        val full = client(200)
+        val ids = full.fetch()!!.meters.map { it.id }
+        assertEquals(listOf(GEMINI_5H, "gemini.gemini-weekly", "gemini.3p-5h", "gemini.3p-weekly"), ids)
+        assertFalse(full.needsAicodeScope)
+
+        val old = client(403)
+        assertNull(old.fetch())
+        assertTrue(old.needsAicodeScope)
+        assertFalse(old.authRejected)
+    }
+
+    @Test fun placeholderNeedsAFullPoolResettingExactlyOneWindowAhead() {
+        val t = 1_000_000_000_000L
+        assertTrue(GeminiUsageParser.isPlaceholder(1.0, t + GeminiUsageParser.FIVE_HOURS, t))
+        assertTrue(GeminiUsageParser.isPlaceholder(1.0, t + GeminiUsageParser.WEEK - 30_000, t))
+        assertFalse(GeminiUsageParser.isPlaceholder(0.96, t + GeminiUsageParser.FIVE_HOURS, t))
+        assertFalse(GeminiUsageParser.isPlaceholder(1.0, null, t))
+        assertFalse(GeminiUsageParser.isPlaceholder(1.0, t + 2 * 3_600_000L, t))
     }
 
     @Test fun disabledMalformedArgonAndInvalidFractionsAreHidden() {

@@ -20,8 +20,60 @@ public static class GeminiUsageParser
             "g1-pro-tier" => "Pro", "g1-ultra-tier" => "Ultra", "g1-ultra-lite-tier" => "Ultra Lite", _ => null
         }) ?? root.Obj("currentTier")?.Str("name");
 
-    // Inputs are ordered daily, then production. Keep the first usable exact bucket ID.
-    public static List<UsageMeter> Merge(params string?[] summaries)
+    private const long PlaceholderSlackMs = 5 * 60_000;
+    private static long NowMs() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+    /// <summary>
+    /// Production answers pools it has no live counter for with a placeholder: completely full,
+    /// resetting exactly one window from the moment of the request (the reset moves on every ask).
+    /// A real untouched pool comes back with no reset time instead. Seen 2026-11-30 on cloudcode-pa
+    /// for every Gemini bucket while Antigravity showed 86% used.
+    /// </summary>
+    public static bool IsPlaceholder(double fraction, long? resetMs, long nowMs) =>
+        fraction >= 1.0 && resetMs is { } reset && new[] { FiveHours, Week }.Any(w => Math.Abs(reset - nowMs - w) <= PlaceholderSlackMs);
+
+    /// <summary>
+    /// Antigravity's own quota RPC (aicode GetUserQuotaSummary, JSON+protobuf), the source of its
+    /// Settings &gt; Models &amp; Usage page and the only one with the Gemini 5-hour pool. Rewritten into
+    /// the Cloud Code summary shape so <see cref="Merge(long, string?[])"/> handles both.
+    /// Group: [buckets, name, about]. Bucket: [id, label, window, remainingFraction, _, [resetEpochSeconds], message].
+    /// </summary>
+    public static string? AicodeSummary(string? raw)
+    {
+        JsonNode? root;
+        try { root = JsonNode.Parse(raw ?? ""); } catch { return null; }
+        static string? Text(JsonNode? n) => n is JsonValue v && v.GetValueKind() == JsonValueKind.String ? v.GetValue<string>() : null;
+        static JsonObject? Bucket(JsonNode? node)
+        {
+            if (node is not JsonArray a || a.Count < 4) return null;
+            var id = Text(a[0]);
+            var window = Text(a[2]);
+            if (id is null || window is not ("5h" or "weekly")) return null;
+            if (a[3] is not JsonValue v || v.GetValueKind() != JsonValueKind.Number || !v.TryGetValue<double>(out var fraction)) return null;
+            var bucket = new JsonObject { ["bucketId"] = id, ["window"] = window, ["remainingFraction"] = fraction };
+            if (a.Count > 5 && a[5] is JsonArray reset && reset.Count > 0 && long.TryParse(Text(reset[0]) ?? reset[0]?.ToString(), out var seconds))
+                bucket["resetTime"] = DateTimeOffset.FromUnixTimeSeconds(seconds).ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
+            return bucket;
+        }
+        var groups = new JsonArray();
+        void Walk(JsonNode? node)
+        {
+            if (node is not JsonArray a) return;
+            var buckets = a.Count > 0 && a[0] is JsonArray list ? list.Select(Bucket).OfType<JsonObject>().ToList() : new();
+            var name = a.Count > 1 ? Text(a[1]) : null;
+            if (buckets.Count > 0 && name is not null)
+                groups.Add(new JsonObject { ["displayName"] = name, ["buckets"] = new JsonArray(buckets.Cast<JsonNode?>().ToArray()) });
+            else
+                foreach (var child in a) Walk(child);
+        }
+        Walk(root);
+        return groups.Count == 0 ? null : new JsonObject { ["groups"] = groups }.ToJsonString();
+    }
+
+    public static List<UsageMeter> Merge(params string?[] summaries) => Merge(NowMs(), summaries);
+
+    // Inputs are ordered Antigravity, daily, then production. Keep the first usable exact bucket ID.
+    public static List<UsageMeter> Merge(long nowMs, params string?[] summaries)
     {
         var meters = new Dictionary<string, UsageMeter>(StringComparer.Ordinal);
         foreach (var raw in summaries)
@@ -51,7 +103,7 @@ public static class GeminiUsageParser
                     };
                     if (label is null) continue;
                     var duration = label == "Gemini 4 Argon weekly" ? Week : id.EndsWith("5h", StringComparison.Ordinal) ? FiveHours : Week;
-                    var meter = Meter(bucket, label == "Gemini 4 Argon weekly" ? "gemini.argon-weekly" : "gemini." + id, label, duration);
+                    var meter = Meter(bucket, label == "Gemini 4 Argon weekly" ? "gemini.argon-weekly" : "gemini." + id, label, duration, nowMs);
                     if (meter is not null) meters.Add(id, meter);
                 }
             }
@@ -67,7 +119,7 @@ public static class GeminiUsageParser
         }).ToList();
     }
 
-    private static UsageMeter? Meter(JsonObject obj, string id, string title, long duration)
+    private static UsageMeter? Meter(JsonObject obj, string id, string title, long duration, long nowMs)
     {
         if (obj.ContainsKey("disabled") && (obj["disabled"] is not JsonValue d || !d.TryGetValue<bool>(out var disabled) || disabled)) return null;
         if (obj["remainingFraction"] is not JsonValue v || !v.TryGetValue<double>(out var fraction) || !double.IsFinite(fraction) || fraction < 0 || fraction > 1) return null;
@@ -75,11 +127,16 @@ public static class GeminiUsageParser
         long? reset = DateTimeOffset.TryParse(obj.Str("resetTime"), CultureInfo.InvariantCulture,
             DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var at) ? at.ToUnixTimeMilliseconds() : null;
         if (hasNonNullReset && reset is null) return null;
+        if (IsPlaceholder(fraction, reset, nowMs)) return null;
         return new UsageMeter(id, title, UsedPercent: (1 - fraction) * 100, RemainingPercent: fraction * 100,
             ResetsAtEpochMs: reset, WindowStartEpochMs: reset - duration, WindowLengthMs: duration);
     }
 
-    public static UsageMeter? Models(string? raw)
+    public static UsageMeter? Models(string? raw) => Models(raw, NowMs());
+
+    // Per-model quotas report whichever Gemini limit binds first, with its reset. A reset more than
+    // five hours out can only be the weekly window, so the meter is named from it.
+    public static UsageMeter? Models(string? raw, long nowMs)
     {
         var models = Object(raw)["models"] as JsonObject ?? new();
         return models.Where(kv =>
@@ -93,19 +150,32 @@ public static class GeminiUsageParser
                 && !string.IsNullOrWhiteSpace(name) && !name.Contains("image", StringComparison.OrdinalIgnoreCase) && !name.Contains("Argon", StringComparison.OrdinalIgnoreCase)
                 && obj?.Bool("isInternal") != true;
         }).Select(kv => kv.Value is JsonObject obj && obj["quotaInfo"] is JsonObject quota
-            ? Meter(quota, "gemini.gemini-5h", "Gemini 5-hour", FiveHours) : null)
+            ? ModelMeter(quota, nowMs) : null)
             .Where(m => m is not null).OrderByDescending(m => m!.UsedPercent).FirstOrDefault();
+    }
+
+    private static UsageMeter? ModelMeter(JsonObject quota, long nowMs)
+    {
+        long? reset = DateTimeOffset.TryParse(quota.Str("resetTime"), CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var at) ? at.ToUnixTimeMilliseconds() : null;
+        return reset is { } r && r - nowMs > FiveHours + PlaceholderSlackMs
+            ? Meter(quota, "gemini.gemini-weekly", "Gemini weekly", Week, nowMs)
+            : Meter(quota, "gemini.gemini-5h", "Gemini 5-hour", FiveHours, nowMs);
     }
 }
 
 public sealed record GeminiResponse(int Status, string Body);
 
 // Injectable transport keeps host retries and degraded responses covered without network tests.
-public sealed class GeminiQuotaClient(Func<string, string, string, int, GeminiResponse> post)
+public sealed class GeminiQuotaClient(Func<string, string, string, int, GeminiResponse> post,
+    Func<GeminiResponse>? aicode = null, Func<long>? now = null)
 {
     public const string Daily = "https://daily-cloudcode-pa.googleapis.com";
     public const string Production = "https://cloudcode-pa.googleapis.com";
+    public const string AicodeQuota = "https://aicode.googleapis.com/$rpc/google.gca.aicode.v1alpha.JetskiRemoteAgentProxyService/GetUserQuotaSummary";
     public bool AuthRejected { get; private set; }
+    /// <summary>True when the token works but lacks the aicode scope, so the Gemini 5-hour pool is unavailable.</summary>
+    public bool NeedsAicodeScope { get; private set; }
     public ProviderSnapshot? Fetch()
     {
         GeminiResponse Request(string host, string method, string body, int timeout = 10)
@@ -113,6 +183,17 @@ public sealed class GeminiQuotaClient(Func<string, string, string, int, GeminiRe
             try { return post(host, method, body, timeout); }
             catch { return new(0, "{}"); }
         }
+        var nowMs = now?.Invoke() ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        // Antigravity's own numbers first. Its refusal never counts as a rejected token: tokens
+        // without the aicode scope get 403 here and still work through Cloud Code below.
+        GeminiResponse? own = null;
+        if (aicode is not null)
+        {
+            try { own = aicode(); }
+            catch { own = new(0, ""); }
+        }
+        NeedsAicodeScope = own?.Status == 403;
+        var ownSummary = own is { Status: >= 200 and < 300 } ? GeminiUsageParser.AicodeSummary(own.Body) : null;
         var load = Request(Production, "loadCodeAssist", "{}", 5);
         var metadata = GeminiUsageParser.Object(load.Status is >= 200 and < 300 ? load.Body : null);
         var project = metadata.Str("cloudaicompanionProject");
@@ -124,14 +205,15 @@ public sealed class GeminiQuotaClient(Func<string, string, string, int, GeminiRe
             for (var i = 0; i < responses.Length; i++)
                 if (responses[i].Status is 401 or 403) responses[i] = Request(hosts[i], "retrieveUserQuotaSummary", "{}");
         AuthRejected = responses.Any(r => r.Status is 401 or 403);
-        var meters = GeminiUsageParser.Merge(responses.Select(r => r.Status is >= 200 and < 300 ? r.Body : null).ToArray());
+        var meters = GeminiUsageParser.Merge(nowMs, new[] { ownSummary }.Concat(responses.Select(r => r.Status is >= 200 and < 300 ? r.Body : null)).ToArray());
         if (!meters.Any(m => m.Id is "gemini.gemini-5h" or "gemini.gemini-weekly"))
         {
-            foreach (var host in new[] { Production, Daily })
+            // Daily first: it carries the live per-model counters; production answers placeholders.
+            foreach (var host in new[] { Daily, Production })
             {
                 var fallback = Request(host, "fetchAvailableModels", "{}");
                 AuthRejected |= fallback.Status is 401 or 403;
-                if (fallback.Status is >= 200 and < 300 && GeminiUsageParser.Models(fallback.Body) is { } meter)
+                if (fallback.Status is >= 200 and < 300 && GeminiUsageParser.Models(fallback.Body, nowMs) is { } meter)
                 { meters.Insert(0, meter); break; }
             }
         }

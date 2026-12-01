@@ -14,39 +14,14 @@
         android:textColor="#9A9A9A"
         android:textSize="11sp" />
 
-    <FrameLayout
+    <TextView
+        android:id="@+id/reset_duration"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginStart="4dp">
-
-        <Chronometer
-            android:id="@+id/reset_timer_plain"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:includeFontPadding="false"
-            android:singleLine="true"
-            android:visibility="gone" />
-
-        <Chronometer
-            android:id="@+id/reset_timer_bold"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:includeFontPadding="false"
-            android:singleLine="true"
-            android:textStyle="bold"
-            android:visibility="gone" />
-
-        <TextView
-            android:id="@+id/reset_due"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:includeFontPadding="false"
-            android:singleLine="true"
-            android:text="@string/widget_reset_due"
-            android:textSize="12sp"
-            android:textStyle="bold"
-            android:visibility="gone" />
-    </FrameLayout>
+        android:layout_marginStart="4dp"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:textSize="11sp" />
 
     <TextView
         android:id="@+id/reset_credits"

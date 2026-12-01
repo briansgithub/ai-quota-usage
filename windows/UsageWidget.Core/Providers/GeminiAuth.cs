@@ -768,6 +768,17 @@ public sealed class GeminiUsageClient(ICookieStore store, string? credentialRoot
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
         using var response = _http.SendAsync(request, timeout.Token).GetAwaiter().GetResult();
         return new((int)response.StatusCode, response.Content.ReadAsStringAsync(timeout.Token).GetAwaiter().GetResult());
+    }, aicode: () =>
+    {
+        // Antigravity's own quota RPC: needs the aicode scope on Antigravity's sign-in.
+        using var request = new HttpRequestMessage(HttpMethod.Post, GeminiQuotaClient.AicodeQuota);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", access);
+        request.Headers.TryAddWithoutValidation("User-Agent", GeminiOAuth.UserAgent);
+        request.Content = new StringContent("[]", Encoding.UTF8);
+        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json+protobuf");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var response = _http.SendAsync(request, timeout.Token).GetAwaiter().GetResult();
+        return new((int)response.StatusCode, response.Content.ReadAsStringAsync(timeout.Token).GetAwaiter().GetResult());
     });
 
     private RefreshResult Refresh(JsonObject credentials, string? sourceRefresh, long now)

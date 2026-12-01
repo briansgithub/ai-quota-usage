@@ -73,6 +73,20 @@ public sealed class AppSettings
         set { if (_state.GroupByLimit != value) Set(s => s with { GroupByLimit = value }); }
     }
 
+    /// <summary>Mini panel and tray popup: hide bars whose quota is spent (see <see cref="UsageRemaining"/>).</summary>
+    public bool OnlyUsageRemaining
+    {
+        get => _state.OnlyUsageRemaining;
+        set { if (_state.OnlyUsageRemaining != value) Set(s => s with { OnlyUsageRemaining = value }); }
+    }
+
+    /// <summary>With <see cref="OnlyUsageRemaining"/>: spent models still list their reset times.</summary>
+    public bool KeepResetTimes
+    {
+        get => _state.KeepResetTimes;
+        set { if (_state.KeepResetTimes != value) Set(s => s with { KeepResetTimes = value }); }
+    }
+
     /// <summary>Meter ids hidden on the mini panel and tray popup (see <see cref="WidgetBars"/>).</summary>
     public IReadOnlySet<string> HiddenWidgetBars =>
         (_state.HiddenWidgetBars ?? new List<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -206,7 +220,9 @@ public sealed record SettingsState(
     List<string>? HiddenWidgetBars = null,
     bool QuotaGeminiEnabled = false,
     List<string>? WidgetSectionOrder = null,
-    bool GroupByLimit = false);
+    bool GroupByLimit = false,
+    bool OnlyUsageRemaining = false,
+    bool KeepResetTimes = false);
 
 public interface ISettingsStore
 {

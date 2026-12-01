@@ -21,7 +21,7 @@ public class GeminiAuthTest
         {
             var store = new MemoryCookieStore();
             var refreshCalls = 0;
-            var headers = new List<(string Agent, string? ContentType)>();
+            var headers = new List<(string Agent, string? ContentType, bool Aicode)>();
             using var http = new HttpClient(new Handler(request =>
             {
                 if (request.RequestUri!.AbsoluteUri == GeminiOAuth.TokenEndpoint)
@@ -29,7 +29,10 @@ public class GeminiAuthTest
                     refreshCalls++;
                     return new(HttpStatusCode.OK) { Content = new StringContent("{\"access_token\":\"synthetic-renewed\",\"expires_in\":3600}") };
                 }
-                headers.Add((request.Headers.UserAgent.ToString(), request.Content?.Headers.ContentType?.MediaType));
+                var aicode = request.RequestUri.AbsoluteUri == GeminiQuotaClient.AicodeQuota;
+                headers.Add((request.Headers.UserAgent.ToString(), request.Content?.Headers.ContentType?.MediaType, aicode));
+                // Antigravity's own RPC refuses for a missing scope; that must not count as a rejected token.
+                if (aicode) return new(HttpStatusCode.Forbidden) { Content = new StringContent("[7]") };
                 var renewed = request.Headers.Authorization?.Parameter == "synthetic-renewed";
                 return new(renewed ? HttpStatusCode.OK : HttpStatusCode.Unauthorized)
                 { Content = new StringContent(renewed ? Fixture.Load("gemini-production.json") : Fixture.Load("gemini-failure.json")) };
@@ -40,8 +43,9 @@ public class GeminiAuthTest
             Assert.All(headers, header =>
             {
                 Assert.Equal(GeminiOAuth.UserAgent, header.Agent);
-                Assert.Equal("application/json", header.ContentType);
+                Assert.Equal(header.Aicode ? "application/json+protobuf" : "application/json", header.ContentType);
             });
+            Assert.Contains(headers, header => header.Aicode);
             Assert.Equal(source, File.ReadAllText(path));
             Assert.NotNull(store.GetHeader(GeminiOAuth.StorageKey));
             Assert.IsType<ProviderResult.Success>(client.Fetch(2_000_000_001_000L));

@@ -100,7 +100,14 @@ object GeminiOAuth {
     fun fetch(store: SecureCookieStore, now: Long): ProviderResult = fetchWith(
         readTokens = { store.geminiTokens() },
         saveTokens = { store.saveGeminiTokens(it) },
-        now = now
+        now = now,
+        aicodePost = { access ->
+            val request = Request.Builder().url(GeminiQuotaClient.AICODE_QUOTA)
+                .header("Authorization", "Bearer $access")
+                .header("User-Agent", USER_AGENT)
+                .post("[]".toRequestBody("application/json+protobuf".toMediaType())).build()
+            http.newCall(request).execute().use { GeminiResponse(it.code, it.body?.string() ?: "") }
+        }
     )
 
     internal fun fetchWith(
@@ -117,7 +124,8 @@ object GeminiOAuth {
             http.newBuilder().callTimeout(seconds.toLong(), TimeUnit.SECONDS).build().newCall(request).execute().use {
                 GeminiResponse(it.code, it.body?.string() ?: "{}")
             }
-        }
+        },
+        aicodePost: ((accessToken: String) -> GeminiResponse)? = null
     ): ProviderResult {
         if (readTokens() == null) return ProviderResult.NeedsSignIn("Sign in with Google (Antigravity).")
         return runCatching {
@@ -138,7 +146,9 @@ object GeminiOAuth {
             }
             fun client(): GeminiQuotaClient {
                 val access = GeminiUsageParser.text(token, "access_token") ?: ""
-                return GeminiQuotaClient { host, method, body, seconds -> quotaPost(access, host, method, body, seconds) }
+                return GeminiQuotaClient(aicode = aicodePost?.let { post -> { post(access) } }) { host, method, body, seconds ->
+                    quotaPost(access, host, method, body, seconds)
+                }
             }
             var quota = client()
             var snapshot = quota.fetch()

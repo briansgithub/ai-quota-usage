@@ -79,7 +79,6 @@ import com.usagewidget.domain.PaceWindows
 import com.usagewidget.domain.PacingPolicy
 import com.usagewidget.domain.ProviderId
 import com.usagewidget.domain.ProviderStatus
-import com.usagewidget.domain.RefreshSchedule
 import com.usagewidget.domain.ResetEmphasis
 import com.usagewidget.domain.ResetUrgency
 import com.usagewidget.domain.SoftwareSection
@@ -99,6 +98,7 @@ import com.usagewidget.ui.theme.StaleRed
 import com.usagewidget.ui.theme.StaleRedBg
 import com.usagewidget.util.NyTime
 import com.usagewidget.widget.PaceBarBitmap
+import com.usagewidget.widget.ResetCountdown
 import com.usagewidget.widget.WidgetRow
 import com.usagewidget.widget.widgetRowsFor
 import kotlinx.coroutines.delay
@@ -387,12 +387,14 @@ private val WidgetBright = Color(0xFFF5F5F5)
 private fun WidgetPreview(rows: List<WidgetRow>, nowMs: Long, onSignIn: (String) -> Unit) {
     val clock = remember { mutableLongStateOf(System.currentTimeMillis()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle) {
+    val resets = rows.filterIsInstance<WidgetRow.Reset>().map { it.at }
+    LaunchedEffect(lifecycle, resets) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 val now = System.currentTimeMillis()
                 clock.longValue = now
-                delay(60_000L - now % 60_000L)
+                val next = ResetCountdown.nextTransition(resets.asSequence(), now) ?: break
+                delay(next - now)
             }
         }
     }
@@ -464,6 +466,7 @@ private fun PreviewMeter(row: WidgetRow.Meter, nowMs: Long) {
 
 @Composable
 private fun PreviewReset(row: WidgetRow.Reset, now: Long) {
+    val duration = ResetCountdown.remainingLabel(row.at, now) ?: stringResource(R.string.widget_reset_due)
     val urgency = ResetEmphasis.of(row.at, now)
     val tint = when (urgency) {
         ResetUrgency.RELAXED -> WidgetText
@@ -480,7 +483,7 @@ private fun PreviewReset(row: WidgetRow.Reset, now: Long) {
                     fontSize = if (urgency == ResetUrgency.IMMINENT) 12.sp else 11.sp,
                     fontWeight = if (urgency == ResetUrgency.RELAXED) FontWeight.Normal else FontWeight.Bold
                 )
-            ) { append("  ${NyTime.formatResetRelative(row.at, now)}") }
+            ) { append("  $duration") }
             row.credits?.let { credits ->
                 withStyle(SpanStyle(color = WidgetMuted, fontSize = 11.sp)) { append("  $credits") }
             }
@@ -497,11 +500,13 @@ private fun NextRefreshLabel(nextEpochMs: Long) {
     LaunchedEffect(nextEpochMs) {
         while (true) {
             now = System.currentTimeMillis()
-            delay(1_000)
+            val next = ResetCountdown.nextLabelChange(nextEpochMs, now) ?: break
+            delay(next - now)
         }
     }
+    val remaining = ResetCountdown.remainingLabel(nextEpochMs, now) ?: stringResource(R.string.widget_reset_due)
     Text(
-        text = RefreshSchedule.formatCountdown(RefreshSchedule.remainingMs(nextEpochMs, now)),
+        text = stringResource(R.string.next_refresh_countdown, remaining),
         style = MaterialTheme.typography.bodySmall,
         color = CursorMuted.copy(alpha = 0.45f)
     )

@@ -756,7 +756,11 @@ internal sealed class MiniPanelWindow : Window
             });
         }
         var shown = OnDemandDisplay.Apply(UsageSections.From(snapshot, nowMs), _host.Settings.ShowCursorOnDemand, _host.Settings.ShowGrokOnDemand);
-        var filtered = WidgetBars.Apply(shown, _host.Settings.HiddenWidgetBars, _host.Settings.WidgetSectionOrder);
+        var filtered = UsageRemaining.Apply(
+            WidgetBars.Apply(shown, _host.Settings.HiddenWidgetBars, _host.Settings.WidgetSectionOrder),
+            _host.Settings.OnlyUsageRemaining,
+            dropSpentCards: true,
+            _host.Settings.KeepResetTimes);
         if (_host.Settings.GroupByLimit)
         {
             var groups = LimitGrouping.Group(filtered, nowMs);
@@ -798,6 +802,8 @@ internal sealed class DashboardWindow : Window
     private readonly TextBlock _status;
     private CheckBox? _alwaysOnTopCheck;
     private CheckBox? _groupByLimitCheck;
+    private CheckBox? _onlyUsageRemainingCheck;
+    private CheckBox? _keepResetTimesCheck;
     private CheckBox? _showCursorOnDemand;
     private CheckBox? _showGrokOnDemand;
 
@@ -920,6 +926,12 @@ internal sealed class DashboardWindow : Window
         stack.Children.Add(_alwaysOnTopCheck);
         _groupByLimitCheck = Ui.Check("Group by limit length (mini panel & tray)", s.GroupByLimit, v => s.GroupByLimit = v);
         stack.Children.Add(_groupByLimitCheck);
+        _onlyUsageRemainingCheck = Ui.Check("Only models with usage remaining (mini panel & tray)", s.OnlyUsageRemaining, v => s.OnlyUsageRemaining = v);
+        stack.Children.Add(_onlyUsageRemainingCheck);
+        _keepResetTimesCheck = Ui.Check("Keep reset times for spent models (mini panel)", s.KeepResetTimes, v => s.KeepResetTimes = v);
+        _keepResetTimesCheck.Margin = new Thickness(18, _keepResetTimesCheck.Margin.Top, 0, _keepResetTimesCheck.Margin.Bottom);
+        _keepResetTimesCheck.IsEnabled = s.OnlyUsageRemaining;
+        stack.Children.Add(_keepResetTimesCheck);
         stack.Children.Add(Ui.Check("Start with Windows", s.StartWithWindows || StartupManager.IsEnabled(), v => { s.StartWithWindows = v; StartupManager.SetEnabled(v); }));
         stack.Children.Add(Ui.Check("Notify when usage is back", s.NotifyUsageRestored, v => s.NotifyUsageRestored = v));
         stack.Children.Add(Ui.Check("Pacing reminders (start a session)", s.NotifyPacingReminders, v => s.NotifyPacingReminders = v));
@@ -974,6 +986,14 @@ internal sealed class DashboardWindow : Window
             _showGrokOnDemand.IsChecked = _host.Settings.ShowGrokOnDemand;
         if (_groupByLimitCheck is not null && _groupByLimitCheck.IsChecked != _host.Settings.GroupByLimit)
             _groupByLimitCheck.IsChecked = _host.Settings.GroupByLimit;
+        if (_onlyUsageRemainingCheck is not null && _onlyUsageRemainingCheck.IsChecked != _host.Settings.OnlyUsageRemaining)
+            _onlyUsageRemainingCheck.IsChecked = _host.Settings.OnlyUsageRemaining;
+        if (_keepResetTimesCheck is not null)
+        {
+            if (_keepResetTimesCheck.IsChecked != _host.Settings.KeepResetTimes)
+                _keepResetTimesCheck.IsChecked = _host.Settings.KeepResetTimes;
+            _keepResetTimesCheck.IsEnabled = _host.Settings.OnlyUsageRemaining;
+        }
     }
 }
 
@@ -1045,6 +1065,17 @@ internal sealed class OnDemandSettingsWindow : Window
         var layout = PillRow();
         layout.Children.Add(TogglePill("Group by limit length", _settings.GroupByLimit, v => _settings.GroupByLimit = v));
         _body.Children.Add(layout);
+
+        var remainingHeader = SectionHeader(
+            "USAGE LEFT",
+            "Hide bars whose weekly or monthly quota is spent, with that model's 5-hour bar. A spent 5-hour bar keeps only its reset time. Bars return when the quota resets. Mini panel and tray popup only.");
+        remainingHeader.Margin = new Thickness(0, 10, 0, 6);
+        _body.Children.Add(remainingHeader);
+        var remaining = PillRow();
+        remaining.Children.Add(TogglePill("Only models with usage remaining", _settings.OnlyUsageRemaining, v => _settings.OnlyUsageRemaining = v));
+        if (_settings.OnlyUsageRemaining)
+            remaining.Children.Add(TogglePill("Keep reset times", _settings.KeepResetTimes, v => _settings.KeepResetTimes = v));
+        _body.Children.Add(remaining);
 
         var widgetHeader = SectionHeader("WIDGET BARS", "Click a bar to show or hide it on the mini panel and tray popup. Use arrows to reorder software.");
         widgetHeader.Margin = new Thickness(0, 10, 0, 6);
