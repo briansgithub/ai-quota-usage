@@ -71,7 +71,7 @@ private val METRIC_OPTION_SPECS = listOf(
     Triple(PromptTableMetric.TAX, R.id.opt_metric_tax, "Tax · Input / Output Ratio (lower ↓)"),
     Triple(PromptTableMetric.PER_SUB, R.id.opt_metric_per_sub, "%/sub · Long % / Deliverable (lower ↓)"),
     Triple(PromptTableMetric.LONG, R.id.opt_metric_long, "Long · Total Long Limit %"),
-    Triple(PromptTableMetric.FIVE_H, R.id.opt_metric_five_h, "5h · Total 5-Hour Limit %")
+    Triple(PromptTableMetric.FIVE_H, R.id.opt_metric_five_h, "5hr · Total 5-Hour Limit %")
 )
 
 private const val COLOR_TEXT_PRIMARY = 0xFFE6EDF3.toInt()
@@ -337,7 +337,7 @@ object DispatchPromptWidgetPublisher {
         val dispatchRows = inPeriod.filter { it.usedDispatch }
 
         val periodPrefix = when (period) {
-            "5h" -> "Last 5h"
+            "5h" -> "Last 5hr"
             "24h" -> "Last 24h"
             "7d" -> "Last 7d"
             else -> "All"

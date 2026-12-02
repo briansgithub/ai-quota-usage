@@ -162,7 +162,7 @@ enum class PromptTableMetric(
     TAX("tax", "Tax ▾", "Input / Output Tax (x)", "Pure token eff. · weighted in/out (lower ↓)"),
     PER_SUB("per_sub", "%/sub ▾", "Long % / Deliverable", "Multi-worker fair · weekly % per task (lower ↓)"),
     LONG("long", "Long ▾", "Long Limit %", "Total weekly/monthly quota burn"),
-    FIVE_H("five_h", "5h ▾", "5-Hour Limit %", "Total short-term 5-hour quota burn");
+    FIVE_H("five_h", "5hr ▾", "5-Hour Limit %", "Total short-term 5-hour quota burn");
 
     companion object {
         fun fromKey(raw: String?): PromptTableMetric =

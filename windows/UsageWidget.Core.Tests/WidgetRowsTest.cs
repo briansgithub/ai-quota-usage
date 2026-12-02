@@ -30,7 +30,7 @@ public class WidgetRowsTest
         var weekly = M("openai.weekly", "Weekly", 5000) with { WindowLengthMs = 7 * 24 * Hour };
         var section = Section(SoftwareSectionId.Codex, ProviderId.OpenAi, new[] { spent, weekly });
         var rows = WidgetRows.Build(new[] { section }, 0, groupByLimit: true).ToList();
-        var five = rows.IndexOf(new WidgetRow.Heading("5h"));
+        var five = rows.IndexOf(new WidgetRow.Heading("5hr"));
         Assert.Equal(new WidgetRow.Heading("Codex", Software: true), rows[five + 1]);
         Assert.Equal(new WidgetRow.Reset(1000, Indented: true), rows[five + 2]);
         Assert.Equal(new[] { "Codex" }, rows.OfType<WidgetRow.Meter>().Select(m => m.Title));

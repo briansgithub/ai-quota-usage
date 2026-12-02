@@ -310,7 +310,7 @@ private fun OverviewTabContent(
             return
         }
 
-        val basisUnit = if (useLongLimits) "Long %" else "5h %"
+        val basisUnit = if (useLongLimits) "Long %" else "5hr %"
         val d = data.direct
         val p = data.dispatch
         val dl = data.deltas
@@ -841,7 +841,7 @@ private fun RankedPromptCard(
                 val subVal = if (useLongLimits) item.longPctPerDeliverable else item.fiveHPctPerDeliverable
                 MetricCell("%/sub", if (subVal > 0) DispatchPromptClient.formatCompactValue(subVal) else "·", sortBy == "per_sub")
                 val rawVal = if (useLongLimits) item.longPctUsed else item.fiveHPctUsed
-                MetricCell(if (useLongLimits) "Long" else "5h", if (rawVal > 0) DispatchPromptClient.formatCompactValue(rawVal) else "·", sortBy == "long")
+                MetricCell(if (useLongLimits) "Long" else "5hr", if (rawVal > 0) DispatchPromptClient.formatCompactValue(rawVal) else "·", sortBy == "long")
                 MetricCell("Time", fmtDur(item.durationS ?: 0.0), sortBy == "duration")
             }
 
@@ -1030,7 +1030,7 @@ private fun BasisSegmentedChip(useLongLimits: Boolean, onSelect: (Boolean) -> Un
                 .padding(horizontal = 8.dp, vertical = 4.dp)
         )
         Text(
-            text = "5h",
+            text = "5hr",
             color = if (!useLongLimits) Color(0xFF56D364) else TextMuted,
             fontSize = 11.sp,
             fontWeight = if (!useLongLimits) FontWeight.Bold else FontWeight.Normal,
@@ -1409,10 +1409,10 @@ private val METRIC_GUIDE_ENTRIES = listOf(
         summary = "Average quota burned per completed sub-task. Fairly compares a multi-task dispatched prompt against running several separate direct prompts."
     ),
     MetricGuideEntry(
-        name = "Long % / 5h %",
+        name = "Long % / 5hr %",
         badge = "↓ Lower is better",
         higherIsBetter = false,
-        summary = "Raw share of your weekly/long-term limit (Long) or rolling 5-hour window (5h) consumed by the prompt, before normalizing for output size."
+        summary = "Raw share of your weekly/long-term limit (Long) or rolling 5-hour window (5hr) consumed by the prompt, before normalizing for output size."
     ),
     MetricGuideEntry(
         name = "Runtime (Time) & Speed/Deliv",

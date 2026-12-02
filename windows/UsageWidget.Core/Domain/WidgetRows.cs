@@ -80,7 +80,7 @@ public static class WidgetRows
                 var lengths = group.Entries.SelectMany(e => e.Meters).Select(LimitGrouping.WindowLengthMs).Distinct().ToList();
                 var window = lengths.Count == 1 ? lengths[0] switch
                 {
-                    5L * 3_600_000 => "5h",
+                    5L * 3_600_000 => "5hr",
                     24L * 3_600_000 => "Daily",
                     7L * 24 * 3_600_000 => "Weekly",
                     _ => null
@@ -185,14 +185,14 @@ public static class WidgetRows
     public static string MeterName(UsageMeter meter, string provider, string? window)
     {
         var label = WidgetBars.Catalog.FirstOrDefault(o => o.MeterId == meter.Id)?.Label ?? meter.Title;
-        var name = label.Replace("5-hour", "5h", StringComparison.OrdinalIgnoreCase)
+        var name = label.Replace("5-hour", "5hr", StringComparison.OrdinalIgnoreCase)
             .Replace("Third-party", "3rd-party", StringComparison.OrdinalIgnoreCase);
         if (name.StartsWith(provider + " ", StringComparison.Ordinal)) name = name[(provider.Length + 1)..];
         name = name.Trim();
         if (window is not null)
         {
             name = string.Join(' ', name.Split(' ').Where(w => !w.Equals(window, StringComparison.OrdinalIgnoreCase)));
-            if (window == "5h" && name == "Session") name = "";
+            if (window == "5hr" && name == "Session") name = "";
         }
         return name;
     }
