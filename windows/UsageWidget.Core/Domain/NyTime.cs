@@ -45,6 +45,13 @@ public static class NyTime
         };
     }
 
+    /// <summary>Weekday and clock, e.g. <c>Fri 9 AM</c> (the widget's compact reset caption).</summary>
+    public static string FormatResetTime(long epochMs)
+    {
+        var zoned = AtZone(epochMs);
+        return $"{zoned.ToString("ddd", CultureInfo.InvariantCulture)} {FormatResetClock(zoned)}";
+    }
+
     public static string FormatResetClock(DateTimeOffset zoned)
     {
         var fmt = zoned.Minute == 0 ? "h tt" : "h:mm tt";

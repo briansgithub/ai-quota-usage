@@ -194,4 +194,36 @@ public class UsageRemainingTest
         Assert.False(state.OnlyUsageRemaining);
         Assert.False(state.KeepResetTimes);
     }
+
+    [Fact]
+    public void GlanceHidesSpentQuotaWhenEnabled()
+    {
+        var snapshot = new UsageSnapshot(1, Providers: new[]
+        {
+            new ProviderSnapshot("claude", "Claude", "OK", Meters: new[]
+            {
+                new UsageMeter(ClaudeMeterIds.FiveHour, "Session", UsedPercent: 10, RemainingPercent: 90, ResetsAtEpochMs: 1000),
+                new UsageMeter(ClaudeMeterIds.Weekly, "Weekly", UsedPercent: 100, RemainingPercent: 0, ResetsAtEpochMs: 9000)
+            })
+        });
+        Assert.Contains(GlanceUsage.From(snapshot, 1).Lines, l => l.Label == "Claude Session");
+        Assert.DoesNotContain(GlanceUsage.From(snapshot, 1, onlyUsageRemaining: true).Lines, l => l.Label.StartsWith("Claude", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void KeepResetTimesReachesTheMiniPanelRows()
+    {
+        var snapshot = new UsageSnapshot(1, Providers: new[]
+        {
+            new ProviderSnapshot("claude", "Claude", "OK", Meters: new[]
+            {
+                new UsageMeter(ClaudeMeterIds.FiveHour, "Session", UsedPercent: 10, RemainingPercent: 90, ResetsAtEpochMs: 1000),
+                new UsageMeter(ClaudeMeterIds.Weekly, "Weekly", UsedPercent: 100, RemainingPercent: 0, ResetsAtEpochMs: 9000)
+            })
+        });
+        var hidden = WidgetRows.For(snapshot, new WidgetDisplay(OnlyUsageRemaining: true), new PaceRates(), 1);
+        var kept = WidgetRows.For(snapshot, new WidgetDisplay(OnlyUsageRemaining: true, KeepResetTimes: true), new PaceRates(), 1);
+        Assert.DoesNotContain(hidden, r => r is WidgetRow.Reset { At: 9000 });
+        Assert.Contains(kept, r => r is WidgetRow.Reset { At: 9000 });
+    }
 }

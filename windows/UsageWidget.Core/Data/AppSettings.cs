@@ -50,6 +50,7 @@ public sealed class AppSettings
     public PaceRates PaceRatesValue() => new(
         PercentPerFiveHourWindow,
         LearnPaceRate ? _state.LearnedPaceRates ?? new Dictionary<string, double>() : null);
+
     public bool NotifyUsageRestored { get => _state.NotifyUsageRestored; set => Set(s => s with { NotifyUsageRestored = value }); }
     public bool NotifyGlobalResets { get => _state.NotifyGlobalResets; set => Set(s => s with { NotifyGlobalResets = value }); }
     public bool NotifyNewManualResets { get => _state.NotifyNewManualResets; set => Set(s => s with { NotifyNewManualResets = value }); }
@@ -95,6 +96,16 @@ public sealed class AppSettings
     public bool QuotaClaudeWeeklyEnabled { get => _state.QuotaClaudeWeeklyEnabled; set => Set(s => s with { QuotaClaudeWeeklyEnabled = value }); }
     public bool ShowCursorOnDemand { get => _state.ShowCursorOnDemand; set => Set(s => s with { ShowCursorOnDemand = value }); }
     public bool ShowGrokOnDemand { get => _state.ShowGrokOnDemand; set => Set(s => s with { ShowGrokOnDemand = value }); }
+
+    /// <summary>Display settings shared by the mini panel, dashboard preview, and tray popup.</summary>
+    public WidgetDisplay WidgetDisplayValue() => new(
+        ShowCursorOnDemand,
+        ShowGrokOnDemand,
+        OnlyUsageRemaining,
+        GroupByLimit,
+        HiddenWidgetBars,
+        WidgetSectionOrder,
+        KeepResetTimes);
 
     /// <summary>Mini panel and tray popup: group bars by limit length, then by software (see <see cref="LimitGrouping"/>).</summary>
     public bool GroupByLimit

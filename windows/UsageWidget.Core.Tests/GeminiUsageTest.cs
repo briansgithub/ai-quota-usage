@@ -196,14 +196,15 @@ public class GeminiUsageTest
     }
 
     [Fact]
-    public void TrayIncludesGeminiPaceButOmitsExhaustedMeters()
+    public void TrayIncludesGeminiPaceAndVisibleExhaustedMeters()
     {
         var meters = GeminiUsageParser.Merge(F("production")).Select(m => m.Id.EndsWith("weekly") ? m with { UsedPercent = 100, RemainingPercent = 0 } : m).ToList();
         var snapshot = new UsageSnapshot(Now, Providers: new[] { new ProviderSnapshot("gemini", "Gemini", "OK", Meters: meters) });
         var lines = GlanceUsage.From(snapshot, Now).Lines;
-        Assert.Single(lines);
-        Assert.Equal("Gemini 5-hour", lines[0].Label);
+        Assert.Equal(new[] { "Gemini 5-hour", "Gemini weekly" }, lines.Select(line => line.Label));
         Assert.NotNull(lines[0].ExpectedUsedPercent);
+        Assert.Equal(100, lines[1].UsedPercent);
+        Assert.Empty(GlanceUsage.From(snapshot, Now, onlyUsageRemaining: true).Lines);
     }
 
     [Fact]

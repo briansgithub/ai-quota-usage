@@ -211,6 +211,31 @@ public class LimitGroupingTest
     }
 
     [Fact]
+    public void ShortBarsSortAcrossSoftwareAndAdjacentBarsShareAnEntry()
+    {
+        var now = 10 * DayMs;
+        var reset = now + 5 * HourMs / 2;
+        var gemini = Section(SoftwareSectionId.Gemini,
+            Meter("gemini.gemini-5h", resetsAtMs: reset, usedPercent: 80),
+            Meter("gemini.3p-5h", resetsAtMs: reset, usedPercent: 10),
+            Meter("gemini.extra", windowLengthMs: 5 * HourMs, resetsAtMs: reset, usedPercent: 90));
+        var codex = Section(SoftwareSectionId.Codex, Meter("openai.five_hour", resetsAtMs: reset, usedPercent: 40));
+        var claude = Section(SoftwareSectionId.Claude,
+            Meter("claude.unknown", windowLengthMs: 5 * HourMs),
+            Meter(ClaudeMeterIds.FiveHour, resetsAtMs: reset, usedPercent: 50));
+
+        var entries = LimitGrouping.Group(new[] { gemini, codex, claude }, now).Single().Entries;
+
+        Assert.Equal(new[]
+        {
+            "gemini.3p-5h", "openai.five_hour", ClaudeMeterIds.FiveHour,
+            "gemini.gemini-5h", "gemini.extra", "claude.unknown"
+        }, entries.SelectMany(entry => entry.Meters).Select(meter => meter.Id));
+        Assert.Equal(new[] { "gemini.gemini-5h", "gemini.extra" }, entries[3].Meters.Select(meter => meter.Id));
+        Assert.Equal(new[] { true, true, true, false, false }, entries.Select(entry => entry.Primary));
+    }
+
+    [Fact]
     public void SpendCapsSortAfterPacedBarsInsideSameSoftware()
     {
         var now = 10 * DayMs;
@@ -301,8 +326,8 @@ public class LimitGroupingTest
     [Fact]
     public void GroupTitlesMatchAndroidCopy()
     {
-        Assert.Equal("Long limits (weekly / monthly)", LimitKind.Long.Title());
-        Assert.Equal("Short limits (5-hr)", LimitKind.Short.Title());
+        Assert.Equal("Long limits", LimitKind.Long.Title());
+        Assert.Equal("Short limits", LimitKind.Short.Title());
         Assert.Equal("Needs attention", LimitKind.NoData.Title());
     }
 }

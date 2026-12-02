@@ -202,6 +202,30 @@ internal sealed class AppHost : IDisposable
         Application.Current.Shutdown();
     }
 
+    public UsageSnapshot Snapshot => _repo.Snapshot;
+
+    /// <summary>Sign-in from a widget row: the section that uses <paramref name="provider"/>'s sign-in.</summary>
+    public void OpenSignIn(ProviderId provider)
+    {
+        var section = UsageSections.From(_repo.Snapshot, Now())
+            .FirstOrDefault(s => s.SignInProvider == provider && s.Id != SoftwareSectionId.GrokBot);
+        if (section is not null) OpenSignIn(section);
+        else OpenSignIn(provider, provider switch
+        {
+            ProviderId.Cursor => SoftwareSectionId.Cursor,
+            ProviderId.OpenAi => SoftwareSectionId.Codex,
+            ProviderId.Claude => SoftwareSectionId.Claude,
+            _ => SoftwareSectionId.Gemini
+        }, reauth: false);
+    }
+
+    /// <summary>The mini panel's gear: the dashboard, scrolled to its widget settings.</summary>
+    public void OpenWidgetSettings()
+    {
+        OpenDashboard();
+        _dashboard?.ScrollToSettings();
+    }
+
     public void OpenSignIn(SoftwareSection section) =>
         OpenSignIn(section.SignInProvider, section.Id, AuthCopy.IsReauth(section));
 
@@ -342,6 +366,8 @@ internal sealed class AppHost : IDisposable
         _dashboard?.Bind(snap, _nextRefreshAt, now, _repo.Refreshing || _busy);
         if (_tray is not null)
             ApplyTrayCue(TrayCues.Of(snap, now));
+        if (_glance is { IsVisible: true } glance)
+            BindGlance(glance, snap, now);
     }
 
     private void CreateTray()
@@ -400,17 +426,13 @@ internal sealed class AppHost : IDisposable
                 _hoverY = y;
                 _haveHoverPoint = true;
             }
-            var model = GlanceUsage.From(_repo.Snapshot, Now(), Settings.ShowCursorOnDemand, Settings.ShowGrokOnDemand, Settings.HiddenWidgetBars, Settings.WidgetSectionOrder, Settings.GroupByLimit, Settings.OnlyUsageRemaining);
-            var wasHidden = !_glance!.IsVisible;
-            if (!SameGlance(_shownGlance, model))
-            {
-                _glance.Bind(model);
-                _shownGlance = model;
-            }
+            var glance = _glance!;
+            var wasHidden = !glance.IsVisible;
+            BindGlance(glance, _repo.Snapshot, Now());
             if (wasHidden)
             {
-                _glance.Show();
-                _glance.PlaceIfNeeded(justShown: true);
+                glance.Show();
+                glance.PlaceIfNeeded(justShown: true);
             }
             _glancePoll.Start();
         }
@@ -418,6 +440,14 @@ internal sealed class AppHost : IDisposable
         {
             /* custom popup is best-effort; never fall back to a native tooltip */
         }
+    }
+
+    private void BindGlance(TrayGlanceWindow glance, UsageSnapshot snapshot, long nowMs)
+    {
+        var model = GlanceUsage.From(snapshot, nowMs, Settings.WidgetDisplayValue(), Settings.PaceRatesValue());
+        if (SameGlance(_shownGlance, model)) return;
+        glance.Bind(model);
+        _shownGlance = model;
     }
 
     private void EnsureGlance() => _glance ??= new TrayGlanceWindow();
@@ -462,7 +492,8 @@ internal sealed class AppHost : IDisposable
         {
             var a = shown.Lines[i];
             var b = next.Lines[i];
-            if (a.Label != b.Label || a.UsedPercent != b.UsedPercent || a.IsCapBar != b.IsCapBar || a.GroupTitle != b.GroupTitle)
+            if (a.Label != b.Label || a.UsedPercent != b.UsedPercent || a.IsCapBar != b.IsCapBar ||
+                a.ShortWindow != b.ShortWindow || a.GroupTitle != b.GroupTitle)
                 return false;
             if (a.ExpectedUsedPercent is null != b.ExpectedUsedPercent is null)
                 return false;
