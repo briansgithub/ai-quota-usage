@@ -106,6 +106,8 @@ data class EfficiencyAnalyticsResponse(
 @Serializable
 data class RankedPromptModel(
     val pool: String = "",
+    @SerialName("model_name") val modelName: String? = null,
+    @SerialName("thinking_level") val thinkingLevel: String? = null,
     @SerialName("pct_used") val pctUsed: Double = 0.0,
     @SerialName("long_pct_used") val longPctUsed: Double = 0.0,
     val method: String = "none",
@@ -123,6 +125,8 @@ data class RankedPromptItem(
     @SerialName("iso_date") val isoDate: String = "",
     val source: String = "dispatch",
     @SerialName("used_dispatch") val usedDispatch: Boolean = false,
+    @SerialName("model_name") val modelName: String? = null,
+    @SerialName("thinking_level") val thinkingLevel: String? = null,
     val workspace: String = "",
     val title: String = "",
     @SerialName("sub_count") val subCount: Int = 1,

@@ -765,12 +765,27 @@ private fun RankedPromptCard(
                 )
             }
 
-            // Full date & time timestamp when the prompt was sent
+            // Full date & time timestamp + specific model & thinking level metadata
+            val modelMeta = buildString {
+                val m = item.modelName?.takeIf { it.isNotBlank() }
+                val th = item.thinkingLevel?.takeIf { it.isNotBlank() }
+                if (m != null) {
+                    append(" · ")
+                    append(m)
+                    if (th != null && !m.lowercase(Locale.US).endsWith("-$th") && !m.lowercase(Locale.US).endsWith("_$th")) {
+                        append(" ($th)")
+                    }
+                } else if (th != null) {
+                    append(" · think:$th")
+                }
+            }
             Text(
-                text = fmtFullTimestamp(item.createdAt, item.isoDate),
+                text = fmtFullTimestamp(item.createdAt, item.isoDate) + modelMeta,
                 color = TextMuted,
                 fontSize = 10.sp,
-                fontFamily = FontFamily.Monospace
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
 
             // Prompt title
@@ -854,7 +869,12 @@ private fun RankedPromptCard(
                     if (item.models.isNotEmpty()) {
                         val modelSummary = item.models.joinToString("  |  ") { m ->
                             val pct = if (useLongLimits) m.longPctUsed else m.pctUsed
-                            "${m.pool}: ${String.format(Locale.US, "%.2f%%", pct)} (${m.outputTokens + m.thinkingTokens} out)"
+                            val label = m.modelName?.takeIf { it.isNotBlank() } ?: m.pool
+                            val th = m.thinkingLevel?.takeIf {
+                                it.isNotBlank() && !label.lowercase(Locale.US).endsWith("-$it") && !label.lowercase(Locale.US).endsWith("_$it")
+                            }
+                            val tag = if (th != null) "$label ($th)" else label
+                            "$tag: ${String.format(Locale.US, "%.2f%%", pct)} (${m.outputTokens + m.thinkingTokens} out)"
                         }
                         Text(modelSummary, color = AccentBlue, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                     }
