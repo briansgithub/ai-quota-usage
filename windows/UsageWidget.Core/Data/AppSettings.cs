@@ -24,6 +24,8 @@ public sealed class AppSettings
     }
     /// <summary>Learn each model's weekly % per 5-hour window from usage (<see cref="RatioLearner"/>).</summary>
     public bool LearnPaceRate { get => _state.LearnPaceRate; set => Set(s => s with { LearnPaceRate = value }); }
+    /// <summary>Also show each model's rolling last-3-windows (15-hour) ratio next to the blended rate.</summary>
+    public bool ShowRecentPaceRate { get => _state.ShowRecentPaceRate; set => Set(s => s with { ShowRecentPaceRate = value }); }
 
     public IReadOnlyList<PaceSample> PaceSamples() =>
         (IReadOnlyList<PaceSample>?)_state.PaceSamples ?? Array.Empty<PaceSample>();
@@ -271,7 +273,8 @@ public sealed record SettingsState(
     bool KeepResetTimes = false,
     bool LearnPaceRate = true,
     List<PaceSample>? PaceSamples = null,
-    Dictionary<string, double>? LearnedPaceRates = null);
+    Dictionary<string, double>? LearnedPaceRates = null,
+    bool ShowRecentPaceRate = false);
 
 public interface ISettingsStore
 {

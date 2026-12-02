@@ -120,6 +120,37 @@ public class RatioLearnerTest
     }
 
     [Fact]
+    public void RecentRateUsesOnlyLastThreeUsableWindowsWithoutPrior()
+    {
+        var samples = new[]
+        {
+            S(100, 40, fiveReset: 1),                 // oldest: outside the last three
+            S(50, 5, fiveReset: 2),
+            S(2, 2, fiveReset: 5),                    // below MinFiveDelta: ignored
+            S(30, 6, fiveReset: 3),
+            S(20, 4, fiveReset: 4),
+            S(40, 99, fiveReset: 4, pair: "claude"),  // other model
+        };
+        var e = RatioLearner.Estimate(samples, CodexPair, 12.0, null, T0);
+        Assert.Equal(100.0 * (5 + 6 + 4) / (50 + 30 + 20), e.RecentRate!.Value, 6);
+        Assert.Equal(3, e.RecentSamples);
+        // The blended rate is unchanged by the comparison metric
+        var blendOnly = 100.0 * (40 + 5 + 6 + 4 + 12.0 / 100.0 * RatioLearner.PriorFivePoints) / (100 + 50 + 30 + 20 + RatioLearner.PriorFivePoints);
+        Assert.Equal(blendOnly, e.Rate, 6);
+    }
+
+    [Fact]
+    public void RecentRateIsNullWithoutUsableWindows()
+    {
+        var e = RatioLearner.Estimate(new[] { S(2, 1) }, CodexPair, 12.0, null, T0);
+        Assert.Null(e.RecentRate);
+        Assert.Equal(0, e.RecentSamples);
+        var (rate, count) = RatioLearner.Recent(new[] { S(10, 2) }, "codex");
+        Assert.Equal(20.0, rate!.Value, 6);
+        Assert.Equal(1, count);
+    }
+
+    [Fact]
     public void RecentSamplesWeighMoreAndCurrentWeekCountsDouble()
     {
         var old = S(100, 40, updatedAt: T0 - 14 * Day, longReset: WeekReset - 14 * Day, fiveReset: 1);

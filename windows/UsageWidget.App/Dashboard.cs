@@ -594,6 +594,11 @@ internal sealed class AlertsWindow : Window
             s.LearnPaceRate = v;
             RenderPaceLines();
         }));
+        stack.Children.Add(Ui.Check("Compare with last 3 windows (15 hours)", s.ShowRecentPaceRate, v =>
+        {
+            s.ShowRecentPaceRate = v;
+            RenderPaceLines();
+        }));
         stack.Children.Add(_paceLines);
         var paceLabel = Ui.T($"Starting guess: {s.PercentPerFiveHourWindow:0}%", Theme.MutedBrush, 12);
         stack.Children.Add(paceLabel);
@@ -663,7 +668,18 @@ internal sealed class AlertsWindow : Window
             .Where(e => e.Samples > 0 || present.Contains(e.Pair))
             .Select(e => e.Samples == 0
                 ? $"{e.Label}: learning (no data yet)"
-                : $"{e.Label} {Percent.Round(e.Rate)}% · from {Percent.Round(e.ObservedFivePoints)}% of 5-hour use");
+                : $"{e.Label} {Percent.Round(e.Rate)}% · from {Percent.Round(e.ObservedFivePoints)}% of 5-hour use"
+                    + (s.ShowRecentPaceRate ? RecentSuffix(e) : ""));
+    }
+
+    /// <summary>" · last 3 windows 15% (+2 vs blend)": the rolling 15-hour ratio beside the blended one.</summary>
+    private static string RecentSuffix(PaceEstimate e)
+    {
+        if (e.RecentRate is not { } recent) return " · last 3 windows: no data";
+        var delta = Math.Round(recent, MidpointRounding.AwayFromZero) - Math.Round(e.Rate, MidpointRounding.AwayFromZero);
+        var sign = delta > 0 ? "+" : delta < 0 ? "−" : "±";
+        var windows = e.RecentSamples < RatioLearner.RecentWindowCount ? $"last {e.RecentSamples} of 3 windows" : "last 3 windows";
+        return $" · {windows} {Percent.Round(recent)}% ({sign}{Math.Abs(delta):0} vs blend)";
     }
 
     private void CopyDiagnostics()
@@ -671,7 +687,8 @@ internal sealed class AlertsWindow : Window
         var now = Now();
         var s = _host.Settings;
         var pace = s.PaceEstimates(_host.Snapshot, now)
-            .Select(e => $"  {e.Pair}: {e.Rate:0.0}% from {e.ObservedFivePoints:0}% of 5-hour use ({e.Samples} samples)");
+            .Select(e => $"  {e.Pair}: {e.Rate:0.0}% from {e.ObservedFivePoints:0}% of 5-hour use ({e.Samples} samples)"
+                + (e.RecentRate is { } r ? $"; last {e.RecentSamples} windows {r:0.0}%" : ""));
         var text = UsageDump.Format(_host.Snapshot, now)
             + $"\n\nPace: learn={s.LearnPaceRate} startingGuess={s.PercentPerFiveHourWindow:0}%\n"
             + string.Join("\n", pace) + "\n";

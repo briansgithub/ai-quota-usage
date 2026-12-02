@@ -22,12 +22,19 @@ public sealed record PacePair(
     string FiveId,
     string LongId);
 
+/// <param name="RecentRate">
+/// Plain ratio over the model's last <see cref="RatioLearner.RecentWindowCount"/> usable 5-hour
+/// windows (up to 15 hours of use; no decay, boost or prior), for comparison with the blended
+/// <paramref name="Rate"/>. Null until there is at least one usable window.
+/// </param>
 public sealed record PaceEstimate(
     string Pair,
     string Label,
     double Rate,
     double ObservedFivePoints,
-    int Samples);
+    int Samples,
+    double? RecentRate = null,
+    int RecentSamples = 0);
 
 /// <summary>Per-model "weekly % per full 5-hour window", falling back to the manual value.</summary>
 public sealed record PaceRates(
@@ -62,6 +69,8 @@ public static class RatioLearner
     public const double LearnedMin = 2.0;
     public const double LearnedMax = 60.0;
     public const long SameWindowToleranceMs = 10L * 60 * 1000;
+    /// <summary>5-hour windows in the rolling comparison ratio (3 × 5 h = 15 hours of use).</summary>
+    public const int RecentWindowCount = 3;
 
     private const string CodexExtraFive = " · 5-hour";
     private const string CodexExtraLong = " · Weekly";
@@ -162,7 +171,25 @@ public static class RatioLearner
         }
         var prior = manual / 100.0 * PriorFivePoints;
         var rate = 100.0 * (weightedLong + prior) / (weightedFive + PriorFivePoints);
-        return new PaceEstimate(pair.Key, pair.Label, Math.Clamp(rate, LearnedMin, LearnedMax), observed, count);
+        var (recentRate, recentCount) = Recent(samples, pair.Key);
+        return new PaceEstimate(pair.Key, pair.Label, Math.Clamp(rate, LearnedMin, LearnedMax), observed, count, recentRate, recentCount);
+    }
+
+    /// <summary>
+    /// Rolling comparison ratio: <c>100 · ΣΔlong / ΣΔ5h</c> over the pair's most recent
+    /// <see cref="RecentWindowCount"/> usable windows (by 5-hour reset), unweighted and without the prior.
+    /// It only informs; the blended rate stays what the planner uses.
+    /// </summary>
+    public static (double? Rate, int Samples) Recent(IReadOnlyList<PaceSample> samples, string pairKey)
+    {
+        var recent = samples
+            .Where(s => s.Pair == pairKey && s.FiveDelta >= MinFiveDelta)
+            .OrderByDescending(s => s.FiveResetMs)
+            .Take(RecentWindowCount)
+            .ToList();
+        var five = recent.Sum(s => s.FiveDelta);
+        if (recent.Count == 0 || five <= 0.0) return (null, 0);
+        return (100.0 * recent.Sum(s => s.LongDelta) / five, recent.Count);
     }
 
     /// <summary>Estimates for every known pair (also ones with no samples yet).</summary>
