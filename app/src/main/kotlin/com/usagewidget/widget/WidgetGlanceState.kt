@@ -42,24 +42,51 @@ object WidgetGlanceState {
 
     val PUSHED_AT = longPreferencesKey("pushed_at_nanos")
 
-    /** When the current refresh started, or 0 when idle. Drives the widget's loading spinner. */
-    val REFRESHING_SINCE = longPreferencesKey("refreshing_since_ms")
-
-    /** A spinner older than this is a refresh that died with its process: stop showing it. */
-    const val REFRESH_SPINNER_MAX_MS = 2 * 60_000L
-
-    fun setRefreshing(prefs: MutablePreferences, refreshing: Boolean, nowMs: Long = System.currentTimeMillis()) {
-        prefs[REFRESHING_SINCE] = if (refreshing) nowMs else 0L
-        invalidate(prefs)
-    }
-
-    fun isRefreshing(prefs: Preferences, nowMs: Long = System.currentTimeMillis()): Boolean {
-        val since = prefs[REFRESHING_SINCE] ?: 0L
-        return since > 0L && nowMs - since in 0..REFRESH_SPINNER_MAX_MS
-    }
-
     fun snapshotOf(prefs: Preferences): UsageSnapshot? = decodeSnapshot(prefs[SNAPSHOT_JSON])
 
     fun nextRefreshOf(prefs: Preferences): Long? =
         if (NEXT_REFRESH_AT in prefs) prefs[NEXT_REFRESH_AT] else null
+
+    /** When the widget's loading spinner started, or 0 when idle. */
+    val REFRESHING_SINCE = longPreferencesKey("refreshing_since_ms")
+
+    /**
+     * A spinner with no refresh running in this process (a tap waiting for its worker, or a
+     * refresh that died with its process) stops after this long.
+     */
+    const val ORPHANED_SPINNER_MAX_MS = 60_000L
+
+    /** Hard cap: even a refresh that is still running never spins the widget longer than this. */
+    const val SPINNER_MAX_MS = 3 * 60_000L
+
+    fun refreshingSince(prefs: Preferences): Long = prefs[REFRESHING_SINCE] ?: 0L
+
+    fun spinnerEndsAt(sinceMs: Long, refreshLive: Boolean): Long =
+        sinceMs + if (refreshLive) SPINNER_MAX_MS else ORPHANED_SPINNER_MAX_MS
+
+    /** [refreshLive]: a refresh is running in this process right now. */
+    fun showsSpinner(sinceMs: Long, nowMs: Long, refreshLive: Boolean): Boolean =
+        sinceMs > 0L && nowMs >= sinceMs && nowMs < spinnerEndsAt(sinceMs, refreshLive)
+
+    fun setRefreshing(prefs: MutablePreferences, refreshing: Boolean, nowMs: Long) {
+        prefs[REFRESHING_SINCE] = if (refreshing) nowMs else 0L
+        invalidate(prefs)
+    }
+
+    /**
+     * Clears a spinner flag that has outlived its cap (or a clock change) so it can never stick.
+     * Returns when a still-showing spinner must be checked again, or null when none is showing:
+     * first at the orphan cap even while a refresh runs (its process may die before then), and
+     * only after that at the hard cap.
+     */
+    fun expireSpinner(prefs: MutablePreferences, nowMs: Long, refreshLive: Boolean): Long? {
+        val since = refreshingSince(prefs)
+        if (since == 0L) return null
+        if (!showsSpinner(since, nowMs, refreshLive)) {
+            setRefreshing(prefs, false, nowMs)
+            return null
+        }
+        val orphanCheck = spinnerEndsAt(since, refreshLive = false)
+        return if (nowMs < orphanCheck) orphanCheck else spinnerEndsAt(since, refreshLive = true)
+    }
 }

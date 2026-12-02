@@ -2,6 +2,7 @@ package com.usagewidget.widget
 
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
@@ -90,9 +91,13 @@ class UsageGlanceWidget : GlanceAppWidget() {
         provideContent {
             val prefs = currentState<Preferences>()
             prefs[WidgetGlanceState.PUSHED_AT] // read so each push (settings change) recomposes
-            val snapshot = WidgetGlanceState.snapshotOf(prefs)
-                ?: UsageRepository.get(LocalContext.current).snapshot.value
-            val refreshing = WidgetGlanceState.isRefreshing(prefs)
+            val repository = UsageRepository.get(LocalContext.current)
+            val snapshot = WidgetGlanceState.snapshotOf(prefs) ?: repository.snapshot.value
+            val refreshing = WidgetGlanceState.showsSpinner(
+                WidgetGlanceState.refreshingSince(prefs),
+                System.currentTimeMillis(),
+                repository.refreshing.value
+            )
             GlanceTheme {
                 WidgetContent(snapshot, refreshing)
             }
@@ -140,9 +145,10 @@ private fun WidgetContent(snapshot: UsageSnapshot, refreshing: Boolean = false) 
             Text(if (refreshing) "Refreshing…" else "Quota used", style = TextStyle(color = Muted, fontSize = 12.sp))
             Spacer(GlanceModifier.defaultWeight())
             if (refreshing) {
-                // An indeterminate ProgressBar: the launcher animates it with no updates from us.
+                // Indeterminate ProgressBar in the refresh button's place: the launcher animates
+                // it by itself, so it keeps spinning without further updates from the app.
                 Box(GlanceModifier.size(32.dp).padding(8.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(modifier = GlanceModifier.size(16.dp), color = TextOn)
+                    CircularProgressIndicator(modifier = GlanceModifier.size(16.dp), color = Muted)
                 }
             } else {
                 Image(ImageProvider(R.drawable.ic_widget_refresh), "Refresh",
@@ -528,10 +534,9 @@ class RefreshAction : ActionCallback {
         glanceId: GlanceId,
         parameters: androidx.glance.action.ActionParameters
     ) {
-        // Spinner first, so the tap shows at once even before the worker starts. Quick: a
-        // DataStore write and a redraw. Not refresh() here: a slow fetch inside this broadcast
-        // got the app ANR-killed.
-        runCatching { WidgetPublisher.setRefreshing(context, true) }
         UsageRefreshWorker.enqueueExpedited(context)
+        // Spinner at once, before the worker starts; quick (a state write and a redraw).
+        runCatching { WidgetPublisher.showRefreshing(context) }
+            .onFailure { Log.w(WidgetPublisher.TAG, "widget spinner on tap failed", it) }
     }
 }
