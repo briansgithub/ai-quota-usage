@@ -387,6 +387,14 @@ private fun OverviewTabContent(
                     lowerIsBetter = true
                 )
                 KpiCompareRow(
+                    title = "Output Signal Share (Sig%)",
+                    subtitle = "Higher = more output vs. context re-reading",
+                    directText = "${fmtDec(d.signalPct, 1)}%",
+                    dispatchText = "${fmtDec(p.signalPct, 1)}%",
+                    deltaPct = dl.signalPctDeltaPct,
+                    lowerIsBetter = false
+                )
+                KpiCompareRow(
                     title = "Median / Mean per Prompt",
                     subtitle = "p50 (avg in parens)",
                     directText = "${fmtPct(d.medianPct(useLongLimits), 2)} (${fmtPct(d.meanPct(useLongLimits), 2)})",
@@ -823,7 +831,7 @@ private fun RankedPromptCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = "Tokens: in=${item.inputTokens} · cached=${item.cachedTokens} (${fmtDec(item.cacheHitPct, 0)}%) · out=${item.outputTokens} · sub=${item.subCount}",
+                        text = "Tokens: in=${item.inputTokens} · cached=${item.cachedTokens} (${fmtDec(item.cacheHitPct, 0)}%) · out=${item.outputTokens} · sig=${fmtDec(item.signalPct, 0)}% · sub=${item.subCount}",
                         color = TextMuted,
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace
@@ -1247,7 +1255,13 @@ private val METRIC_GUIDE_ENTRIES = listOf(
         name = "Input Tax (e.g. 12x)",
         badge = "↓ Lower is better",
         higherIsBetter = false,
-        summary = "How many effective input tokens were re-read for every 1 token written (cached reads count at 10%). High tax (50x+) signals long chat-history bloat or unnecessary file pre-reading."
+        summary = "How many effective input tokens were re-read for every 1 token written (cached reads count at 10–15%). High tax (50x+) signals long chat-history bloat or unnecessary file pre-reading."
+    ),
+    MetricGuideEntry(
+        name = "Output Signal Share (Sig%)",
+        badge = "↑ Higher is better",
+        higherIsBetter = true,
+        summary = "Share of effective token cost spent generating actual output vs. re-reading context (output weighted 5× like billing). High Sig% (30%+) means crisp, lean turns; <10% means context noise drowned out output."
     ),
     MetricGuideEntry(
         name = "Quota per Deliverable (%/sub)",
