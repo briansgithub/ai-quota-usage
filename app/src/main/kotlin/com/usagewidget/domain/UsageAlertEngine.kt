@@ -250,6 +250,7 @@ object UsageAlertEngine {
 
         if (prefs.notifyPacingMissed &&
             result.kind == PaceKind.FIVE_AND_WEEKLY &&
+            result.weeklyRemaining > 0.0 &&
             (result.urgency == PaceUrgency.CRITICAL || result.urgency == PaceUrgency.IMPOSSIBLE) &&
             !result.missedWindow
         ) {

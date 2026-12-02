@@ -138,6 +138,51 @@ class UsageAlertEngineTest {
     }
 
     @Test
+    fun slackAlertRequiresKnownWeeklyRemaining() {
+        val missing = claudeSlackPlan()
+        val unknown = claudeSlackPlan(
+            UsageMeter("claude.weekly", "Weekly", resetsAtEpochMs = now + hour)
+        )
+
+        for (plan in listOf(missing, unknown)) {
+            assertTrue(plan.alerts.none { it.dedupeKey.startsWith("pace-critical:") })
+            assertTrue(plan.newSeenKeys.none { it.startsWith("pace-critical:") })
+        }
+    }
+
+    @Test
+    fun slackAlertSkipsDepletedWeeklyQuota() {
+        val plan = claudeSlackPlan(
+            UsageMeter("claude.five_hour", "Session", remainingPercent = 0.0, resetsAtEpochMs = now + 5 * hour),
+            UsageMeter("claude.weekly", "Weekly", remainingPercent = 0.0, resetsAtEpochMs = now + hour)
+        )
+
+        assertTrue(plan.alerts.none { it.dedupeKey.startsWith("pace-critical:") })
+        assertTrue(plan.newSeenKeys.none { it.startsWith("pace-critical:") })
+    }
+
+    @Test
+    fun slackAlertPostsWithPositiveWeeklyQuotaEvenWithoutSessionData() {
+        val plan = claudeSlackPlan(
+            UsageMeter("claude.weekly", "Weekly", usedPercent = 88.0, resetsAtEpochMs = now + hour)
+        )
+
+        val alert = plan.alerts.single { it.dedupeKey.startsWith("pace-critical:") }
+        assertEquals(SoftwareSectionId.CLAUDE, alert.section)
+        assertTrue(alert.dedupeKey in plan.newSeenKeys)
+    }
+
+    @Test
+    fun slackAlertDoesNotUseOpusQuotaForClaudeSharedLimit() {
+        val plan = claudeSlackPlan(
+            UsageMeter("claude.weekly", "Weekly", remainingPercent = 0.0, resetsAtEpochMs = now + hour),
+            UsageMeter("claude.weekly_opus", "Weekly Opus", remainingPercent = 12.0, resetsAtEpochMs = now + hour)
+        )
+
+        assertTrue(plan.alerts.none { it.dedupeKey.startsWith("pace-critical:") })
+    }
+
+    @Test
     fun schedulesResetWakeShortlyAfterKnownResetTime() {
         val resetAt = now + 90 * 60_000L
         val current = openaiSnapshot(
@@ -332,6 +377,21 @@ class UsageAlertEngineTest {
         // Initial snapshot with an existing credit must not alert.
         val initial = UsageAlertEngine.evaluate(UsageSnapshot.empty(now - hour), current, now, prefs, emptySet())
         assertTrue(initial.alerts.none { it.dedupeKey.startsWith("manual-reset-granted:") })
+    }
+
+    private fun claudeSlackPlan(vararg meters: UsageMeter): UsageAlertPlan {
+        val current = UsageSnapshot(
+            fetchedAtEpochMs = now,
+            providers = listOf(
+                ProviderSnapshot(
+                    id = ProviderId.CLAUDE.wireName,
+                    displayName = ProviderId.CLAUDE.displayName,
+                    status = ProviderStatus.OK.name,
+                    meters = meters.toList()
+                )
+            )
+        )
+        return UsageAlertEngine.evaluate(current, current, now, prefs, emptySet())
     }
 
     private fun openaiSnapshot(
