@@ -94,6 +94,10 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun setShowRecentPaceRate(enabled: Boolean) {
+        repo.settings().showRecentPaceRate = enabled
+    }
+
     fun paceEstimates(): List<com.usagewidget.domain.PaceEstimate> =
         repo.settings().paceEstimates(repo.snapshot.value)
 

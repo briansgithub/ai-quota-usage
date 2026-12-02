@@ -15,6 +15,8 @@ data class AlertPreferences(
     /** Per-model learned weekly % per 5-hour window ([RatioLearner]); empty when learning is off. */
     val learnedRates: Map<String, Double> = emptyMap(),
     val learnPaceRate: Boolean = true,
+    /** Show the rolling last-3-windows ratio beside the blended one (display only). */
+    val showRecentPaceRate: Boolean = false,
     val notifyGlobalResets: Boolean = true,
     val notifyNewManualResets: Boolean = true
 ) {

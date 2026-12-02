@@ -56,6 +56,14 @@ class AppSettings private constructor(context: Context) {
             publishAlerts()
         }
 
+    /** Also show each model's rolling last-3-windows (15-hour) ratio next to the blended rate. */
+    var showRecentPaceRate: Boolean
+        get() = prefs.getBoolean(KEY_PACE_SHOW_RECENT, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_PACE_SHOW_RECENT, value).apply()
+            publishAlerts()
+        }
+
     fun paceSamples(): List<PaceSample> {
         val raw = prefs.getString(KEY_PACE_SAMPLES, "") ?: ""
         if (raw.isBlank()) return emptyList()
@@ -352,6 +360,7 @@ class AppSettings private constructor(context: Context) {
         percentPerWindow = percentPerFiveHourWindow,
         learnedRates = if (learnPaceRate) learnedRatesStored() else emptyMap(),
         learnPaceRate = learnPaceRate,
+        showRecentPaceRate = showRecentPaceRate,
         notifyStaleFailures = failureNotificationsEnabled,
         notifyUsageRestored = notifyUsageRestored,
         notifyPacingReminders = notifyPacingReminders,
@@ -526,6 +535,7 @@ class AppSettings private constructor(context: Context) {
         private const val KEY_PERIODIC_INTERVAL = "enqueued_periodic_interval_ms"
         private const val KEY_PACE_PCT = "percent_per_five_hour_window"
         private const val KEY_PACE_LEARN = "pace_rate_learn"
+        private const val KEY_PACE_SHOW_RECENT = "pace_rate_show_recent"
         private const val KEY_PACE_SAMPLES = "pace_rate_samples"
         private const val KEY_PACE_LEARNED = "pace_rate_learned"
         private const val KEY_NOTIFY_RESTORED = "notify_usage_restored"

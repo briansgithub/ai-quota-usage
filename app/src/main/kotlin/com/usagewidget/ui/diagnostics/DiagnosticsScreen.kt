@@ -52,7 +52,9 @@ import com.usagewidget.BuildConfig
 import com.usagewidget.domain.DiagnosticsReport
 import com.usagewidget.domain.FetchAttempt
 import com.usagewidget.domain.HealthSynthesis
+import com.usagewidget.domain.PaceEstimate
 import com.usagewidget.domain.QuotaRuleId
+import com.usagewidget.domain.RatioLearner
 import com.usagewidget.domain.SectionHealth
 import com.usagewidget.domain.SoftwareSectionId
 import com.usagewidget.ui.dashboard.DashboardViewModel
@@ -262,12 +264,18 @@ fun DiagnosticsScreen(
                     checked = alerts.learnPaceRate,
                     onCheckedChange = { viewModel.setLearnPaceRate(it) }
                 )
+                SettingSwitch(
+                    label = "Compare with last 3 windows (15 hours)",
+                    checked = alerts.showRecentPaceRate,
+                    onCheckedChange = { viewModel.setShowRecentPaceRate(it) }
+                )
                 val estimates = remember(snapshot, alerts) { viewModel.paceEstimates() }
                 if (alerts.learnPaceRate) {
                     estimates.forEach { e ->
                         Text(
                             if (e.samples == 0) "${e.label}: learning (no data yet)"
-                            else "${e.label} ${e.rate.roundToInt()}% · from ${e.observedFivePoints.roundToInt()}% of 5-hour use",
+                            else "${e.label} ${e.rate.roundToInt()}% · from ${e.observedFivePoints.roundToInt()}% of 5-hour use" +
+                                (if (alerts.showRecentPaceRate) recentSuffix(e) else ""),
                             color = CursorMuted,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -300,7 +308,8 @@ fun DiagnosticsScreen(
                     val text = DiagnosticsReport.format(hydrated, BuildConfig.VERSION_NAME) +
                         "\n\nLearned weekly % per 5-hour window (starting guess ${alerts.percentPerWindow.roundToInt()}%):\n" +
                         viewModel.paceEstimates().joinToString("\n") {
-                            "  ${it.pair}: ${"%.1f".format(it.rate)}% · ${it.samples} windows · ${it.observedFivePoints.roundToInt()}% of 5h"
+                            "  ${it.pair}: ${"%.1f".format(it.rate)}% · ${it.samples} windows · ${it.observedFivePoints.roundToInt()}% of 5h" +
+                                (it.recentRate?.let { r -> " · last ${it.recentSamples} windows ${"%.1f".format(r)}%" } ?: "")
                         }
                     val clipboard = context.getSystemService(ClipboardManager::class.java)
                     clipboard.setPrimaryClip(ClipData.newPlainText("Usage Widget diagnostics", text))
@@ -342,6 +351,19 @@ fun DiagnosticsScreen(
             Spacer(Modifier.height(24.dp))
         }
     }
+}
+
+/** " · last 3 windows 15% (+2 vs blend)": the rolling 15-hour ratio beside the blended one. */
+private fun recentSuffix(e: PaceEstimate): String {
+    val recent = e.recentRate ?: return " · last 3 windows: no data"
+    val delta = recent.roundToInt() - e.rate.roundToInt()
+    val sign = when {
+        delta > 0 -> "+"
+        delta < 0 -> "−"
+        else -> "±"
+    }
+    val windows = if (e.recentSamples < RatioLearner.RECENT_WINDOW_COUNT) "last ${e.recentSamples} of 3 windows" else "last 3 windows"
+    return " · $windows ${recent.roundToInt()}% ($sign${kotlin.math.abs(delta)} vs blend)"
 }
 
 @Composable

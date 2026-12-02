@@ -29,12 +29,19 @@ data class PacePair(
     val longId: String
 )
 
+/**
+ * [recentRate] is the plain ratio over the model's last [RatioLearner.RECENT_WINDOW_COUNT] usable
+ * 5-hour windows (up to 15 hours of use; no decay, boost or prior), for comparison with the blended
+ * [rate]. Null until there is at least one usable window.
+ */
 data class PaceEstimate(
     val pair: String,
     val label: String,
     val rate: Double,
     val observedFivePoints: Double,
-    val samples: Int
+    val samples: Int,
+    val recentRate: Double? = null,
+    val recentSamples: Int = 0
 )
 
 /** Per-model "weekly % per full 5-hour window", falling back to the manual value. */
@@ -69,6 +76,8 @@ object RatioLearner {
     const val LEARNED_MIN = 2.0
     const val LEARNED_MAX = 60.0
     const val SAME_WINDOW_TOLERANCE_MS = 10L * 60 * 1000
+    /** 5-hour windows in the rolling comparison ratio (3 × 5 h = 15 hours of use). */
+    const val RECENT_WINDOW_COUNT = 3
 
     private const val CODEX_EXTRA_FIVE = " · 5-hour"
     private const val CODEX_EXTRA_LONG = " · Weekly"
@@ -159,7 +168,23 @@ object RatioLearner {
         }
         val prior = manual / 100.0 * PRIOR_FIVE_POINTS
         val rate = 100.0 * (weightedLong + prior) / (weightedFive + PRIOR_FIVE_POINTS)
-        return PaceEstimate(pair.key, pair.label, rate.coerceIn(LEARNED_MIN, LEARNED_MAX), observed, count)
+        val (recentRate, recentCount) = recent(samples, pair.key)
+        return PaceEstimate(pair.key, pair.label, rate.coerceIn(LEARNED_MIN, LEARNED_MAX), observed, count, recentRate, recentCount)
+    }
+
+    /**
+     * Rolling comparison ratio: `100 · ΣΔlong / ΣΔ5h` over the pair's most recent
+     * [RECENT_WINDOW_COUNT] usable windows (by 5-hour reset), unweighted and without the prior.
+     * It only informs; the blended rate stays what the planner uses.
+     */
+    fun recent(samples: List<PaceSample>, pairKey: String): Pair<Double?, Int> {
+        val recent = samples
+            .filter { it.pair == pairKey && it.fiveDelta >= MIN_FIVE_DELTA }
+            .sortedByDescending { it.fiveResetMs }
+            .take(RECENT_WINDOW_COUNT)
+        val five = recent.sumOf { it.fiveDelta }
+        if (recent.isEmpty() || five <= 0.0) return null to 0
+        return 100.0 * recent.sumOf { it.longDelta } / five to recent.size
     }
 
     /** Estimates for every known pair (also ones with no samples yet). */

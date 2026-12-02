@@ -190,4 +190,35 @@ class RatioLearnerTest {
         // remaining = 60%, 3p-5h exhausted (0% left), ceil(60 / 34.4) = 2
         assertEquals(2, tpPace.windowsNeeded)
     }
+
+    @Test
+    fun recentRateUsesOnlyLastThreeUsableWindowsWithoutPrior() {
+        fun s(five: Double, week: Double, reset: Long, pair: String = "codex") =
+            PaceSample(pair, reset, weekReset, five, week, t0)
+        val samples = listOf(
+            s(100.0, 40.0, 1),               // oldest: outside the last three
+            s(50.0, 5.0, 2),
+            s(2.0, 2.0, 5),                  // below MIN_FIVE_DELTA: ignored
+            s(30.0, 6.0, 3),
+            s(20.0, 4.0, 4),
+            s(40.0, 99.0, 4, pair = "claude") // other model
+        )
+        val e = RatioLearner.estimate(samples, codex, 12.0, null, t0)
+        assertEquals(100.0 * (5 + 6 + 4) / (50 + 30 + 20), e.recentRate!!, 1e-6)
+        assertEquals(3, e.recentSamples)
+        // The blended rate is unchanged by the comparison metric
+        val blend = 100.0 * (40 + 5 + 6 + 4 + 12.0 / 100.0 * RatioLearner.PRIOR_FIVE_POINTS) /
+            (100 + 50 + 30 + 20 + RatioLearner.PRIOR_FIVE_POINTS)
+        assertEquals(blend, e.rate, 1e-6)
+    }
+
+    @Test
+    fun recentRateIsNullWithoutUsableWindows() {
+        val e = RatioLearner.estimate(listOf(PaceSample("codex", 1, weekReset, 2.0, 1.0, t0)), codex, 12.0, null, t0)
+        assertEquals(null, e.recentRate)
+        assertEquals(0, e.recentSamples)
+        val (rate, count) = RatioLearner.recent(listOf(PaceSample("codex", 1, weekReset, 10.0, 2.0, t0)), "codex")
+        assertEquals(20.0, rate!!, 1e-6)
+        assertEquals(1, count)
+    }
 }
