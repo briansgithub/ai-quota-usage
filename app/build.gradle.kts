@@ -11,7 +11,9 @@ android {
     getByName("debug") {
       // One debug key for every machine (Windows, Linux shells), so a build from any of them
       // updates the installed app in place. The file is gitignored (*.keystore).
-      val persisted = rootProject.file("signing/usage-widget-debug.keystore").takeIf { it.isFile }
+      val shared = providers.gradleProperty("SHARED_SIGNING_DIR").orNull
+      val persisted = shared?.let { file("$it/projects/usage-widget-debug.keystore") }?.takeIf { it.isFile }
+        ?: rootProject.file("signing/usage-widget-debug.keystore").takeIf { it.isFile }
         ?: file("/cursor/stores/self/usage-widget-debug.keystore").takeIf { it.isFile }
         ?: file("${System.getenv("USERPROFILE") ?: System.getProperty("user.home")}/.usage-widget/usage-widget-debug.keystore")
       if (persisted.isFile) {
