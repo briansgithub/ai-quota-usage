@@ -19,6 +19,7 @@ import androidx.glance.LocalSize
 import androidx.glance.currentState
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.AndroidRemoteViews
+import androidx.glance.appwidget.CircularProgressIndicator
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
@@ -33,6 +34,7 @@ import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.glance.background
 import androidx.glance.color.ColorProvider
 import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
 import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
@@ -90,8 +92,9 @@ class UsageGlanceWidget : GlanceAppWidget() {
             prefs[WidgetGlanceState.PUSHED_AT] // read so each push (settings change) recomposes
             val snapshot = WidgetGlanceState.snapshotOf(prefs)
                 ?: UsageRepository.get(LocalContext.current).snapshot.value
+            val refreshing = WidgetGlanceState.isRefreshing(prefs)
             GlanceTheme {
-                WidgetContent(snapshot)
+                WidgetContent(snapshot, refreshing)
             }
         }
     }
@@ -107,7 +110,7 @@ private val Orange = ColorProvider(Color(0xFFFF8A65), Color(0xFFFF8A65))
 private val Bright = ColorProvider(Color(0xFFF5F5F5), Color(0xFFF5F5F5))
 
 @Composable
-private fun WidgetContent(snapshot: UsageSnapshot) {
+private fun WidgetContent(snapshot: UsageSnapshot, refreshing: Boolean = false) {
     val context = LocalContext.current
     val size = LocalSize.current
     val compact = size.height < 160.dp
@@ -134,10 +137,17 @@ private fun WidgetContent(snapshot: UsageSnapshot) {
             modifier = GlanceModifier.fillMaxWidth().wrapContentHeight(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Quota used", style = TextStyle(color = Muted, fontSize = 12.sp))
+            Text(if (refreshing) "Refreshing…" else "Quota used", style = TextStyle(color = Muted, fontSize = 12.sp))
             Spacer(GlanceModifier.defaultWeight())
-            Image(ImageProvider(R.drawable.ic_widget_refresh), "Refresh",
-                GlanceModifier.size(32.dp).clickable(actionRunCallback<RefreshAction>()).padding(7.dp))
+            if (refreshing) {
+                // An indeterminate ProgressBar: the launcher animates it with no updates from us.
+                Box(GlanceModifier.size(32.dp).padding(8.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(modifier = GlanceModifier.size(16.dp), color = TextOn)
+                }
+            } else {
+                Image(ImageProvider(R.drawable.ic_widget_refresh), "Refresh",
+                    GlanceModifier.size(32.dp).clickable(actionRunCallback<RefreshAction>()).padding(7.dp))
+            }
             Image(ImageProvider(R.drawable.ic_widget_settings), "Widget settings",
                 GlanceModifier.size(32.dp).clickable(openSettings).padding(7.dp))
         }
@@ -326,7 +336,7 @@ private fun MutableList<WidgetRow>.addSection(
     val softwareHeading = meters.size > 1 || names.any { it.startsWith("3rd-party") } || meters.any { it.spentShortWindow } ||
         (meters.isEmpty() && plan != null) || headingCredits != null
     if (softwareHeading) {
-        val heading = if (headingCredits == null) provider else "$provider  $headingCredits"
+        val heading = if (headingCredits == null) provider else "$provider $WIDGET_DELIMITER $headingCredits"
         add(WidgetRow.Heading(heading, software = true))
     }
 
@@ -402,6 +412,9 @@ private fun widgetMeterName(meter: UsageMeter, provider: String, window: String?
     }
     return name
 }
+
+/** Quiet separator between values on one widget line (same as R.string.widget_delimiter). */
+internal const val WIDGET_DELIMITER = "·"
 
 private fun ManualResets.widgetCredits(): String? {
     val count = availableCreditCount
@@ -515,7 +528,10 @@ class RefreshAction : ActionCallback {
         glanceId: GlanceId,
         parameters: androidx.glance.action.ActionParameters
     ) {
-        // Not refresh() here: a slow fetch inside this broadcast got the app ANR-killed.
+        // Spinner first, so the tap shows at once even before the worker starts. Quick: a
+        // DataStore write and a redraw. Not refresh() here: a slow fetch inside this broadcast
+        // got the app ANR-killed.
+        runCatching { WidgetPublisher.setRefreshing(context, true) }
         UsageRefreshWorker.enqueueExpedited(context)
     }
 }

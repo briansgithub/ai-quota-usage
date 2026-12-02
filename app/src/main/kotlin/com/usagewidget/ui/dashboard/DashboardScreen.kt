@@ -100,6 +100,7 @@ import com.usagewidget.ui.theme.StaleRedBg
 import com.usagewidget.util.NyTime
 import com.usagewidget.widget.PaceBarBitmap
 import com.usagewidget.widget.ResetCountdown
+import com.usagewidget.widget.WIDGET_DELIMITER
 import com.usagewidget.widget.WidgetRow
 import com.usagewidget.widget.widgetRowsFor
 import kotlinx.coroutines.delay
@@ -378,6 +379,7 @@ private val WidgetChrome = Color(0xFF141414)
 private val WidgetSurface = Color(0xFF1A1A1A)
 private val WidgetText = Color(0xFFE8E8E8)
 private val WidgetMuted = Color(0xFF9A9A9A)
+private val WidgetDelimiter = Color(0xFF5C5C5C)
 private val WidgetWarn = Color(0xFFE08B6E)
 private val WidgetAmber = Color(0xFFE6B84C)
 private val WidgetOrange = Color(0xFFFF8A65)
@@ -477,15 +479,17 @@ private fun PreviewReset(row: WidgetRow.Reset, now: Long) {
     Text(
         buildAnnotatedString {
             withStyle(SpanStyle(color = WidgetMuted, fontSize = 11.sp)) { append(row.title) }
+            withStyle(SpanStyle(color = WidgetDelimiter, fontSize = 11.sp)) { append(" $WIDGET_DELIMITER ") }
             withStyle(
                 SpanStyle(
                     color = tint,
                     fontSize = if (urgency == ResetUrgency.IMMINENT) 12.sp else 11.sp,
                     fontWeight = if (urgency == ResetUrgency.RELAXED) FontWeight.Normal else FontWeight.Bold
                 )
-            ) { append("  $duration") }
+            ) { append(duration) }
             row.credits?.let { credits ->
-                withStyle(SpanStyle(color = WidgetMuted, fontSize = 11.sp)) { append("  $credits") }
+                withStyle(SpanStyle(color = WidgetDelimiter, fontSize = 11.sp)) { append(" $WIDGET_DELIMITER ") }
+                withStyle(SpanStyle(color = WidgetMuted, fontSize = 11.sp)) { append(credits) }
             }
         },
         maxLines = 1,

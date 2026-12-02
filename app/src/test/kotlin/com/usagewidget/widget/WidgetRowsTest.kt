@@ -168,7 +168,7 @@ class WidgetRowsTest {
         val rows = widgetRows(listOf(section), nowMs = 0, groupByLimit = true)
         assertEquals(WidgetRow.Reset(2000, indented = true, credits = "[1]"), rows.filterIsInstance<WidgetRow.Reset>().single())
         val noReset = widgetRows(listOf(section.copy(meters = listOf(weekly))), nowMs = 0)
-        assertEquals(WidgetRow.Heading("Codex  [1]", software = true), noReset.first())
+        assertEquals(WidgetRow.Heading("Codex · [1]", software = true), noReset.first())
     }
 
     @Test fun slackAppliesToWeeklyBarAndUsesTheHiddenSession() {
@@ -186,7 +186,7 @@ class WidgetRowsTest {
         assertEquals(12 * hour, weeklyRow.slackMs)
         assertEquals(6, weeklyRow.windowsNeeded)
         assertEquals(
-            "6×5h · 12h slack",
+            "6 windows · 12h slack",
             com.usagewidget.domain.PacingPlanner.formatSlackWithWindows(weeklyRow.slackMs!!, weeklyRow.windowsNeeded)
         )
     }

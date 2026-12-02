@@ -96,7 +96,9 @@ internal object ResetCountdown {
                 R.id.reset_duration, TypedValue.COMPLEX_UNIT_SP, if (urgency == ResetUrgency.IMMINENT) 12f else 11f
             )
             setTextViewText(R.id.reset_credits, row.credits)
-            setViewVisibility(R.id.reset_credits, if (row.credits == null) View.GONE else View.VISIBLE)
+            val credits = if (row.credits == null) View.GONE else View.VISIBLE
+            setViewVisibility(R.id.reset_sep_credits, credits)
+            setViewVisibility(R.id.reset_credits, credits)
         }
     }
 

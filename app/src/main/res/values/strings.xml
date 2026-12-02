@@ -42,5 +42,7 @@
     <string name="show_on_demand_cursor">Cursor</string>
     <string name="show_on_demand_grok">Grok Bot</string>
     <string name="widget_reset_due">due</string>
+    <!-- Quiet separator between values on one widget line, e.g. "Wed 1 PM · 1d 15h". -->
+    <string name="widget_delimiter">·</string>
     <string name="next_refresh_countdown">Next refresh · %1$s</string>
 </resources>

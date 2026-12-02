@@ -26,12 +26,15 @@ object WidgetPublisher {
         val snap = snapshot ?: UsageRepository.get(app).snapshot.value
         val settings = AppSettings.get(app)
         val next = nextRefreshAt ?: settings.nextRefreshAtEpochMs.value
+        val refreshing = UsageRepository.get(app).refreshing.value
+        val now = System.currentTimeMillis()
         val manager = GlanceAppWidgetManager(app)
         val ids = runCatching { manager.getGlanceIds(UsageGlanceWidget::class.java) }
             .getOrElse { emptyList() }
         for (id in ids) {
             updateAppWidgetState(app, id) { prefs ->
                 WidgetGlanceState.write(prefs, snap, next)
+                WidgetGlanceState.setRefreshing(prefs, refreshing, now)
             }
         }
         updateViews(app, snap.takeIf { ids.isNotEmpty() }, settings)
@@ -39,6 +42,19 @@ object WidgetPublisher {
             TAG,
             "updateAll widgets=${ids.size} fetchedAt=${snap.fetchedAtEpochMs} next=$next"
         )
+    }
+
+    /** Shows or hides the loading spinner on every home-screen tile, without touching usage data. */
+    suspend fun setRefreshing(context: Context, refreshing: Boolean) {
+        val app = context.applicationContext
+        val ids = runCatching { GlanceAppWidgetManager(app).getGlanceIds(UsageGlanceWidget::class.java) }
+            .getOrElse { emptyList() }
+        if (ids.isEmpty()) return
+        val now = System.currentTimeMillis()
+        for (id in ids) {
+            updateAppWidgetState(app, id) { prefs -> WidgetGlanceState.setRefreshing(prefs, refreshing, now) }
+        }
+        UsageGlanceWidget().updateAll(app)
     }
 
     /** Rebind presentation without replacing the cached usage snapshot or starting a fetch. */

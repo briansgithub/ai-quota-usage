@@ -403,6 +403,7 @@ object PacingPlanner {
     fun formatSlackWithWindows(slackMs: Long, windowsNeeded: Int?): String {
         val label = if (slackMs < 0) "short" else "slack"
         val slackText = "${NyTime.formatDuration(slackMs)} $label"
-        return if (windowsNeeded != null) "${windowsNeeded}×5h · $slackText" else slackText
+        if (windowsNeeded == null) return slackText
+        return "$windowsNeeded ${if (windowsNeeded == 1) "window" else "windows"} · $slackText"
     }
 }

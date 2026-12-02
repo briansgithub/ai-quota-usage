@@ -65,6 +65,8 @@ class UsageRepository private constructor(private val context: Context) {
 
     suspend fun refresh(allowHtmlFallback: Boolean = true): UsageSnapshot = mutex.withLock {
         refreshing.value = true
+        runCatching { WidgetPublisher.setRefreshing(context, true) }
+            .onFailure { Log.w(WidgetPublisher.TAG, "widget spinner on failed", it) }
         var latest = _snapshot.value
         try {
             val now = System.currentTimeMillis()
@@ -91,12 +93,13 @@ class UsageRepository private constructor(private val context: Context) {
             latest = combined
             combined
         } finally {
+            // Cleared before the push, which copies this flag to the widget and stops its spinner.
+            refreshing.value = false
             try {
                 WidgetPublisher.push(context, latest)
             } catch (error: Throwable) {
                 Log.e(WidgetPublisher.TAG, "widget push after refresh failed", error)
             }
-            refreshing.value = false
         }
     }
 
