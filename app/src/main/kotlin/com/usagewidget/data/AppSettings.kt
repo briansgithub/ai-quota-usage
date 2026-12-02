@@ -62,10 +62,18 @@ class AppSettings private constructor(context: Context) {
         return runCatching { json.decodeFromString<List<PaceSample>>(raw) }.getOrDefault(emptyList())
     }
 
+    @Volatile private var cachedLearnedRates: Map<String, Double>? = null
+
     private fun learnedRatesStored(): Map<String, Double> {
+        cachedLearnedRates?.let { return it }
         val raw = prefs.getString(KEY_PACE_LEARNED, "") ?: ""
-        if (raw.isBlank()) return emptyMap()
-        return runCatching { json.decodeFromString<Map<String, Double>>(raw) }.getOrDefault(emptyMap())
+        val parsed = if (raw.isBlank()) {
+            emptyMap()
+        } else {
+            runCatching { json.decodeFromString<Map<String, Double>>(raw) }.getOrDefault(emptyMap())
+        }
+        cachedLearnedRates = parsed
+        return parsed
     }
 
     /** Called after every refresh: adds this round's usage, then re-learns the per-model rates. */
@@ -78,6 +86,7 @@ class AppSettings private constructor(context: Context) {
     /** Recomputes the learned rates (e.g. after the starting guess changed). */
     fun relearnPaceRates(snapshot: UsageSnapshot, nowMs: Long = System.currentTimeMillis()) {
         val learned = RatioLearner.learnedRates(paceSamples(), snapshot, percentPerFiveHourWindow, nowMs)
+        cachedLearnedRates = learned
         prefs.edit().putString(KEY_PACE_LEARNED, json.encodeToString(learned)).apply()
         publishAlerts()
     }
@@ -393,6 +402,115 @@ class AppSettings private constructor(context: Context) {
         _displayPreferences.value = readDisplayPreferences()
     }
 
+    var dispatchHubUrl: String
+        get() = prefs.getString(KEY_DISPATCH_HUB_URL, DEFAULT_DISPATCH_HUB_URL) ?: DEFAULT_DISPATCH_HUB_URL
+        set(value) {
+            prefs.edit().putString(KEY_DISPATCH_HUB_URL, value.trim().trimEnd('/')).apply()
+        }
+
+    var dispatchPromptsCacheJson: String
+        get() = prefs.getString(KEY_DISPATCH_CACHE_JSON, "") ?: ""
+        set(value) {
+            prefs.edit().putString(KEY_DISPATCH_CACHE_JSON, value).apply()
+        }
+
+    var dispatchPromptsFetchedAtMs: Long
+        get() = prefs.getLong(KEY_DISPATCH_FETCHED_MS, 0L)
+        set(value) {
+            prefs.edit().putLong(KEY_DISPATCH_FETCHED_MS, value).apply()
+        }
+
+    var dispatchPromptsError: String?
+        get() = prefs.getString(KEY_DISPATCH_ERROR, null)
+        set(value) {
+            prefs.edit().putString(KEY_DISPATCH_ERROR, value).apply()
+        }
+
+    /** Active widget display metric ordered by utility: "mpg" (default), "tax", "per_sub", "long", "five_h". */
+    var dispatchPromptMetric: String
+        get() = prefs.getString(KEY_DISPATCH_METRIC, "mpg") ?: "mpg"
+        set(value) {
+            val norm = value.lowercase()
+            prefs.edit()
+                .putString(KEY_DISPATCH_METRIC, norm)
+                .putBoolean(KEY_DISPATCH_USE_LONG_LIMITS, norm != "five_h")
+                .apply()
+        }
+
+    /** True = show per-prompt quota as % of long (weekly/monthly) limits; false = % of 5-hour limits. */
+    var dispatchPromptUseLongLimits: Boolean
+        get() = prefs.getBoolean(KEY_DISPATCH_USE_LONG_LIMITS, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_DISPATCH_USE_LONG_LIMITS, value).apply()
+        }
+
+    /** Source filter for the prompt widget: "all", "codex", "antigravity", or "dispatch". */
+    var dispatchPromptSourceFilter: String
+        get() = prefs.getString(KEY_DISPATCH_SOURCE_FILTER, "all") ?: "all"
+        set(value) {
+            prefs.edit().putString(KEY_DISPATCH_SOURCE_FILTER, value.lowercase()).apply()
+        }
+
+    /** True = only show prompts that invoked agent-dispatch (⚡). */
+    var dispatchPromptOnlyDispatched: Boolean
+        get() = prefs.getBoolean(KEY_DISPATCH_ONLY_DISPATCHED, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_DISPATCH_ONLY_DISPATCHED, value).apply()
+        }
+
+    /** True = show tiny ·CX / ·AG origin tag next to the date in the widget table. */
+    var dispatchPromptShowOriginTag: Boolean
+        get() = prefs.getBoolean(KEY_DISPATCH_SHOW_ORIGIN, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_DISPATCH_SHOW_ORIGIN, value).apply()
+        }
+
+    /** Maximum number of prompt rows to fetch & display (10..50). */
+    var dispatchPromptMaxRows: Int
+        get() = prefs.getInt(KEY_DISPATCH_MAX_ROWS, 25).coerceIn(5, 50)
+        set(value) {
+            prefs.edit().putInt(KEY_DISPATCH_MAX_ROWS, value.coerceIn(5, 50)).apply()
+        }
+
+    /** Model column keys hidden in the prompt table: subset of {"gemini","codex","claude","grok","cursor"}. */
+    var dispatchPromptHiddenModels: Set<String>
+        get() = prefs.getStringSet(KEY_DISPATCH_HIDDEN_MODELS, emptySet())?.toSet() ?: emptySet()
+        set(value) {
+            prefs.edit().putStringSet(KEY_DISPATCH_HIDDEN_MODELS, value.toSet()).apply()
+        }
+
+    /** Totals row time window: "5h" (default), "24h", "7d", or "all". */
+    var dispatchPromptTotalsPeriod: String
+        get() = prefs.getString(KEY_DISPATCH_TOTALS_PERIOD, "5h") ?: "5h"
+        set(value) {
+            prefs.edit().putString(KEY_DISPATCH_TOTALS_PERIOD, value.lowercase()).apply()
+        }
+
+    var efficiencyAnalyticsCacheJson: String
+        get() = prefs.getString(KEY_EFFICIENCY_CACHE_JSON, "") ?: ""
+        set(value) {
+            prefs.edit().putString(KEY_EFFICIENCY_CACHE_JSON, value).apply()
+        }
+
+    var rankedPromptsCacheJson: String
+        get() = prefs.getString(KEY_RANKED_PROMPTS_CACHE_JSON, "") ?: ""
+        set(value) {
+            prefs.edit().putString(KEY_RANKED_PROMPTS_CACHE_JSON, value).apply()
+        }
+
+    fun learnedLongLimitRatio(pool: String): Double {
+        val learned = learnedRatesStored()
+        val p = pool.lowercase()
+        return when {
+            p == "gemini" -> (learned["gemini:main"] ?: 25.0) / 100.0
+            p == "codex" -> (learned["codex"] ?: 15.0) / 100.0
+            p == "claude" -> (learned["claude"] ?: 12.0) / 100.0
+            p == "cursor-grok" || p == "grok" || p == "cursor-models" || p == "cursor" -> 1.0
+            p == "shell" -> 0.0
+            else -> 0.20
+        }
+    }
+
     private fun setNextRefreshAt(epochMs: Long) {
         prefs.edit().putLong(KEY_NEXT_REFRESH, epochMs).apply()
         _nextRefreshAtEpochMs.value = epochMs
@@ -435,6 +553,21 @@ class AppSettings private constructor(context: Context) {
         private const val KEY_QUOTA_STATES = "quota_fired_states"
         private const val KEY_SHOW_CURSOR_ON_DEMAND = "show_cursor_on_demand"
         private const val KEY_SHOW_GROK_ON_DEMAND = "show_grok_on_demand"
+        private const val KEY_DISPATCH_HUB_URL = "dispatch_hub_url"
+        private const val KEY_DISPATCH_CACHE_JSON = "dispatch_prompts_cache_json"
+        private const val KEY_DISPATCH_FETCHED_MS = "dispatch_prompts_fetched_ms"
+        private const val KEY_DISPATCH_ERROR = "dispatch_prompts_error"
+        private const val KEY_DISPATCH_METRIC = "dispatch_prompt_metric"
+        private const val KEY_DISPATCH_USE_LONG_LIMITS = "dispatch_prompt_use_long_limits"
+        private const val KEY_DISPATCH_SOURCE_FILTER = "dispatch_prompt_source_filter"
+        private const val KEY_DISPATCH_ONLY_DISPATCHED = "dispatch_prompt_only_dispatched"
+        private const val KEY_DISPATCH_SHOW_ORIGIN = "dispatch_prompt_show_origin"
+        private const val KEY_DISPATCH_MAX_ROWS = "dispatch_prompt_max_rows"
+        private const val KEY_DISPATCH_HIDDEN_MODELS = "dispatch_prompt_hidden_models"
+        private const val KEY_DISPATCH_TOTALS_PERIOD = "dispatch_prompt_totals_period"
+        private const val KEY_EFFICIENCY_CACHE_JSON = "efficiency_analytics_cache_json"
+        private const val KEY_RANKED_PROMPTS_CACHE_JSON = "ranked_prompts_cache_json"
+        const val DEFAULT_DISPATCH_HUB_URL = "http://100.99.98.52:8780"
 
         @Volatile private var instance: AppSettings? = null
         fun get(context: Context): AppSettings {

@@ -45,4 +45,6 @@
     <!-- Quiet separator between values on one widget line, e.g. "Wed 1 PM · 1d 15h". -->
     <string name="widget_delimiter">·</string>
     <string name="next_refresh_countdown">Next refresh · %1$s</string>
+    <string name="dispatch_widget_name">Quota by Prompt</string>
+    <string name="dispatch_widget_description">Per-prompt AI quota percentage used across Codex, Antigravity, and agent-dispatch (over private Tailscale).</string>
 </resources>

@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.NotificationsNone
@@ -115,6 +116,7 @@ import kotlinx.coroutines.launch
 fun DashboardScreen(
     viewModel: DashboardViewModel,
     onSignIn: (ProviderId) -> Unit,
+    onOpenAnalytics: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     settingsOpen: Boolean,
     onSettingsChange: (Boolean) -> Unit
@@ -143,6 +145,9 @@ fun DashboardScreen(
                 title = { Text("Usage") },
                 actions = {
                     RefreshAction(refreshing = refreshing, onRefresh = viewModel::refresh)
+                    IconButton(onClick = onOpenAnalytics) {
+                        Icon(Icons.Outlined.Analytics, contentDescription = "Token efficiency analytics")
+                    }
                     IconButton(onClick = {
                         settingsExpanded = true
                         scope.launch { scroll.animateScrollTo(0) }

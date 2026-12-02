@@ -15,6 +15,7 @@ import androidx.work.WorkerParameters
 import com.usagewidget.data.AppSettings
 import com.usagewidget.data.UsageRepository
 import com.usagewidget.domain.RefreshSchedule
+import com.usagewidget.widget.DispatchPromptWidgetPublisher
 import com.usagewidget.widget.WidgetPublisher
 import java.util.concurrent.TimeUnit
 
@@ -32,6 +33,7 @@ class UsageRefreshWorker(
             UsageRepository.get(applicationContext).refresh(
                 allowHtmlFallback = inputData.getBoolean(KEY_HTML_FALLBACK, true)
             )
+            runCatching { DispatchPromptWidgetPublisher.refreshAndPush(applicationContext) }
             Result.success()
         } catch (_: Exception) {
             Result.retry()

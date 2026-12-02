@@ -5,6 +5,7 @@ import android.webkit.CookieManager
 import android.webkit.WebView
 import androidx.work.ExistingPeriodicWorkPolicy
 import com.usagewidget.auth.SecureCookieStore
+import com.usagewidget.data.DispatchPromptClient
 import com.usagewidget.refresh.UsageRefreshWorker
 import com.usagewidget.refresh.WakeRefreshReceiver
 import com.usagewidget.widget.ResetCountdown
@@ -24,7 +25,10 @@ class UsageWidgetApp : Application() {
         UsageRefreshWorker.enqueuePeriodic(this, ExistingPeriodicWorkPolicy.KEEP)
         WakeRefreshReceiver.register(this)
         ResetCountdown.registerClockUpdates(this)
-        appScope.launch { WidgetPublisher.push(this@UsageWidgetApp) }
+        appScope.launch {
+            runCatching { DispatchPromptClient.preload(this@UsageWidgetApp) }
+            WidgetPublisher.push(this@UsageWidgetApp)
+        }
         runCatching { WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG) }
     }
 }

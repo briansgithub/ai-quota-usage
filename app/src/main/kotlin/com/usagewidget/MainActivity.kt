@@ -22,6 +22,7 @@ import com.usagewidget.data.UsageRepository
 import com.usagewidget.domain.ProviderId
 import com.usagewidget.domain.UsageDump
 import com.usagewidget.refresh.UsageAlertNotifier
+import com.usagewidget.ui.analytics.EfficiencyAnalyticsScreen
 import com.usagewidget.ui.dashboard.DashboardScreen
 import com.usagewidget.ui.dashboard.DashboardViewModel
 import com.usagewidget.ui.diagnostics.DiagnosticsScreen
@@ -46,31 +47,43 @@ class MainActivity : ComponentActivity() {
         setContent {
             UsageWidgetTheme {
                 var diagnostics by rememberSaveable { mutableStateOf(false) }
+                var analytics by rememberSaveable { mutableStateOf(false) }
                 var settingsOpen by rememberSaveable { mutableStateOf(false) }
                 LaunchedEffect(requestedScreen) {
                     requestedScreen?.let {
                         diagnostics = it == EXTRA_OPEN_DIAGNOSTICS
+                        analytics = it == EXTRA_OPEN_ANALYTICS
                         settingsOpen = it == EXTRA_OPEN_SETTINGS
                         requestedScreen = null
                     }
                 }
-                BackHandler(enabled = diagnostics) { diagnostics = false }
-                if (diagnostics) {
-                    DiagnosticsScreen(
-                        viewModel = viewModel,
-                        onBack = { diagnostics = false },
-                        onNotificationsToggled = { enabled ->
-                            if (enabled) maybeRequestNotificationPermission()
-                        }
-                    )
-                } else {
-                    DashboardScreen(
-                        viewModel = viewModel,
-                        onSignIn = { provider -> startActivity(LoginActivity.intent(this, provider)) },
-                        onOpenDiagnostics = { diagnostics = true },
-                        settingsOpen = settingsOpen,
-                        onSettingsChange = { settingsOpen = it }
-                    )
+                BackHandler(enabled = diagnostics || analytics) {
+                    diagnostics = false
+                    analytics = false
+                }
+                when {
+                    analytics -> {
+                        EfficiencyAnalyticsScreen(onBack = { analytics = false })
+                    }
+                    diagnostics -> {
+                        DiagnosticsScreen(
+                            viewModel = viewModel,
+                            onBack = { diagnostics = false },
+                            onNotificationsToggled = { enabled ->
+                                if (enabled) maybeRequestNotificationPermission()
+                            }
+                        )
+                    }
+                    else -> {
+                        DashboardScreen(
+                            viewModel = viewModel,
+                            onSignIn = { provider -> startActivity(LoginActivity.intent(this, provider)) },
+                            onOpenAnalytics = { analytics = true },
+                            onOpenDiagnostics = { diagnostics = true },
+                            settingsOpen = settingsOpen,
+                            onSettingsChange = { settingsOpen = it }
+                        )
+                    }
                 }
             }
         }
@@ -94,10 +107,12 @@ class MainActivity : ComponentActivity() {
         val dump = intent.getBooleanExtra(EXTRA_DUMP_USAGE, false)
         requestedScreen = when {
             dump || intent.getBooleanExtra(EXTRA_OPEN_DIAGNOSTICS, false) -> EXTRA_OPEN_DIAGNOSTICS
+            intent.getBooleanExtra(EXTRA_OPEN_ANALYTICS, false) -> EXTRA_OPEN_ANALYTICS
             intent.getBooleanExtra(EXTRA_OPEN_SETTINGS, false) -> EXTRA_OPEN_SETTINGS
             else -> null
         }
         intent.removeExtra(EXTRA_OPEN_SETTINGS)
+        intent.removeExtra(EXTRA_OPEN_ANALYTICS)
         intent.removeExtra(EXTRA_OPEN_DIAGNOSTICS)
         intent.removeExtra(EXTRA_DUMP_USAGE)
         if (dump) dumpUsageToLogcat()
@@ -166,6 +181,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_SIGN_IN_PROVIDER = "sign_in_provider"
         const val EXTRA_OPEN_DIAGNOSTICS = "open_diagnostics"
+        const val EXTRA_OPEN_ANALYTICS = "open_analytics"
         const val EXTRA_OPEN_SETTINGS = "open_settings"
         const val EXTRA_TEST_NOTIFICATION = "test_notification"
         const val EXTRA_DUMP_USAGE = "dump_usage"

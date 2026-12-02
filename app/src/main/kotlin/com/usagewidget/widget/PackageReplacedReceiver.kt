@@ -22,9 +22,11 @@ class PackageReplacedReceiver : BroadcastReceiver() {
         UsageRefreshWorker.enqueuePeriodic(app, ExistingPeriodicWorkPolicy.UPDATE)
         UsageRefreshWorker.enqueueOnce(app)
         val pending = goAsync()
-        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
+                runCatching { DispatchPromptWidgetPublisher.pushSync(app) }
                 WidgetPublisher.push(app)
+                runCatching { DispatchPromptWidgetPublisher.refreshAndPush(app) }
             } finally {
                 pending.finish()
             }
