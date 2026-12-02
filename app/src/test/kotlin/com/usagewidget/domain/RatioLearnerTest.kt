@@ -150,4 +150,44 @@ class RatioLearnerTest {
         val manual = PacingPlanner.forSection(section, t0, PaceRates(12.0))!!
         assertEquals(4, manual.extraWindowsNeeded)
     }
+
+    @Test
+    fun geminiLearnsFiveHourRateAndPlansSessionsForBothPools() {
+        fun geminiSnap(at: Long, fiveUsed: Double, weekUsed: Double, tpFiveUsed: Double, tpWeekUsed: Double) = UsageSnapshot(
+            fetchedAtEpochMs = at,
+            providers = listOf(
+                ProviderSnapshot(
+                    "gemini", "Gemini (Antigravity)", "OK",
+                    meters = listOf(
+                        UsageMeter("gemini.gemini-5h", "Gemini 5-hour", usedPercent = fiveUsed, remainingPercent = 100.0 - fiveUsed, resetsAtEpochMs = fiveReset),
+                        UsageMeter("gemini.gemini-weekly", "Gemini weekly", usedPercent = weekUsed, remainingPercent = 100.0 - weekUsed, resetsAtEpochMs = weekReset),
+                        UsageMeter("gemini.3p-5h", "Third-party 5-hour", usedPercent = tpFiveUsed, remainingPercent = 100.0 - tpFiveUsed, resetsAtEpochMs = fiveReset),
+                        UsageMeter("gemini.3p-weekly", "Third-party weekly", usedPercent = tpWeekUsed, remainingPercent = 100.0 - tpWeekUsed, resetsAtEpochMs = weekReset)
+                    )
+                )
+            ),
+            sectionHealth = listOf(SectionHealth("gemini", lastSuccessEpochMs = at, signedIn = true))
+        )
+        val prev = geminiSnap(t0, 0.0, 0.0, 0.0, 0.0)
+        val cur = geminiSnap(t0 + 15 * 60_000L, 50.0, 15.0, 100.0, 40.0)
+        val samples = RatioLearner.observe(emptyList(), prev, cur, cur.fetchedAtEpochMs)
+        val rates = RatioLearner.learnedRates(samples, cur, manual = 12.0, nowMs = cur.fetchedAtEpochMs)
+        // gemini:main: (2*15 + 6) / (2*50 + 50) = 36 / 150 = 24% per 5h window
+        assertEquals(24.0, rates["gemini:main"]!!, 1e-6)
+        // gemini:3p: (2*40 + 6) / (2*100 + 50) = 86 / 250 = 34.4% per 5h window
+        assertEquals(34.4, rates["gemini:3p"]!!, 1e-6)
+
+        val paceRates = PaceRates(12.0, rates)
+        val section = UsageSections.from(cur, cur.fetchedAtEpochMs).single { it.id == SoftwareSectionId.GEMINI }
+        val mainPace = PacingPlanner.forSection(section, cur.fetchedAtEpochMs, paceRates)!!
+        assertEquals(24.0, mainPace.percentPerWindow, 1e-6)
+        // remaining = 85%, currentWindowDeliverable = 0.50 * 24 = 12%, remainingAfterCurrent = 73%, ceil(73/24) = 4 extra + 1 active = 5
+        assertEquals(4, mainPace.extraWindowsNeeded)
+        assertEquals(5, mainPace.windowsNeeded)
+
+        val tpPace = PacingPlanner.forWeeklyMeter(section, "gemini.3p-weekly", cur.fetchedAtEpochMs, paceRates)!!
+        assertEquals(34.4, tpPace.percentPerWindow, 1e-6)
+        // remaining = 60%, 3p-5h exhausted (0% left), ceil(60 / 34.4) = 2
+        assertEquals(2, tpPace.windowsNeeded)
+    }
 }

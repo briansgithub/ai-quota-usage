@@ -101,6 +101,13 @@ internal static class Theme
         return brush;
     }
 
+    public static SolidColorBrush Rgb(Rgb8 rgb)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(rgb.R, rgb.G, rgb.B));
+        brush.Freeze();
+        return brush;
+    }
+
     public static SolidColorBrush CapFill(double usedPercent)
     {
         var rgb = UsedGradient.CapFill(usedPercent);

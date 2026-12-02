@@ -87,4 +87,19 @@ public class UsedGradientTest
         Assert.Equal(149, high.B);
         Assert.True(UsedGradient.CapOutline(50).R < 40);
     }
+
+    [Fact]
+    public void OnlyShortWindowsReverseThePaceGradient()
+    {
+        var shortMeter = new UsageMeter("openai.five_hour", "Session");
+        var longMeter = shortMeter with { Id = "openai.weekly" };
+        foreach (var used in new[] { 25.0, 40.0, 50.0, 60.0, 75.0, 100.0 })
+        {
+            Assert.Equal(UsedGradient.Fill(100.0 - used, 50.0), UsedGradient.MeterFill(shortMeter, used, 50.0));
+            Assert.Equal(UsedGradient.Fill(used, 50.0), UsedGradient.MeterFill(longMeter, used, 50.0));
+        }
+        Assert.Equal(UsedGradient.Mid, UsedGradient.MeterFill(shortMeter, 100.0, 100.0));
+        Assert.Equal(UsedGradient.Mid, UsedGradient.MeterFill(shortMeter, 65.0, null));
+        Assert.Equal(UsedGradient.CapFill(40.0), UsedGradient.MeterFill(shortMeter with { BarKind = MeterBarKind.Cap }, 40.0, 50.0));
+    }
 }

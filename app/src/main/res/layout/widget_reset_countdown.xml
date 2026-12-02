@@ -15,6 +15,16 @@
         android:textSize="11sp" />
 
     <TextView
+        android:id="@+id/reset_sep_duration"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="4dp"
+        android:includeFontPadding="false"
+        android:text="@string/widget_delimiter"
+        android:textColor="#5C5C5C"
+        android:textSize="11sp" />
+
+    <TextView
         android:id="@+id/reset_duration"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
@@ -22,6 +32,17 @@
         android:includeFontPadding="false"
         android:maxLines="1"
         android:textSize="11sp" />
+
+    <TextView
+        android:id="@+id/reset_sep_credits"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="4dp"
+        android:includeFontPadding="false"
+        android:text="@string/widget_delimiter"
+        android:textColor="#5C5C5C"
+        android:textSize="11sp"
+        android:visibility="gone" />
 
     <TextView
         android:id="@+id/reset_credits"

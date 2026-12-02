@@ -9,7 +9,9 @@ import com.usagewidget.domain.SoftwareSectionId
 import com.usagewidget.domain.UsageMeter
 import com.usagewidget.domain.UsageSections
 import com.usagewidget.domain.UsageSnapshot
+import androidx.datastore.preferences.core.mutablePreferencesOf
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -84,5 +86,32 @@ class WidgetGlanceStateTest {
         assertEquals("updated 3m ago", updatedAgoLabel(snapshot, sections, fetched, compact = false))
         assertEquals("3m ago", updatedAgoLabel(snapshot, sections, fetched, compact = true))
         assertTrue(updatedAgoLabel(snapshot, sections, fetched, compact = false).contains("ago"))
+    }
+
+    @Test
+    fun spinnerShowsWhileRefreshingAndStopsWhenDone() {
+        val prefs = mutablePreferencesOf()
+        assertFalse(WidgetGlanceState.isRefreshing(prefs, 1_000L))
+        WidgetGlanceState.setRefreshing(prefs, true, 1_000L)
+        assertTrue(WidgetGlanceState.isRefreshing(prefs, 61_000L))
+        WidgetGlanceState.setRefreshing(prefs, false, 62_000L)
+        assertFalse(WidgetGlanceState.isRefreshing(prefs, 62_000L))
+    }
+
+    @Test
+    fun aRefreshThatDiedStopsSpinningAfterTwoMinutes() {
+        val prefs = mutablePreferencesOf()
+        WidgetGlanceState.setRefreshing(prefs, true, 1_000L)
+        assertTrue(WidgetGlanceState.isRefreshing(prefs, 1_000L + WidgetGlanceState.REFRESH_SPINNER_MAX_MS))
+        assertFalse(WidgetGlanceState.isRefreshing(prefs, 1_001L + WidgetGlanceState.REFRESH_SPINNER_MAX_MS))
+    }
+
+    @Test
+    fun eachSpinnerChangeMakesTheWidgetRedraw() {
+        val prefs = mutablePreferencesOf()
+        WidgetGlanceState.setRefreshing(prefs, true, 1_000L)
+        val first = prefs[WidgetGlanceState.PUSHED_AT]
+        WidgetGlanceState.setRefreshing(prefs, false, 2_000L)
+        assertTrue(first != prefs[WidgetGlanceState.PUSHED_AT])
     }
 }

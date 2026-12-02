@@ -19,6 +19,7 @@ import androidx.glance.LocalSize
 import androidx.glance.currentState
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.AndroidRemoteViews
+import androidx.glance.appwidget.CircularProgressIndicator
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
@@ -33,6 +34,7 @@ import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.glance.background
 import androidx.glance.color.ColorProvider
 import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
 import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
@@ -90,8 +92,9 @@ class UsageGlanceWidget : GlanceAppWidget() {
             prefs[WidgetGlanceState.PUSHED_AT] // read so each push (settings change) recomposes
             val snapshot = WidgetGlanceState.snapshotOf(prefs)
                 ?: UsageRepository.get(LocalContext.current).snapshot.value
+            val refreshing = WidgetGlanceState.isRefreshing(prefs)
             GlanceTheme {
-                WidgetContent(snapshot)
+                WidgetContent(snapshot, refreshing)
             }
         }
     }
@@ -107,7 +110,7 @@ private val Orange = ColorProvider(Color(0xFFFF8A65), Color(0xFFFF8A65))
 private val Bright = ColorProvider(Color(0xFFF5F5F5), Color(0xFFF5F5F5))
 
 @Composable
-private fun WidgetContent(snapshot: UsageSnapshot) {
+private fun WidgetContent(snapshot: UsageSnapshot, refreshing: Boolean = false) {
     val context = LocalContext.current
     val size = LocalSize.current
     val compact = size.height < 160.dp
@@ -134,10 +137,17 @@ private fun WidgetContent(snapshot: UsageSnapshot) {
             modifier = GlanceModifier.fillMaxWidth().wrapContentHeight(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Quota used", style = TextStyle(color = Muted, fontSize = 12.sp))
+            Text(if (refreshing) "Refreshing…" else "Quota used", style = TextStyle(color = Muted, fontSize = 12.sp))
             Spacer(GlanceModifier.defaultWeight())
-            Image(ImageProvider(R.drawable.ic_widget_refresh), "Refresh",
-                GlanceModifier.size(32.dp).clickable(actionRunCallback<RefreshAction>()).padding(7.dp))
+            if (refreshing) {
+                // An indeterminate ProgressBar: the launcher animates it with no updates from us.
+                Box(GlanceModifier.size(32.dp).padding(8.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(modifier = GlanceModifier.size(16.dp), color = TextOn)
+                }
+            } else {
+                Image(ImageProvider(R.drawable.ic_widget_refresh), "Refresh",
+                    GlanceModifier.size(32.dp).clickable(actionRunCallback<RefreshAction>()).padding(7.dp))
+            }
             Image(ImageProvider(R.drawable.ic_widget_settings), "Widget settings",
                 GlanceModifier.size(32.dp).clickable(openSettings).padding(7.dp))
         }
@@ -193,7 +203,8 @@ internal sealed class WidgetRow {
         val title: String,
         val stale: Boolean,
         val indented: Boolean,
-        val slackMs: Long? = null
+        val slackMs: Long? = null,
+        val windowsNeeded: Int? = null
     ) : WidgetRow()
     data class SignIn(val title: String, val providerId: String, val withSuffix: Boolean = true) : WidgetRow()
     data class Message(val text: String) : WidgetRow()
@@ -244,11 +255,12 @@ internal fun widgetRows(
     rates: PaceRates = PaceRates()
 ): List<WidgetRow> = buildList {
     val visible = sections.map { section -> section.copy(meters = section.meters.filter { it.hasUsageBar || it.spentShortWindow }) }
-    val slackBySection = pacingSections.mapNotNull { section ->
-        if (section.weeklyMeterId() == null) return@mapNotNull null
-        val pacing = PacingPlanner.forSection(section, nowMs, rates)
-            ?.takeIf { it.kind == PaceKind.FIVE_AND_WEEKLY } ?: return@mapNotNull null
-        section.id to pacing.slackMs
+    val pacingByMeter = pacingSections.flatMap { section ->
+        section.weeklyMeterIds().mapNotNull { weeklyId ->
+            val pacing = PacingPlanner.forWeeklyMeter(section, weeklyId, nowMs, rates)
+                ?.takeIf { it.kind == PaceKind.FIVE_AND_WEEKLY } ?: return@mapNotNull null
+            weeklyId to pacing
+        }
     }.toMap()
     if (groupByLimit) {
         val creditMeterBySection = visible.associate { it.id to it.creditMeterId() }
@@ -266,7 +278,8 @@ internal fun widgetRows(
                 val section = sectionsById.getValue(entry.section.id)
                 val creditMeter = creditMeterBySection[section.id]
                 addSection(
-                    section, entry.meters, window, entry.primary, slackBySection[section.id],
+                    section, entry.meters, window, entry.primary,
+                    pacingByMeter = pacingByMeter,
                     creditMeterId = creditMeter,
                     showCredits = if (creditMeter == null) entry.primary else entry.meters.any { it.id == creditMeter }
                 )
@@ -276,7 +289,8 @@ internal fun widgetRows(
         for ((section, filtered) in sections.zip(visible)) {
             addSection(
                 section, filtered.meters, null, primary = true,
-                slackMs = slackBySection[section.id], creditMeterId = filtered.creditMeterId()
+                pacingByMeter = pacingByMeter,
+                creditMeterId = filtered.creditMeterId()
             )
         }
     }
@@ -306,7 +320,7 @@ private fun MutableList<WidgetRow>.addSection(
     meters: List<UsageMeter>,
     window: String?,
     primary: Boolean,
-    slackMs: Long?,
+    pacingByMeter: Map<String, com.usagewidget.domain.PacingResult> = emptyMap(),
     creditMeterId: String?,
     showCredits: Boolean = true
 ) {
@@ -322,11 +336,10 @@ private fun MutableList<WidgetRow>.addSection(
     val softwareHeading = meters.size > 1 || names.any { it.startsWith("3rd-party") } || meters.any { it.spentShortWindow } ||
         (meters.isEmpty() && plan != null) || headingCredits != null
     if (softwareHeading) {
-        val heading = if (headingCredits == null) provider else "$provider  $headingCredits"
+        val heading = if (headingCredits == null) provider else "$provider $WIDGET_DELIMITER $headingCredits"
         add(WidgetRow.Heading(heading, software = true))
     }
 
-    val weeklyMeterId = section.weeklyMeterId()
     var creditsForCaption: String? = null
     meters.forEachIndexed { index, meter ->
         val name = names[index]
@@ -344,10 +357,12 @@ private fun MutableList<WidgetRow>.addSection(
             name.isEmpty() -> provider
             else -> "$provider $name"
         }
+        val pace = pacingByMeter[meter.id]
         add(
             WidgetRow.Meter(
                 meter, title, section.stale.isStale, softwareHeading,
-                slackMs = slackMs.takeIf { meter.id == weeklyMeterId }
+                slackMs = pace?.slackMs,
+                windowsNeeded = pace?.windowsNeeded
             )
         )
         val reset = meter.resetsAtEpochMs
@@ -373,6 +388,13 @@ private fun SoftwareSection.weeklyMeterId(): String? = when (id) {
     else -> null
 }
 
+private fun SoftwareSection.weeklyMeterIds(): List<String> = when (id) {
+    SoftwareSectionId.CODEX -> listOf("openai.weekly")
+    SoftwareSectionId.CLAUDE -> listOf("claude.weekly")
+    SoftwareSectionId.GEMINI -> listOf("gemini.gemini-weekly", "gemini.3p-weekly")
+    else -> emptyList()
+}
+
 private fun SoftwareSection.fiveHourMeterId(): String? = when (id) {
     SoftwareSectionId.CODEX -> "openai.five_hour"
     SoftwareSectionId.CLAUDE -> "claude.five_hour"
@@ -390,6 +412,9 @@ private fun widgetMeterName(meter: UsageMeter, provider: String, window: String?
     }
     return name
 }
+
+/** Quiet separator between values on one widget line (same as R.string.widget_delimiter). */
+internal const val WIDGET_DELIMITER = "·"
 
 private fun ManualResets.widgetCredits(): String? {
     val count = availableCreditCount
@@ -454,7 +479,7 @@ private fun MeterGlanceRow(row: WidgetRow.Meter, nowMs: Long, tileWidth: Dp) {
                 style = TextStyle(color = TextOn, fontSize = 13.sp),
                 modifier = GlanceModifier.defaultWeight()
             )
-            if (slack != null && inlineSlack) SlackLabel(slack, GlanceModifier.padding(end = 8.dp))
+            if (slack != null && inlineSlack) SlackLabel(slack, row.windowsNeeded, GlanceModifier.padding(end = 8.dp))
             Text(
                 text = (if (row.stale) "~" else "") + "${row.meter.displayUsedPercent}%",
                 style = TextStyle(color = if (row.stale) Amber else TextOn, fontSize = 13.sp)
@@ -462,19 +487,18 @@ private fun MeterGlanceRow(row: WidgetRow.Meter, nowMs: Long, tileWidth: Dp) {
         }
         Spacer(GlanceModifier.height(2.dp))
         GlancePaceBar(row.meter, nowMs, tileWidth)
-        if (slack != null && !inlineSlack) SlackLabel(slack, GlanceModifier.padding(top = 2.dp))
+        if (slack != null && !inlineSlack) SlackLabel(slack, row.windowsNeeded, GlanceModifier.padding(top = 2.dp))
     }
 }
 
 @Composable
-private fun SlackLabel(slackMs: Long, modifier: GlanceModifier) {
-    val label = if (slackMs < 0) "short" else "slack"
+private fun SlackLabel(slackMs: Long, windowsNeeded: Int?, modifier: GlanceModifier) {
     val color = when {
         slackMs <= PacingPolicy.CRITICAL_SLACK_MS -> Orange
         slackMs <= PacingPolicy.TIGHT_SLACK_MS -> Amber
         else -> Muted
     }
-    Text("${NyTime.formatDuration(slackMs)} $label", modifier = modifier, style = TextStyle(color = color, fontSize = 11.sp))
+    Text(PacingPlanner.formatSlackWithWindows(slackMs, windowsNeeded), modifier = modifier, style = TextStyle(color = color, fontSize = 11.sp))
 }
 
 @Composable
@@ -504,7 +528,10 @@ class RefreshAction : ActionCallback {
         glanceId: GlanceId,
         parameters: androidx.glance.action.ActionParameters
     ) {
-        // Not refresh() here: a slow fetch inside this broadcast got the app ANR-killed.
+        // Spinner first, so the tap shows at once even before the worker starts. Quick: a
+        // DataStore write and a redraw. Not refresh() here: a slow fetch inside this broadcast
+        // got the app ANR-killed.
+        runCatching { WidgetPublisher.setRefreshing(context, true) }
         UsageRefreshWorker.enqueueExpedited(context)
     }
 }

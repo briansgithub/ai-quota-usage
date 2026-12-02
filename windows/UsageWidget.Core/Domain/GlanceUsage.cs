@@ -5,7 +5,8 @@ public sealed record GlanceLine(
     int UsedPercent,
     double? ExpectedUsedPercent = null,
     bool IsCapBar = false,
-    string? GroupTitle = null)
+    string? GroupTitle = null,
+    bool ShortWindow = false)
 {
     public string UsedLabel => $"{UsedPercent}% used";
 }
@@ -40,53 +41,36 @@ public static class GlanceUsage
         IReadOnlySet<string>? hiddenBars = null,
         IReadOnlyList<SoftwareSectionId>? sectionOrder = null,
         bool groupByLimit = false,
-        bool onlyUsageRemaining = false)
+        bool onlyUsageRemaining = false) =>
+        From(snapshot, nowMs, new WidgetDisplay(
+            ShowCursorOnDemand: showCursorOnDemand,
+            ShowGrokOnDemand: showGrokOnDemand,
+            OnlyUsageRemaining: onlyUsageRemaining,
+            GroupByLimit: groupByLimit,
+            HiddenWidgetBars: hiddenBars,
+            WidgetSectionOrder: sectionOrder));
+
+    public static GlanceModel From(UsageSnapshot snapshot, long nowMs, WidgetDisplay display, PaceRates? rates = null)
     {
+        var rows = WidgetRows.For(snapshot, display, rates ?? new PaceRates(), nowMs);
         var lines = new List<GlanceLine>();
-        var hadBar = false;
-        var sections = UsageRemaining.Apply(
-            WidgetBars.Apply(
-                OnDemandDisplay.Apply(UsageSections.From(snapshot, nowMs), showCursorOnDemand, showGrokOnDemand),
-                hiddenBars,
-                sectionOrder),
-            onlyUsageRemaining,
-            dropSpentCards: true);
-
-        void AppendMeters(SoftwareSectionId sectionId, IEnumerable<UsageMeter> meters, string? groupTitle)
+        string? groupTitle = null;
+        foreach (var row in rows)
         {
-            foreach (var meter in meters)
-            {
-                if (!meter.HasUsageBar) continue;
-                var used = meter.DisplayUsedPercent;
-                if (used is null) continue;
-                hadBar = true;
-                // Full included quotas are omitted so the popup stays short, except Grok Bot:
-                // a weekly bar at 100% is still the usage line, and dropping it looks like the meter is missing.
-                if (used.Value >= 100 && !meter.IsCapBar && meter.Id != MeterIds.Grok) continue;
-                var expected = meter.IsCapBar ? null : PaceWindows.ExpectedUsedPercent(meter, nowMs);
-                lines.Add(new GlanceLine(Label(sectionId, meter), used.Value, expected, meter.IsCapBar, groupTitle));
-            }
+            if (row is WidgetRow.Heading { Software: false } heading)
+                groupTitle = heading.Title;
+
+            if (row is not WidgetRow.Meter bar || bar.Value.DisplayUsedPercent is not { } used)
+                continue;
+
+            var meter = bar.Value;
+            var expected = meter.IsCapBar ? null : PaceWindows.ExpectedUsedPercent(meter, nowMs);
+            lines.Add(new GlanceLine(Label(bar.Section, meter), used, expected, meter.IsCapBar, groupTitle,
+                LimitGrouping.Classify(meter) == LimitKind.Short));
         }
 
-        if (!groupByLimit)
-        {
-            foreach (var section in sections)
-                AppendMeters(section.Id, section.MeterList, null);
-        }
-        else
-        {
-            foreach (var group in LimitGrouping.Group(sections, nowMs))
-            {
-                var title = group.Kind.Title();
-                foreach (var entry in group.Entries)
-                    AppendMeters(entry.Section.Id, entry.Meters, title);
-            }
-        }
-
-        var empty = lines.Count > 0 ? null
-            : hadBar ? "All quotas at 100% used"
-            : "No usage data";
-        return new GlanceModel(lines, empty);
+        var emptyMessage = display.OnlyUsageRemaining ? "No visible limits" : "No usage data";
+        return new GlanceModel(lines, lines.Count == 0 ? emptyMessage : null);
     }
 
     public static string Tooltip(GlanceModel model)

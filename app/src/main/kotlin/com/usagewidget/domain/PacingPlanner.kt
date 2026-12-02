@@ -269,6 +269,55 @@ object PacingPlanner {
         percentPerWindow: Double = PacingPolicy.DEFAULT_PERCENT_PER_WINDOW
     ): PacingResult? = forSection(section, nowMs, PaceRates.fixed(percentPerWindow))
 
+    private data class FiveAndWeeklySpec(
+        val sectionId: SoftwareSectionId,
+        val fiveId: String,
+        val longId: String,
+        val rateKey: String
+    )
+
+    private val fiveAndWeeklySpecs = listOf(
+        FiveAndWeeklySpec(SoftwareSectionId.CODEX, "openai.five_hour", "openai.weekly", "codex"),
+        FiveAndWeeklySpec(SoftwareSectionId.CLAUDE, "claude.five_hour", "claude.weekly", "claude"),
+        FiveAndWeeklySpec(SoftwareSectionId.GEMINI, "gemini.gemini-5h", "gemini.gemini-weekly", "gemini:main"),
+        FiveAndWeeklySpec(SoftwareSectionId.GEMINI, "gemini.3p-5h", "gemini.3p-weekly", "gemini:3p")
+    )
+
+    private fun planSpec(
+        section: SoftwareSection,
+        spec: FiveAndWeeklySpec,
+        nowMs: Long,
+        rates: PaceRates
+    ): PacingResult? {
+        val five = section.meters.find { it.id == spec.fiveId }
+        val weekly = section.meters.find { it.id == spec.longId }
+        val remaining = weekly?.remainingAmount() ?: return null
+        val resetAt = weekly.resetsAtEpochMs ?: return null
+        return planFiveAndWeekly(
+            weeklyRemaining = remaining,
+            weeklyResetEpochMs = resetAt,
+            fiveHourRemaining = five?.remainingAmount(),
+            fiveHourResetEpochMs = five?.resetsAtEpochMs,
+            nowMs = nowMs,
+            percentPerWindow = rates.rateFor(spec.rateKey),
+            manuals = section.manualResets?.credits.orEmpty(),
+            sectionId = section.id.wireName
+        )
+    }
+
+    /** [rates] gives each model's learned weekly % per 5-hour window ([RatioLearner]). */
+    fun forWeeklyMeter(
+        section: SoftwareSection,
+        weeklyMeterId: String,
+        nowMs: Long,
+        rates: PaceRates
+    ): PacingResult? {
+        val spec = fiveAndWeeklySpecs.firstOrNull {
+            it.sectionId == section.id && it.longId == weeklyMeterId
+        } ?: return null
+        return planSpec(section, spec, nowMs, rates)
+    }
+
     /** [rates] gives each model's learned weekly % per 5-hour window ([RatioLearner]). */
     fun forSection(
         section: SoftwareSection,
@@ -276,39 +325,11 @@ object PacingPlanner {
         rates: PaceRates
     ): PacingResult? {
         return when (section.id) {
-            SoftwareSectionId.GEMINI -> null // Quota bars have pace ticks; no generic reminder schedule.
-            SoftwareSectionId.CODEX -> {
-                val five = section.meters.find { it.id == "openai.five_hour" }
-                val weekly = section.meters.find { it.id == "openai.weekly" }
-                val remaining = weekly?.remainingAmount() ?: return null
-                val resetAt = weekly.resetsAtEpochMs ?: return null
-                planFiveAndWeekly(
-                    weeklyRemaining = remaining,
-                    weeklyResetEpochMs = resetAt,
-                    fiveHourRemaining = five?.remainingAmount(),
-                    fiveHourResetEpochMs = five?.resetsAtEpochMs,
-                    nowMs = nowMs,
-                    percentPerWindow = rates.rateFor("codex"),
-                    manuals = section.manualResets?.credits.orEmpty(),
-                    sectionId = section.id.wireName
-                )
-            }
-            SoftwareSectionId.CLAUDE -> {
-                val five = section.meters.find { it.id == "claude.five_hour" }
-                val weekly = section.meters.find { it.id == "claude.weekly" }
-                val remaining = weekly?.remainingAmount() ?: return null
-                val resetAt = weekly.resetsAtEpochMs ?: return null
-                planFiveAndWeekly(
-                    weeklyRemaining = remaining,
-                    weeklyResetEpochMs = resetAt,
-                    fiveHourRemaining = five?.remainingAmount(),
-                    fiveHourResetEpochMs = five?.resetsAtEpochMs,
-                    nowMs = nowMs,
-                    percentPerWindow = rates.rateFor("claude"),
-                    manuals = section.manualResets?.credits.orEmpty(),
-                    sectionId = section.id.wireName
-                )
-            }
+            SoftwareSectionId.CODEX,
+            SoftwareSectionId.CLAUDE,
+            SoftwareSectionId.GEMINI -> fiveAndWeeklySpecs
+                .filter { it.sectionId == section.id }
+                .firstNotNullOfOrNull { spec -> planSpec(section, spec, nowMs, rates) }
             SoftwareSectionId.GROK_BOT -> {
                 val meter = section.meters.find { it.id == "cursor.grok_bot" }
                     ?: section.meters.firstOrNull()
@@ -378,4 +399,11 @@ object PacingPlanner {
     private fun roundPct(value: Double): Int = value.roundToInt().coerceAtLeast(0)
 
     private fun formatDur(ms: Long): String = NyTime.formatDuration(ms)
+
+    fun formatSlackWithWindows(slackMs: Long, windowsNeeded: Int?): String {
+        val label = if (slackMs < 0) "short" else "slack"
+        val slackText = "${NyTime.formatDuration(slackMs)} $label"
+        if (windowsNeeded == null) return slackText
+        return "$windowsNeeded ${if (windowsNeeded == 1) "window" else "windows"} · $slackText"
+    }
 }

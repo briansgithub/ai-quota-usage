@@ -42,6 +42,22 @@ object WidgetGlanceState {
 
     val PUSHED_AT = longPreferencesKey("pushed_at_nanos")
 
+    /** When the current refresh started, or 0 when idle. Drives the widget's loading spinner. */
+    val REFRESHING_SINCE = longPreferencesKey("refreshing_since_ms")
+
+    /** A spinner older than this is a refresh that died with its process: stop showing it. */
+    const val REFRESH_SPINNER_MAX_MS = 2 * 60_000L
+
+    fun setRefreshing(prefs: MutablePreferences, refreshing: Boolean, nowMs: Long = System.currentTimeMillis()) {
+        prefs[REFRESHING_SINCE] = if (refreshing) nowMs else 0L
+        invalidate(prefs)
+    }
+
+    fun isRefreshing(prefs: Preferences, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val since = prefs[REFRESHING_SINCE] ?: 0L
+        return since > 0L && nowMs - since in 0..REFRESH_SPINNER_MAX_MS
+    }
+
     fun snapshotOf(prefs: Preferences): UsageSnapshot? = decodeSnapshot(prefs[SNAPSHOT_JSON])
 
     fun nextRefreshOf(prefs: Preferences): Long? =

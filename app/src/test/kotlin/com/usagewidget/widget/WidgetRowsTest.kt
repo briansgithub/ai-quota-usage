@@ -168,7 +168,7 @@ class WidgetRowsTest {
         val rows = widgetRows(listOf(section), nowMs = 0, groupByLimit = true)
         assertEquals(WidgetRow.Reset(2000, indented = true, credits = "[1]"), rows.filterIsInstance<WidgetRow.Reset>().single())
         val noReset = widgetRows(listOf(section.copy(meters = listOf(weekly))), nowMs = 0)
-        assertEquals(WidgetRow.Heading("Codex  [1]", software = true), noReset.first())
+        assertEquals(WidgetRow.Heading("Codex · [1]", software = true), noReset.first())
     }
 
     @Test fun slackAppliesToWeeklyBarAndUsesTheHiddenSession() {
@@ -182,7 +182,13 @@ class WidgetRowsTest {
         assertEquals(listOf(12 * hour, null), allRows.filterIsInstance<WidgetRow.Meter>().map { it.slackMs })
         val filtered = section.copy(meters = listOf(weekly))
         val rows = widgetRows(listOf(filtered), nowMs = 0, pacingSections = listOf(section))
-        assertEquals(12 * hour, rows.filterIsInstance<WidgetRow.Meter>().single().slackMs)
+        val weeklyRow = rows.filterIsInstance<WidgetRow.Meter>().single()
+        assertEquals(12 * hour, weeklyRow.slackMs)
+        assertEquals(6, weeklyRow.windowsNeeded)
+        assertEquals(
+            "6 windows · 12h slack",
+            com.usagewidget.domain.PacingPlanner.formatSlackWithWindows(weeklyRow.slackMs!!, weeklyRow.windowsNeeded)
+        )
     }
 
     @Test fun thePreviewAndWidgetRowsUseBothOnDemandTogglesAndPerBarVisibility() {
@@ -267,5 +273,28 @@ class WidgetRowsTest {
         assertEquals("gemini", row.providerId)
         assertTrue(!row.withSuffix)
         assertTrue(widgetRows(listOf(gemini(null)), nowMs = 0).none { it is WidgetRow.SignIn })
+    }
+
+    @Test fun geminiWeeklyBarsShowLearnedFiveHourWindowsAndSlack() {
+        val hour = 3_600_000L
+        val section = SoftwareSection(
+            SoftwareSectionId.GEMINI, ProviderId.GEMINI, ProviderStatus.OK,
+            meters = listOf(
+                UsageMeter("gemini.gemini-5h", "Gemini 5-hour", usedPercent = 0.0, remainingPercent = 100.0, resetsAtEpochMs = 5 * hour),
+                UsageMeter("gemini.gemini-weekly", "Gemini weekly", usedPercent = 40.0, remainingPercent = 60.0, resetsAtEpochMs = 40 * hour),
+                UsageMeter("gemini.3p-5h", "Third-party 5-hour", usedPercent = 0.0, remainingPercent = 100.0, resetsAtEpochMs = 5 * hour),
+                UsageMeter("gemini.3p-weekly", "Third-party weekly", usedPercent = 60.0, remainingPercent = 40.0, resetsAtEpochMs = 40 * hour)
+            )
+        )
+        val rates = PaceRates(12.0, mapOf("gemini:main" to 20.0, "gemini:3p" to 10.0))
+        val rows = widgetRows(listOf(section), nowMs = 0, rates = rates).filterIsInstance<WidgetRow.Meter>()
+        val googleWeekly = rows.single { it.meter.id == "gemini.gemini-weekly" }
+        val thirdPartyWeekly = rows.single { it.meter.id == "gemini.3p-weekly" }
+        // 60% / 20% = 3 windows -> 40h - 15h = 25h slack
+        assertEquals(3, googleWeekly.windowsNeeded)
+        assertEquals(25 * hour, googleWeekly.slackMs)
+        // 40% / 10% = 4 windows -> 40h - 20h = 20h slack
+        assertEquals(4, thirdPartyWeekly.windowsNeeded)
+        assertEquals(20 * hour, thirdPartyWeekly.slackMs)
     }
 }

@@ -195,10 +195,61 @@ public class PacingPlannerTest
                 new UsageMeter("openai.five_hour", "5-hour", RemainingPercent: 100.0, ResetsAtEpochMs: Now + Window),
                 new UsageMeter("openai.weekly", "Weekly", RemainingPercent: 48.0, ResetsAtEpochMs: weekly)
             });
-        var result = PacingPlanner.ForSection(section, Now, 12.0)!;
+        var result = PacingPlanner.ForSection(section, Now, PaceRates.Fixed(12.0))!;
         Assert.Equal(PaceKind.FiveAndWeekly, result.Kind);
         Assert.Equal(4, result.ExtraWindowsNeeded);
         Assert.Equal("Pace: need 4 windows, 10h slack", result.Line);
+    }
+
+    private static SoftwareSection ClaudeSection(double weeklyRemaining, long weeklyReset, IReadOnlyList<ManualResetCredit>? credits = null) => new(
+        SoftwareSectionId.Claude,
+        ProviderId.Claude,
+        ProviderStatus.Ok,
+        Meters: new[]
+        {
+            new UsageMeter(ClaudeMeterIds.FiveHour, "Session", RemainingPercent: 100.0, ResetsAtEpochMs: Now + Window),
+            new UsageMeter(ClaudeMeterIds.Weekly, "Weekly", RemainingPercent: weeklyRemaining, ResetsAtEpochMs: weeklyReset)
+        },
+        ManualResets: credits is null ? null : new ManualResets(credits.Count, credits));
+
+    [Fact]
+    public void ForSectionUsesLearnedRateForThatSection()
+    {
+        var rates = new PaceRates(12.0, new Dictionary<string, double> { ["claude"] = 24.0 });
+        var result = PacingPlanner.ForSection(ClaudeSection(48.0, Now + 30 * Hour), Now, rates)!;
+        Assert.Equal(24.0, result.PercentPerWindow, 6);
+        Assert.Equal(2, result.ExtraWindowsNeeded);
+    }
+
+    [Fact]
+    public void ForSectionFallsBackToManualWhenSectionNotLearned()
+    {
+        var rates = new PaceRates(12.0, new Dictionary<string, double> { ["codex"] = 24.0 });
+        var result = PacingPlanner.ForSection(ClaudeSection(48.0, Now + 30 * Hour), Now, rates)!;
+        Assert.Equal(12.0, result.PercentPerWindow, 6);
+        Assert.Equal(4, result.ExtraWindowsNeeded);
+    }
+
+    [Fact]
+    public void LearnedRateAboveManualRangeIsNotSquashed()
+    {
+        var rates = new PaceRates(12.0, new Dictionary<string, double> { ["claude"] = 40.0 });
+        var result = PacingPlanner.ForSection(ClaudeSection(80.0, Now + 30 * Hour), Now, rates)!;
+        Assert.Equal(40.0, result.PercentPerWindow, 6);
+        Assert.Equal(2, result.ExtraWindowsNeeded);
+    }
+
+    [Fact]
+    public void ManualResetWarningUsesLearnedRate()
+    {
+        // 100% at 12%/window needs 9 windows (45h), so a 30h expiry warns; at 25%/window it needs 4 (20h), so it doesn't.
+        var credits = new[] { new ManualResetCredit(Now + 30 * Hour, "available", "Full reset") };
+        var manualOnly = PacingPlanner.ForSection(ClaudeSection(48.0, Now + 30 * Hour, credits), Now, PaceRates.Fixed(12.0))!;
+        Assert.True(manualOnly.ManualList.Single().WillExpireUnused);
+        var learned = new PaceRates(12.0, new Dictionary<string, double> { ["claude"] = 25.0 });
+        var withLearned = PacingPlanner.ForSection(ClaudeSection(48.0, Now + 30 * Hour, credits), Now, learned)!;
+        Assert.False(withLearned.ManualList.Single().WillExpireUnused);
+        Assert.Equal(4, withLearned.ManualList.Single().WindowsNeeded);
     }
 
     [Fact]

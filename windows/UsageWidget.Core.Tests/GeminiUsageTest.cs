@@ -196,14 +196,15 @@ public class GeminiUsageTest
     }
 
     [Fact]
-    public void TrayIncludesGeminiPaceButOmitsExhaustedMeters()
+    public void TrayIncludesGeminiPaceAndVisibleExhaustedMeters()
     {
         var meters = GeminiUsageParser.Merge(F("production")).Select(m => m.Id.EndsWith("weekly") ? m with { UsedPercent = 100, RemainingPercent = 0 } : m).ToList();
         var snapshot = new UsageSnapshot(Now, Providers: new[] { new ProviderSnapshot("gemini", "Gemini", "OK", Meters: meters) });
         var lines = GlanceUsage.From(snapshot, Now).Lines;
-        Assert.Single(lines);
-        Assert.Equal("Gemini 5-hour", lines[0].Label);
+        Assert.Equal(new[] { "Gemini 5-hour", "Gemini weekly" }, lines.Select(line => line.Label));
         Assert.NotNull(lines[0].ExpectedUsedPercent);
+        Assert.Equal(100, lines[1].UsedPercent);
+        Assert.Empty(GlanceUsage.From(snapshot, Now, onlyUsageRemaining: true).Lines);
     }
 
     [Fact]
@@ -296,5 +297,43 @@ public class GeminiUsageTest
             """;
         var ids = GeminiUsageParser.Merge(json).Select(m => m.Id).ToArray();
         Assert.Equal(new[] { "gemini.gemini-5h", "gemini.gemini-weekly", "gemini.3p-5h", "gemini.3p-weekly" }, ids);
+    }
+
+    [Fact]
+    public void AicodeUntouchedPoolsKeepBarWithoutSlidingResetAndSkipDisabled()
+    {
+        var nowSec = Now / 1000;
+        var fiveHSec = nowSec + GeminiUsageParser.FiveHours / 1000;
+        var weekSec = nowSec + GeminiUsageParser.Week / 1000;
+        var raw = $$"""
+            [[[null,[
+              [[["gemini-5h","5h","5h",1.0,null,["{{fiveHSec}}"],"untouched"],["gemini-weekly","Weekly","weekly",1.0,null,["{{weekSec}}"],"untouched"]],"Gemini Models",""],
+              [[["3p-weekly","Weekly","weekly",0,null,["{{weekSec - 1000}}"],"hit"],["3p-5h","5h","5h",0,null,["{{fiveHSec - 1000}}"],"disabled",1]],"Claude and GPT models",""]
+            ]]]]
+            """;
+        var meters = GeminiUsageParser.Merge(Now, GeminiUsageParser.AicodeSummary(raw));
+        Assert.Equal(new[] { "gemini.gemini-5h", "gemini.gemini-weekly", "gemini.3p-weekly" }, meters.Select(m => m.Id).ToArray());
+        Assert.All(meters.Where(m => m.Id.StartsWith("gemini.gemini-")), m =>
+        {
+            Assert.Equal(100, m.RemainingPercent);
+            Assert.Null(m.ResetsAtEpochMs);
+        });
+    }
+
+    [Fact]
+    public void Aicode403SetsReauthNoticeOnSnapshotAndSection()
+    {
+        var client = new GeminiQuotaClient(
+            (_, method, _, _) => new(200, method == "loadCodeAssist" ? F("plan") : F("other-pools")),
+            aicode: () => new(403, "{}"),
+            now: () => Now);
+        var snapshot = client.Fetch();
+        Assert.NotNull(snapshot);
+        Assert.True(client.NeedsAicodeScope);
+        Assert.Equal(GeminiUsageParser.ReauthNotice, snapshot!.Notice);
+
+        var usage = new UsageSnapshot(Now, Providers: new[] { snapshot });
+        var section = UsageSections.From(usage, Now).Single(s => s.Id == SoftwareSectionId.Gemini);
+        Assert.Equal(GeminiUsageParser.ReauthNotice, section.Notice);
     }
 }

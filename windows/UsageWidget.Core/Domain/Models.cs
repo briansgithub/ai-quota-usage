@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace UsageWidget;
 
 public enum ProviderId
@@ -93,10 +95,11 @@ public sealed record UsageMeter(
     /// window, or any spent window when "keep reset times" is on). Only its reset time is shown.
     /// Never persisted.
     /// </summary>
-    [System.Text.Json.Serialization.JsonIgnore]
+    [JsonIgnore]
     public bool SpentShortWindow { get; init; }
 
     public bool IsCapBar => BarKind == MeterBarKind.Cap;
+
 
     public int? DisplayUsedPercent =>
         UsedPercent is { } u ? Percent.Round(u)
@@ -149,6 +152,15 @@ public sealed record ManualResets(
     public bool IsPresent =>
         AvailableCount > 0 || CreditList.Any(c => c.IsAvailable);
 
+    public int AvailableCreditCount =>
+        AvailableCount > 0 ? AvailableCount : CreditList.Count(c => c.IsAvailable);
+
+    public IReadOnlyList<long> AvailableExpiryTimes() =>
+        CreditList.Where(c => c.IsAvailable && c.ExpiresAtEpochMs.HasValue)
+            .Select(c => c.ExpiresAtEpochMs!.Value)
+            .OrderBy(ms => ms)
+            .ToList();
+
     public string? DisplayLine()
     {
         if (!IsPresent) return null;
@@ -177,7 +189,8 @@ public sealed record ProviderSnapshot(
     string? PlanLabel = null,
     IReadOnlyList<UsageMeter>? Meters = null,
     ManualResets? ManualResets = null,
-    string? DiagnosticJson = null)
+    string? DiagnosticJson = null,
+    string? Notice = null)
 {
     public IReadOnlyList<UsageMeter> MeterList => Meters ?? Array.Empty<UsageMeter>();
     public ProviderId ProviderId => ProviderIds.FromWire(Id);

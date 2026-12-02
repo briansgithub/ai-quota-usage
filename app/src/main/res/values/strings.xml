@@ -16,6 +16,8 @@
     <string name="notification_channel_pacing_name">Pacing alerts</string>
     <string name="notification_channel_pacing_description">Reminders to start a 5-hour window and warnings when weekly usage would be left unused.</string>
     <string name="notify_usage_restored">Notify when usage comes back</string>
+    <string name="notify_global_resets">Notify on unexpected global resets</string>
+    <string name="notify_new_manual_resets">Notify when new manual resets are granted</string>
     <string name="notify_pacing_reminders">Pacing reminders to start a 5-hour window</string>
     <string name="notify_pacing_missed">Missed-window and unused-usage alerts</string>
     <string name="quiet_hours">Quiet hours (11 PM–8 AM New York)</string>
@@ -40,5 +42,7 @@
     <string name="show_on_demand_cursor">Cursor</string>
     <string name="show_on_demand_grok">Grok Bot</string>
     <string name="widget_reset_due">due</string>
+    <!-- Quiet separator between values on one widget line, e.g. "Wed 1 PM · 1d 15h". -->
+    <string name="widget_delimiter">·</string>
     <string name="next_refresh_countdown">Next refresh · %1$s</string>
 </resources>

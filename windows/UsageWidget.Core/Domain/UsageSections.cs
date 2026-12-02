@@ -9,7 +9,8 @@ public sealed record SoftwareSection(
     IReadOnlyList<UsageMeter>? Meters = null,
     SectionHealth? Health = null,
     StaleView? Stale = null,
-    ManualResets? ManualResets = null)
+    ManualResets? ManualResets = null,
+    string? Notice = null)
 {
     public IReadOnlyList<UsageMeter> MeterList => Meters ?? Array.Empty<UsageMeter>();
     public SectionHealth HealthValue => Health ?? new SectionHealth(Id.Wire());
@@ -79,7 +80,8 @@ public static class UsageSections
             stale.ShortReason ?? gemini?.Error,
             sourceMeters,
             health,
-            stale);
+            stale,
+            Notice: status == ProviderStatus.Ok ? gemini?.Notice : null);
     }
 
     private static SoftwareSection CursorSection(ProviderSnapshot? cursor, SectionHealth health, long nowMs)

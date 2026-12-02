@@ -130,6 +130,22 @@ fun DiagnosticsScreen(
                     }
                 )
                 SettingSwitch(
+                    label = stringResource(R.string.notify_global_resets),
+                    checked = alerts.notifyGlobalResets,
+                    onCheckedChange = { enabled ->
+                        viewModel.setNotifyGlobalResets(enabled)
+                        onNotificationsToggled(viewModel.wantsNotificationPermission())
+                    }
+                )
+                SettingSwitch(
+                    label = stringResource(R.string.notify_new_manual_resets),
+                    checked = alerts.notifyNewManualResets,
+                    onCheckedChange = { enabled ->
+                        viewModel.setNotifyNewManualResets(enabled)
+                        onNotificationsToggled(viewModel.wantsNotificationPermission())
+                    }
+                )
+                SettingSwitch(
                     label = stringResource(R.string.notify_pacing_reminders),
                     checked = alerts.notifyPacingReminders,
                     onCheckedChange = { enabled ->

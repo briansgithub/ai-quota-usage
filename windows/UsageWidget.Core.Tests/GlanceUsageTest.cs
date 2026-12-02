@@ -6,7 +6,7 @@ namespace UsageWidget.Tests;
 public class GlanceUsageTest
 {
     [Fact]
-    public void ListsUsedPercentsAndDropsFullQuotas()
+    public void ListsUsedPercentsIncludingFullQuotasWhenVisible()
     {
         var snap = Snapshot(
             cursor: new[]
@@ -24,9 +24,9 @@ public class GlanceUsageTest
         var glance = GlanceUsage.From(snap, 1);
         Assert.Equal(new[]
         {
-            "Cursor Models", "Grok Bot", "Codex 5-hour", "Codex Weekly"
+            "Cursor Models", "Cursor Other", "Grok Bot", "Codex 5-hour", "Codex Weekly"
         }, glance.Lines.Select(l => l.Label).ToArray());
-        Assert.Equal(new[] { 17, 65, 40, 12 }, glance.Lines.Select(l => l.UsedPercent).ToArray());
+        Assert.Equal(new[] { 17, 100, 65, 40, 12 }, glance.Lines.Select(l => l.UsedPercent).ToArray());
         Assert.True(glance.Lines.All(l => l.ExpectedUsedPercent is null));
         Assert.True(glance.Lines.All(l => l.GroupTitle is null));
         Assert.Null(glance.EmptyMessage);
@@ -57,9 +57,9 @@ public class GlanceUsageTest
         Assert.Equal(
             new[]
             {
-                LimitKind.Long.Title(),
-                LimitKind.Long.Title(),
-                LimitKind.Short.Title()
+                "Weekly",
+                "Weekly",
+                "5h"
             },
             glance.Lines.Select(l => l.GroupTitle).ToArray());
     }
@@ -81,7 +81,7 @@ public class GlanceUsageTest
     }
 
     [Fact]
-    public void FullGrokBotStaysOnTheGlance()
+    public void FullBarsStayVisibleWithOnDemandDisabled()
     {
         var snap = Snapshot(
             cursor: new[]
@@ -97,20 +97,20 @@ public class GlanceUsageTest
                 new UsageMeter("openai.weekly", "Weekly", UsedPercent: 85, RemainingPercent: 15)
             });
         var glance = GlanceUsage.From(snap, 1, showCursorOnDemand: false, showGrokOnDemand: false);
-        Assert.Equal(new[] { "Cursor Models", "Grok Bot", "Codex Weekly" }, glance.Lines.Select(l => l.Label).ToArray());
+        Assert.Equal(new[] { "Cursor Models", "Cursor Other", "Grok Bot", "Codex 5-hour", "Codex Weekly" }, glance.Lines.Select(l => l.Label).ToArray());
         Assert.Equal(100, glance.Lines.Single(l => l.Label == "Grok Bot").UsedPercent);
     }
 
     [Fact]
-    public void AllFullShowsSingleLine()
+    public void AllFullShowsSingleLineWhenUsageLeftIsEnabled()
     {
         var snap = Snapshot(
             cursor: new[] { new UsageMeter("cursor.models", "Cursor Models", UsedPercent: 100, RemainingPercent: 0) },
             openai: new[] { new UsageMeter("openai.weekly", "Weekly", UsedPercent: 100, RemainingPercent: 0) });
-        var glance = GlanceUsage.From(snap, 1);
+        var glance = GlanceUsage.From(snap, 1, onlyUsageRemaining: true);
         Assert.True(glance.IsEmpty);
-        Assert.Equal("All quotas at 100% used", glance.EmptyMessage);
-        Assert.Equal("All quotas at 100% used", GlanceUsage.Tooltip(glance));
+        Assert.Equal("No visible limits", glance.EmptyMessage);
+        Assert.Equal("No visible limits", GlanceUsage.Tooltip(glance));
     }
 
     [Fact]
@@ -164,11 +164,54 @@ public class GlanceUsageTest
             },
             openai: Array.Empty<UsageMeter>());
         var glance = GlanceUsage.From(snap, 1);
-        Assert.Equal(new[] { "Cursor On-demand", "Grok Bot", "Grok On-demand" }, glance.Lines.Select(l => l.Label).ToArray());
-        Assert.Equal(new[] { 100, 10, 25 }, glance.Lines.Select(l => l.UsedPercent).ToArray());
+        Assert.Equal(new[] { "Cursor Models", "Cursor On-demand", "Grok Bot", "Grok On-demand" }, glance.Lines.Select(l => l.Label).ToArray());
+        Assert.Equal(new[] { 100, 100, 10, 25 }, glance.Lines.Select(l => l.UsedPercent).ToArray());
         Assert.True(glance.Lines.Single(l => l.Label == "Cursor On-demand").IsCapBar);
         Assert.True(glance.Lines.Where(l => l.IsCapBar).All(l => l.ExpectedUsedPercent is null));
         Assert.Contains("25%", GlanceUsage.Tooltip(glance));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void UsesTheSameBarsAndOrderAsTheMiniPanel(bool groupByLimit, bool onlyUsageRemaining)
+    {
+        var settings = new AppSettings(new MemorySettingsStore())
+        {
+            ShowCursorOnDemand = false,
+            ShowGrokOnDemand = false,
+            GroupByLimit = groupByLimit,
+            OnlyUsageRemaining = onlyUsageRemaining
+        };
+        settings.MoveWidgetSection(SoftwareSectionId.Codex, -1);
+        settings.MoveWidgetSection(SoftwareSectionId.Codex, -1);
+        settings.SetWidgetBarVisible("cursor.other", false);
+        var snapshot = Snapshot(
+            cursor: new[]
+            {
+                new UsageMeter("cursor.models", "Cursor Models", UsedPercent: 17),
+                new UsageMeter("cursor.other", "Other Models", UsedPercent: 56),
+                new UsageMeter("cursor.on_demand", "On-demand", UsedPercent: 4, BarKind: MeterBarKind.Cap),
+                new UsageMeter("cursor.grok_bot", "Grok Bot", UsedPercent: 100),
+                new UsageMeter("cursor.grok_on_demand", "On-demand", UsedPercent: 10, BarKind: MeterBarKind.Cap)
+            },
+            openai: new[]
+            {
+                new UsageMeter("openai.five_hour", "5-hour", UsedPercent: 100, ResetsAtEpochMs: PacingPolicy.WindowMs),
+                new UsageMeter("openai.weekly", "Weekly", UsedPercent: 30)
+            });
+        var display = settings.WidgetDisplayValue();
+        var rates = settings.PaceRatesValue();
+        var mini = WidgetRows.For(snapshot, display, rates, 1).OfType<WidgetRow.Meter>().ToArray();
+        var hover = GlanceUsage.From(snapshot, 1, display, rates).Lines;
+
+        Assert.Equal(mini.Select(row => GlanceUsage.Label(row.Section, row.Value)), hover.Select(line => line.Label));
+        Assert.Equal(mini.Select(row => row.Value.DisplayUsedPercent), hover.Select(line => (int?)line.UsedPercent));
+        Assert.Equal("Codex " + (groupByLimit || onlyUsageRemaining ? "Weekly" : "5-hour"), hover[0].Label);
+        Assert.DoesNotContain(hover, line => line.Label.Contains("On-demand") || line.Label == "Cursor Other");
+        Assert.Equal(!onlyUsageRemaining, hover.Any(line => line.Label == "Grok Bot"));
     }
 
     private static UsageSnapshot Snapshot(UsageMeter[] cursor, UsageMeter[] openai) => new(

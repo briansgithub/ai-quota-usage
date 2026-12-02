@@ -251,7 +251,8 @@ public static class SnapshotMerger
             planLabel ?? thisRound?.PlanLabel ?? previous?.PlanLabel,
             meters,
             manualResets,
-            diagnosticJson);
+            diagnosticJson,
+            result is ProviderResult.Success ? thisRound?.Notice : null);
     }
 
     private static string KotlinStatus(ProviderStatus s) => s switch

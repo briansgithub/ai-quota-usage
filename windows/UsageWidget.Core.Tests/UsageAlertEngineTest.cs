@@ -128,6 +128,83 @@ public class UsageAlertEngineTest
         Assert.Contains(plan.Alerts, a => a.DedupeKey.StartsWith("pace-expire:"));
     }
 
+    [Fact]
+    public void GlobalResetAlertsWhenAnyModelReturnsTo100BeforeScheduledReset()
+    {
+        var scheduled = Now + 24 * Hour;
+        var previous = new UsageSnapshot(Now - Hour, Providers: new[]
+        {
+            new ProviderSnapshot("gemini", "Gemini", "OK", Meters: new[]
+            {
+                new UsageMeter("gemini.gemini-5h", "Gemini 5-hour", UsedPercent: 40, RemainingPercent: 60, ResetsAtEpochMs: scheduled)
+            }),
+            new ProviderSnapshot("openai", "ChatGPT / Codex", "OK", Meters: new[]
+            {
+                new UsageMeter("openai.weekly", "Weekly", UsedPercent: 10, RemainingPercent: 90, ResetsAtEpochMs: scheduled)
+            })
+        });
+        var current = new UsageSnapshot(Now, Providers: new[]
+        {
+            new ProviderSnapshot("gemini", "Gemini", "OK", Meters: new[]
+            {
+                new UsageMeter("gemini.gemini-5h", "Gemini 5-hour", UsedPercent: 0, RemainingPercent: 100, ResetsAtEpochMs: scheduled + 5 * Hour)
+            }),
+            new ProviderSnapshot("openai", "ChatGPT / Codex", "OK", Meters: new[]
+            {
+                new UsageMeter("openai.weekly", "Weekly", UsedPercent: 0, RemainingPercent: 100, ResetsAtEpochMs: scheduled + 7 * 24 * Hour)
+            })
+        });
+
+        var plan = UsageAlertEngine.Evaluate(previous, current, Now, Prefs, Array.Empty<string>());
+        var globals = plan.Alerts.Where(a => a.DedupeKey.StartsWith("global-reset:")).ToList();
+        Assert.Equal(2, globals.Count);
+        Assert.Contains(globals, a => a.Title == "Global reset: Gemini 5-hour");
+        Assert.Contains(globals, a => a.Title == "Global reset: Codex Weekly");
+
+        var disabled = UsageAlertEngine.Evaluate(previous, current, Now, Prefs with { NotifyGlobalResets = false }, Array.Empty<string>());
+        Assert.DoesNotContain(disabled.Alerts, a => a.DedupeKey.StartsWith("global-reset:"));
+
+        var withManualPrev = previous with
+        {
+            Providers = previous.ProviderList.Select(p => p.Id == "openai" ? p with { ManualResets = new ManualResets(1) } : p).ToList()
+        };
+        var withManualCurr = current with
+        {
+            Providers = current.ProviderList.Select(p => p.Id == "openai" ? p with { ManualResets = new ManualResets(0) } : p).ToList()
+        };
+        var manualPlan = UsageAlertEngine.Evaluate(withManualPrev, withManualCurr, Now, Prefs, Array.Empty<string>());
+        Assert.DoesNotContain(manualPlan.Alerts, a => a.DedupeKey.StartsWith("global-reset:openai."));
+
+        var atScheduled = UsageAlertEngine.Evaluate(previous, current, scheduled, Prefs, Array.Empty<string>());
+        Assert.DoesNotContain(atScheduled.Alerts, a => a.DedupeKey.StartsWith("global-reset:"));
+    }
+
+    [Fact]
+    public void NewManualResetGrantAlertsWhenAddedForAnyModel()
+    {
+        var previous = OpenaiSnapshot(Now - Hour, 50.0, Now + 2 * Hour, 40.0, Now + 40 * Hour);
+        var expiry = Now + 30 * 24 * Hour;
+        var openai = previous.ProviderList[0] with
+        {
+            ManualResets = new ManualResets(1, new[] { new ManualResetCredit(expiry, "available", "Full reset (Weekly + 5 hr)") })
+        };
+        var current = previous with { FetchedAtEpochMs = Now, Providers = new[] { openai } };
+
+        var first = UsageAlertEngine.Evaluate(previous, current, Now, Prefs, Array.Empty<string>());
+        var granted = Assert.Single(first.Alerts, a => a.DedupeKey.StartsWith("manual-reset-granted:"));
+        Assert.Equal("New Codex manual reset", granted.Title);
+        Assert.Contains("Full reset (Weekly + 5 hr)", granted.Body);
+
+        var deduped = UsageAlertEngine.Evaluate(previous, current, Now, Prefs, first.NewSeenKeys);
+        Assert.DoesNotContain(deduped.Alerts, a => a.DedupeKey.StartsWith("manual-reset-granted:"));
+
+        var disabled = UsageAlertEngine.Evaluate(previous, current, Now, Prefs with { NotifyNewManualResets = false }, Array.Empty<string>());
+        Assert.DoesNotContain(disabled.Alerts, a => a.DedupeKey.StartsWith("manual-reset-granted:"));
+
+        var initial = UsageAlertEngine.Evaluate(UsageSnapshot.Empty(Now - Hour), current, Now, Prefs, Array.Empty<string>());
+        Assert.DoesNotContain(initial.Alerts, a => a.DedupeKey.StartsWith("manual-reset-granted:"));
+    }
+
     private static UsageSnapshot OpenaiSnapshot(long fetchedAt, double fiveRemaining, long fiveReset, double weeklyRemaining, long weeklyReset) => new(
         fetchedAt,
         Providers: new[]
