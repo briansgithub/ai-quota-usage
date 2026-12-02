@@ -2,6 +2,7 @@ package com.usagewidget.widget
 
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
@@ -19,6 +20,7 @@ import androidx.glance.LocalSize
 import androidx.glance.currentState
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.AndroidRemoteViews
+import androidx.glance.appwidget.CircularProgressIndicator
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
@@ -33,6 +35,7 @@ import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.glance.background
 import androidx.glance.color.ColorProvider
 import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
 import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
@@ -88,10 +91,15 @@ class UsageGlanceWidget : GlanceAppWidget() {
         provideContent {
             val prefs = currentState<Preferences>()
             prefs[WidgetGlanceState.PUSHED_AT] // read so each push (settings change) recomposes
-            val snapshot = WidgetGlanceState.snapshotOf(prefs)
-                ?: UsageRepository.get(LocalContext.current).snapshot.value
+            val repository = UsageRepository.get(LocalContext.current)
+            val snapshot = WidgetGlanceState.snapshotOf(prefs) ?: repository.snapshot.value
+            val refreshing = WidgetGlanceState.showsSpinner(
+                WidgetGlanceState.refreshingSince(prefs),
+                System.currentTimeMillis(),
+                repository.refreshing.value
+            )
             GlanceTheme {
-                WidgetContent(snapshot)
+                WidgetContent(snapshot, refreshing)
             }
         }
     }
@@ -107,7 +115,7 @@ private val Orange = ColorProvider(Color(0xFFFF8A65), Color(0xFFFF8A65))
 private val Bright = ColorProvider(Color(0xFFF5F5F5), Color(0xFFF5F5F5))
 
 @Composable
-private fun WidgetContent(snapshot: UsageSnapshot) {
+private fun WidgetContent(snapshot: UsageSnapshot, refreshing: Boolean = false) {
     val context = LocalContext.current
     val size = LocalSize.current
     val compact = size.height < 160.dp
@@ -136,8 +144,16 @@ private fun WidgetContent(snapshot: UsageSnapshot) {
         ) {
             Text("Quota used", style = TextStyle(color = Muted, fontSize = 12.sp))
             Spacer(GlanceModifier.defaultWeight())
-            Image(ImageProvider(R.drawable.ic_widget_refresh), "Refresh",
-                GlanceModifier.size(32.dp).clickable(actionRunCallback<RefreshAction>()).padding(7.dp))
+            if (refreshing) {
+                // Indeterminate ProgressBar in the refresh button's place: the launcher animates
+                // it by itself, so it keeps spinning without further updates from the app.
+                Box(GlanceModifier.size(32.dp).padding(8.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(modifier = GlanceModifier.size(16.dp), color = Muted)
+                }
+            } else {
+                Image(ImageProvider(R.drawable.ic_widget_refresh), "Refresh",
+                    GlanceModifier.size(32.dp).clickable(actionRunCallback<RefreshAction>()).padding(7.dp))
+            }
             Image(ImageProvider(R.drawable.ic_widget_settings), "Widget settings",
                 GlanceModifier.size(32.dp).clickable(openSettings).padding(7.dp))
         }
@@ -506,5 +522,8 @@ class RefreshAction : ActionCallback {
     ) {
         // Not refresh() here: a slow fetch inside this broadcast got the app ANR-killed.
         UsageRefreshWorker.enqueueExpedited(context)
+        // Spinner at once, before the worker starts; quick (a state write and a redraw).
+        runCatching { WidgetPublisher.showRefreshing(context) }
+            .onFailure { Log.w(WidgetPublisher.TAG, "widget spinner on tap failed", it) }
     }
 }

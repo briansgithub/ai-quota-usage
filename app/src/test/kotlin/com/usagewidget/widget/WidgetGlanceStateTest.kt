@@ -9,7 +9,10 @@ import com.usagewidget.domain.SoftwareSectionId
 import com.usagewidget.domain.UsageMeter
 import com.usagewidget.domain.UsageSections
 import com.usagewidget.domain.UsageSnapshot
+import androidx.datastore.preferences.core.mutablePreferencesOf
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -84,5 +87,81 @@ class WidgetGlanceStateTest {
         assertEquals("updated 3m ago", updatedAgoLabel(snapshot, sections, fetched, compact = false))
         assertEquals("3m ago", updatedAgoLabel(snapshot, sections, fetched, compact = true))
         assertTrue(updatedAgoLabel(snapshot, sections, fetched, compact = false).contains("ago"))
+    }
+
+    @Test
+    fun spinnerStartsWithARefreshAndStopsWhenItEnds() {
+        val prefs = mutablePreferencesOf()
+        assertFalse(WidgetGlanceState.showsSpinner(WidgetGlanceState.refreshingSince(prefs), 1_000L, false))
+        WidgetGlanceState.setRefreshing(prefs, true, 1_000L)
+        assertTrue(WidgetGlanceState.showsSpinner(WidgetGlanceState.refreshingSince(prefs), 5_000L, true))
+        WidgetGlanceState.setRefreshing(prefs, false, 6_000L)
+        assertFalse(WidgetGlanceState.showsSpinner(WidgetGlanceState.refreshingSince(prefs), 6_000L, false))
+        assertNull(WidgetGlanceState.expireSpinner(prefs, 6_000L, false))
+    }
+
+    @Test
+    fun aTapWaitingForItsWorkerSpinsUntilTheOrphanCap() {
+        val since = 1_000L
+        val cap = WidgetGlanceState.ORPHANED_SPINNER_MAX_MS
+        assertTrue(WidgetGlanceState.showsSpinner(since, since + cap - 1, refreshLive = false))
+        assertFalse(WidgetGlanceState.showsSpinner(since, since + cap, refreshLive = false))
+    }
+
+    @Test
+    fun aRunningRefreshKeepsSpinningPastTheOrphanCapButNotPastTheHardCap() {
+        val since = 1_000L
+        assertTrue(WidgetGlanceState.showsSpinner(since, since + WidgetGlanceState.ORPHANED_SPINNER_MAX_MS, true))
+        assertTrue(WidgetGlanceState.showsSpinner(since, since + WidgetGlanceState.SPINNER_MAX_MS - 1, true))
+        assertFalse(WidgetGlanceState.showsSpinner(since, since + WidgetGlanceState.SPINNER_MAX_MS, true))
+    }
+
+    @Test
+    fun aRefreshThatDiedWithItsProcessIsClearedAfterTheOrphanCap() {
+        val prefs = mutablePreferencesOf()
+        WidgetGlanceState.setRefreshing(prefs, true, 1_000L)
+        // Still young: kept, with a re-check due at the orphan cap.
+        assertEquals(
+            1_000L + WidgetGlanceState.ORPHANED_SPINNER_MAX_MS,
+            WidgetGlanceState.expireSpinner(prefs, 30_000L, refreshLive = false)
+        )
+        assertEquals(1_000L, WidgetGlanceState.refreshingSince(prefs))
+        // A fresh process (no live refresh) past the cap clears the stale flag.
+        assertNull(WidgetGlanceState.expireSpinner(prefs, 1_000L + WidgetGlanceState.ORPHANED_SPINNER_MAX_MS, false))
+        assertEquals(0L, WidgetGlanceState.refreshingSince(prefs))
+    }
+
+    @Test
+    fun aLiveRefreshIsCheckedAtTheOrphanCapThenAtTheHardCap() {
+        val prefs = mutablePreferencesOf()
+        WidgetGlanceState.setRefreshing(prefs, true, 1_000L)
+        // Its process may still die, so the first check comes at the orphan cap.
+        assertEquals(
+            1_000L + WidgetGlanceState.ORPHANED_SPINNER_MAX_MS,
+            WidgetGlanceState.expireSpinner(prefs, 2_000L, refreshLive = true)
+        )
+        assertEquals(
+            1_000L + WidgetGlanceState.SPINNER_MAX_MS,
+            WidgetGlanceState.expireSpinner(prefs, 70_000L, refreshLive = true)
+        )
+        assertNull(WidgetGlanceState.expireSpinner(prefs, 1_000L + WidgetGlanceState.SPINNER_MAX_MS, true))
+        assertEquals(0L, WidgetGlanceState.refreshingSince(prefs))
+    }
+
+    @Test
+    fun aClockSetBackwardsDoesNotLeaveTheSpinnerStuck() {
+        val prefs = mutablePreferencesOf()
+        WidgetGlanceState.setRefreshing(prefs, true, 10_000L)
+        assertNull(WidgetGlanceState.expireSpinner(prefs, 5_000L, refreshLive = true))
+        assertEquals(0L, WidgetGlanceState.refreshingSince(prefs))
+    }
+
+    @Test
+    fun eachSpinnerChangeMakesTheWidgetRedraw() {
+        val prefs = mutablePreferencesOf()
+        WidgetGlanceState.setRefreshing(prefs, true, 1_000L)
+        val first = prefs[WidgetGlanceState.PUSHED_AT]
+        WidgetGlanceState.setRefreshing(prefs, false, 2_000L)
+        assertNotEquals(first, prefs[WidgetGlanceState.PUSHED_AT])
     }
 }
