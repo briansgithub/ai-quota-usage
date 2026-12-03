@@ -447,6 +447,7 @@ public static class UsageAlertEngine
 
         if (prefs.NotifyPacingMissed &&
             result.Kind == PaceKind.FiveAndWeekly &&
+            result.WeeklyRemaining > 0.0 &&
             (result.Urgency is PaceUrgency.Critical or PaceUrgency.Impossible) &&
             !result.MissedWindow)
         {

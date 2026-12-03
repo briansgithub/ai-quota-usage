@@ -205,6 +205,57 @@ public class UsageAlertEngineTest
         Assert.DoesNotContain(initial.Alerts, a => a.DedupeKey.StartsWith("manual-reset-granted:"));
     }
 
+    [Fact]
+    public void SlackAlertRequiresKnownWeeklyRemaining()
+    {
+        var missing = ClaudeSlackPlan();
+        var unknown = ClaudeSlackPlan(new UsageMeter("claude.weekly", "Weekly", ResetsAtEpochMs: Now + Hour));
+
+        foreach (var plan in new[] { missing, unknown })
+        {
+            Assert.DoesNotContain(plan.Alerts, a => a.DedupeKey.StartsWith("pace-critical:"));
+            Assert.DoesNotContain(plan.NewSeenKeys, k => k.StartsWith("pace-critical:"));
+        }
+    }
+
+    [Fact]
+    public void SlackAlertSkipsDepletedWeeklyQuota()
+    {
+        var plan = ClaudeSlackPlan(
+            new UsageMeter("claude.five_hour", "Session", RemainingPercent: 0.0, ResetsAtEpochMs: Now + 5 * Hour),
+            new UsageMeter("claude.weekly", "Weekly", RemainingPercent: 0.0, ResetsAtEpochMs: Now + Hour));
+
+        Assert.DoesNotContain(plan.Alerts, a => a.DedupeKey.StartsWith("pace-critical:"));
+        Assert.DoesNotContain(plan.NewSeenKeys, k => k.StartsWith("pace-critical:"));
+    }
+
+    [Fact]
+    public void SlackAlertPostsWithPositiveWeeklyQuotaEvenWithoutSessionData()
+    {
+        var plan = ClaudeSlackPlan(new UsageMeter("claude.weekly", "Weekly", UsedPercent: 88.0, ResetsAtEpochMs: Now + Hour));
+
+        var alert = Assert.Single(plan.Alerts, a => a.DedupeKey.StartsWith("pace-critical:"));
+        Assert.Contains(alert.DedupeKey, plan.NewSeenKeys);
+    }
+
+    [Fact]
+    public void SlackAlertDoesNotUseOpusQuotaForClaudeSharedLimit()
+    {
+        var plan = ClaudeSlackPlan(
+            new UsageMeter("claude.weekly", "Weekly", RemainingPercent: 0.0, ResetsAtEpochMs: Now + Hour),
+            new UsageMeter("claude.weekly_opus", "Weekly Opus", RemainingPercent: 12.0, ResetsAtEpochMs: Now + Hour));
+
+        Assert.DoesNotContain(plan.Alerts, a => a.DedupeKey.StartsWith("pace-critical:"));
+    }
+
+    private static UsageAlertPlan ClaudeSlackPlan(params UsageMeter[] meters)
+    {
+        var current = new UsageSnapshot(
+            Now,
+            Providers: new[] { new ProviderSnapshot("claude", "Claude", "OK", Meters: meters) });
+        return UsageAlertEngine.Evaluate(current, current, Now, Prefs, Array.Empty<string>());
+    }
+
     private static UsageSnapshot OpenaiSnapshot(long fetchedAt, double fiveRemaining, long fiveReset, double weeklyRemaining, long weeklyReset) => new(
         fetchedAt,
         Providers: new[]
