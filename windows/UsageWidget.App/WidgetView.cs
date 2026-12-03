@@ -9,9 +9,10 @@ namespace UsageWidget.App;
 
 /// <summary>
 /// Draws <see cref="WidgetRows"/> the way the Android home-screen widget does: group and software
-/// headings, one line per bar (title, optional weekly slack, used %), a thin pace bar, a compact
-/// reset caption under a run of bars, manual / plan resets, and sign-in rows. Used by the mini
-/// panel and the dashboard's widget preview, so the two always match.
+/// headings, one line per bar (title, optional weekly slack with its 5-hour window count, used %), a
+/// thin pace bar, a one-line reset caption under a run of bars (<c>Wed 1 PM · 1d 15h · [1] 12/10</c>),
+/// plan resets, and sign-in or notice rows. Used by the mini panel and the dashboard's widget
+/// preview, so the two always match.
 /// </summary>
 internal static class WidgetView
 {
@@ -61,7 +62,7 @@ internal static class WidgetView
         line.Children.Add(pct);
         if (row.SlackMs is { } inlineValue && inlineSlack)
         {
-            var slack = SlackLabel(inlineValue);
+            var slack = SlackLabel(inlineValue, row.WindowsNeeded);
             slack.Margin = new Thickness(6, 0, 8, 0);
             slack.VerticalAlignment = VerticalAlignment.Center;
             DockPanel.SetDock(slack, Dock.Right);
@@ -80,36 +81,54 @@ internal static class WidgetView
         col.Children.Add(bar);
         if (row.SlackMs is { } belowValue && !inlineSlack)
         {
-            var slack = SlackLabel(belowValue);
+            var slack = SlackLabel(belowValue, row.WindowsNeeded);
             slack.Margin = new Thickness(0, 2, 0, 0);
             col.Children.Add(slack);
         }
         return Indented(col, row.Indented);
     }
 
-    private static TextBlock SlackLabel(long slackMs)
+    /// <summary><c>2 windows · 12h slack</c>: orange when critical, amber when tight, muted otherwise.</summary>
+    private static TextBlock SlackLabel(long slackMs, int? windowsNeeded)
     {
-        var label = slackMs < 0 ? "short" : "slack";
-        var brush = slackMs <= PacingPolicy.CriticalSlackMs ? Theme.ImminentBrush
+        var brush = slackMs <= PacingPolicy.CriticalSlackMs ? Theme.WidgetOrangeBrush
             : slackMs <= PacingPolicy.TightSlackMs ? Theme.AmberBrush
             : Theme.MutedBrush;
-        return Ui.T($"{NyTime.FormatDuration(slackMs)} {label}", brush, 11, wrap: TextWrapping.NoWrap);
+        return Ui.T(PacingPlanner.FormatSlackWithWindows(slackMs, windowsNeeded), brush, 11, wrap: TextWrapping.NoWrap);
     }
 
+    /// <summary>
+    /// One line, as the Android widget's reset caption: muted <c>Wed 1 PM</c>, a dim <c>·</c>, the live
+    /// countdown (urgency color, bold unless more than two days out, larger when imminent, <c>due</c>
+    /// once passed), then a dim <c>·</c> and any manual-reset credits, trimmed first if space is short.
+    /// </summary>
     private static FrameworkElement ResetCaption(WidgetRow.Reset row, long nowMs)
     {
         var urgency = ResetEmphasis.Of(row.At, nowMs);
-        var time = NyTime.FormatResetTime(row.At);
-        var tb = new TextBlock { TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Segoe UI") };
-        tb.Inlines.Add(new Run(row.Label is { } label ? $"{label} {time}" : time) { Foreground = Theme.MutedBrush, FontSize = 11 });
-        tb.Inlines.Add(new Run($"  {NyTime.FormatResetRelative(row.At, nowMs)}")
+        var tb = new TextBlock
         {
-            Foreground = Theme.ResetBrush(urgency),
+            TextWrapping = TextWrapping.NoWrap,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            FontFamily = new FontFamily("Segoe UI")
+        };
+        tb.Inlines.Add(new Run(row.Title) { Foreground = Theme.MutedBrush, FontSize = 11 });
+        tb.Inlines.Add(Delimiter());
+        tb.Inlines.Add(new Run(NyTime.FormatResetRelative(row.At, nowMs))
+        {
+            Foreground = Theme.WidgetResetBrush(urgency),
             FontSize = urgency == ResetUrgency.Imminent ? 12 : 11,
             FontWeight = urgency == ResetUrgency.Relaxed ? FontWeights.Normal : FontWeights.Bold
         });
+        if (row.Credits is { } credits)
+        {
+            tb.Inlines.Add(Delimiter());
+            tb.Inlines.Add(new Run(credits) { Foreground = Theme.MutedBrush, FontSize = 11 });
+        }
         return Indented(tb, row.Indented);
     }
+
+    private static Run Delimiter() =>
+        new($" {WidgetRows.Delimiter} ") { Foreground = Theme.DelimiterBrush, FontSize = 11 };
 
     private static FrameworkElement SignInRow(WidgetRow.SignIn row, Action<ProviderId> onSignIn)
     {
@@ -120,7 +139,7 @@ internal static class WidgetView
             Padding = new Thickness(8),
             Cursor = Cursors.Hand,
             Child = Ui.T(row.Text, Theme.BarWarnBrush, 12),
-            ToolTip = $"Sign in to {row.Title}"
+            ToolTip = row.WithSuffix ? $"Sign in to {row.Title}" : "Sign in"
         };
         border.MouseLeftButtonUp += (_, e) =>
         {

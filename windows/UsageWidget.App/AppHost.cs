@@ -31,6 +31,8 @@ internal sealed class AppHost : IDisposable
     private int _hoverX;
     private int _hoverY;
     private long _nextRefreshAt;
+    /// <summary>When the running refresh started (0 when idle), for <see cref="RefreshSpinner"/>.</summary>
+    private long _refreshingSince;
     private bool _busy;
     private bool _pendingWakeRefresh;
     private bool _miniInTray;
@@ -73,6 +75,8 @@ internal sealed class AppHost : IDisposable
         if (_busy || IsExiting) return;
         _busy = true;
         var runPending = false;
+        // Show "Refreshing…" and the spinner at once, before the network round trip.
+        Render();
         try
         {
             await _repo.RefreshAsync(allowHtmlFallback: true);
@@ -345,6 +349,15 @@ internal sealed class AppHost : IDisposable
         Render();
     }
 
+    /// <summary>True while a refresh runs, capped at <see cref="RefreshSpinner.MaxMs"/> so it can never stick.</summary>
+    private bool RefreshingState(long nowMs)
+    {
+        var live = _repo.Refreshing || _busy;
+        if (!live) _refreshingSince = 0;
+        else if (_refreshingSince == 0) _refreshingSince = nowMs;
+        return live && RefreshSpinner.Shows(_refreshingSince, nowMs);
+    }
+
     private void ConsumeTestNotificationFlag()
     {
         try
@@ -361,9 +374,10 @@ internal sealed class AppHost : IDisposable
         if (IsExiting) return;
         var now = Now();
         var snap = _repo.Snapshot;
-        _mini?.Bind(snap, _nextRefreshAt, now);
+        var refreshing = RefreshingState(now);
+        _mini?.Bind(snap, now, refreshing);
         _mini?.SetExpanded(_dashboard is { IsVisible: true });
-        _dashboard?.Bind(snap, _nextRefreshAt, now, _repo.Refreshing || _busy);
+        _dashboard?.Bind(snap, _nextRefreshAt, now, refreshing);
         if (_tray is not null)
             ApplyTrayCue(TrayCues.Of(snap, now));
         if (_glance is { IsVisible: true } glance)

@@ -170,6 +170,50 @@ internal static class Ui
         fetchedAt <= 0 ? "Last updated —" : $"Last updated {NyTimeAgo.Format(fetchedAt, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())}";
 }
 
+/// <summary>
+/// Small indeterminate ring that spins on its own (the WPF counterpart of the Android widget's
+/// <c>CircularProgressIndicator</c>). The animation only runs while the control is visible.
+/// </summary>
+internal sealed class Spinner : Grid
+{
+    private readonly RotateTransform _rotate = new();
+    private bool _spinning;
+
+    public Spinner(double size = 14, Brush? brush = null, double thickness = 1.6)
+    {
+        Width = size;
+        Height = size;
+        IsHitTestVisible = false;
+        var r = (size - thickness) / 2;
+        var c = size / 2;
+        // A 270° arc: open ring, so the rotation reads as motion.
+        var figure = new PathFigure { StartPoint = new Point(c, c - r), IsClosed = false };
+        figure.Segments.Add(new ArcSegment(new Point(c - r, c), new Size(r, r), 0, true, SweepDirection.Clockwise, true));
+        Children.Add(new Path
+        {
+            Data = new PathGeometry(new[] { figure }),
+            Stroke = brush ?? Theme.MutedBrush,
+            StrokeThickness = thickness,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            RenderTransformOrigin = new Point(0.5, 0.5),
+            RenderTransform = _rotate
+        });
+        IsVisibleChanged += (_, _) => Sync();
+        Loaded += (_, _) => Sync();
+    }
+
+    private void Sync()
+    {
+        var spin = IsVisible;
+        if (spin == _spinning) return;
+        _spinning = spin;
+        _rotate.BeginAnimation(RotateTransform.AngleProperty, spin
+            ? new DoubleAnimation(0, 360, TimeSpan.FromMilliseconds(900)) { RepeatBehavior = RepeatBehavior.Forever }
+            : null);
+    }
+}
+
 /// <summary>Windows 11-style caption buttons (min / max-restore / close) using Segoe MDL2 glyphs.</summary>
 internal sealed class CaptionBar : StackPanel
 {
@@ -256,7 +300,9 @@ internal sealed class MiniPanelWindow : Window
 {
     private readonly AppHost _host;
     private readonly StackPanel _body;
-    private readonly TextBlock _countdown;
+    private readonly TextBlock _title;
+    private readonly Button _refresh;
+    private readonly FrameworkElement _spinner;
     private readonly DockPanel _footer;
     private readonly CaptionBar _caption = new();
     private readonly MenuItem _keepOnTop;
@@ -313,7 +359,8 @@ internal sealed class MiniPanelWindow : Window
         _pinButton = Ui.GlyphButton("\uE840", "Always on top", () => ToggleAlwaysOnTop("pin-button"), MiniChrome.PinWidth);
         _pinButton.HorizontalAlignment = HorizontalAlignment.Left;
         _pinButton.VerticalAlignment = VerticalAlignment.Center;
-        var titleLabel = Ui.T("Quota used", Theme.TextBrush, 13, FontWeights.SemiBold);
+        // "Quota used", or "Refreshing…" while a refresh runs (Android 1.7.16 widget header).
+        var titleLabel = _title = Ui.T("Quota used", Theme.TextBrush, 13, FontWeights.SemiBold);
         titleLabel.VerticalAlignment = VerticalAlignment.Center;
         titleLabel.Margin = new Thickness(MiniChrome.PinWidth, 0, MiniChrome.CaptionButtonsWidth, 0);
         titleLabel.IsHitTestVisible = false;
@@ -341,21 +388,33 @@ internal sealed class MiniPanelWindow : Window
         PreviewMouseLeftButtonUp += StripUp;
 
         _body = new StackPanel { Margin = new Thickness(10, 6, 10, 2) };
-        _countdown = Ui.T("next 15:00", Theme.MutedBrush, 11);
-        _countdown.Opacity = 0.7;
-        _countdown.VerticalAlignment = VerticalAlignment.Center;
-        var refresh = Ui.GlyphButton("\uE72C", "Refresh now", () => _ = _host.RefreshNow(), MiniChrome.FooterButtonWidth);
+        // Refresh and widget settings, like the Android widget's header icons. While a refresh runs the
+        // refresh button gives way to a spinner in the same spot. The panel shows quota rows only: no
+        // "next MM:SS" countdown (the dashboard keeps "Next refresh · 12m").
+        _refresh = Ui.GlyphButton("\uE72C", "Refresh now", () => _ = _host.RefreshNow(), MiniChrome.FooterButtonWidth);
+        var spinner = new Spinner(14);
+        _spinner = new Border
+        {
+            Width = MiniChrome.FooterButtonWidth,
+            Height = MiniChrome.FooterHeight,
+            Background = Brushes.Transparent,
+            ToolTip = "Refreshing usage",
+            Child = spinner,
+            Visibility = Visibility.Collapsed
+        };
+        spinner.HorizontalAlignment = HorizontalAlignment.Center;
+        spinner.VerticalAlignment = VerticalAlignment.Center;
         var gear = Ui.GlyphButton("\uE713", "Widget settings", () => _host.OpenWidgetSettings(), MiniChrome.FooterButtonWidth);
         var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        foreach (var button in new[] { refresh, gear })
-        {
-            button.Height = MiniChrome.FooterHeight;
-            actions.Children.Add(button);
-        }
+        _refresh.Height = MiniChrome.FooterHeight;
+        gear.Height = MiniChrome.FooterHeight;
+        actions.Children.Add(_refresh);
+        actions.Children.Add(_spinner);
+        actions.Children.Add(gear);
         DockPanel.SetDock(actions, Dock.Right);
         _footer = new DockPanel { Margin = new Thickness(10, 0, 4, 4), LastChildFill = true };
         _footer.Children.Add(actions);
-        _footer.Children.Add(_countdown);
+        _footer.Children.Add(new Border());
 
         Grid.SetRow(_titleStrip, 0);
         Grid.SetRow(_body, 1);
@@ -494,7 +553,7 @@ internal sealed class MiniPanelWindow : Window
     }
 
     /// <summary>
-    /// Natural height of the card stack + countdown at <paramref name="innerWidth"/>,
+    /// Natural height of the card stack + footer actions at <paramref name="innerWidth"/>,
     /// excluding the caption (added by <see cref="MiniChrome.ContentHeight"/>).
     /// Always measured at the design width so scale cannot oscillate.
     /// </summary>
@@ -600,13 +659,15 @@ internal sealed class MiniPanelWindow : Window
         WidgetLog.Write($"feedback shown alwaysOnTop={on} window.Topmost={Topmost}");
     }
 
-    public void Bind(UsageSnapshot snapshot, long nextRefreshAt, long nowMs)
+    public void Bind(UsageSnapshot snapshot, long nowMs, bool refreshing)
     {
         if (Topmost != _host.Settings.AlwaysOnTop)
             Topmost = _host.Settings.AlwaysOnTop;
-        _countdown.Text = RefreshSchedule.FormatCountdown(RefreshSchedule.RemainingMs(nextRefreshAt, nowMs));
+        _title.Text = refreshing ? "Refreshing…" : "Quota used";
+        _refresh.Visibility = refreshing ? Visibility.Collapsed : Visibility.Visible;
+        _spinner.Visibility = refreshing ? Visibility.Visible : Visibility.Collapsed;
         _body.Children.Clear();
-        // Same rows as the Android widget: quota bars, compact resets, weekly slack. Stale
+        // Same rows as the Android widget: quota bars, compact resets with credits, weekly slack. Stale
         // sections show "~NN%" in amber instead of a banner.
         var rows = WidgetRows.For(snapshot, _host.Settings.WidgetDisplayValue(), _host.Settings.PaceRatesValue(), nowMs);
         WidgetView.Render(_body, rows, nowMs, inlineSlack: Width >= 250, _host.OpenSignIn);

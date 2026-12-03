@@ -21,6 +21,10 @@ internal static class Theme
     public static readonly Color RedBg = Color.FromRgb(0x3A, 0x22, 0x1C);
     public static readonly Color CaptionHover = Color.FromRgb(0x2D, 0x2D, 0x2D);
     public static readonly Color CloseHover = Color.FromRgb(0xE8, 0x11, 0x23);
+    /// <summary>Android widget's dim "·" between values on one line.</summary>
+    public static readonly Color Delimiter = Color.FromRgb(0x5C, 0x5C, 0x5C);
+    /// <summary>Android widget orange: imminent resets and critical slack.</summary>
+    public static readonly Color WidgetOrange = Color.FromRgb(0xFF, 0x8A, 0x65);
 
     public static readonly Brush ChromeBrush = new SolidColorBrush(Chrome);
     public static readonly Brush SurfaceBrush = new SolidColorBrush(Surface);
@@ -37,6 +41,8 @@ internal static class Theme
     public static readonly Brush RedBgBrush = new SolidColorBrush(RedBg);
     public static readonly Brush CaptionHoverBrush = new SolidColorBrush(CaptionHover);
     public static readonly Brush CloseHoverBrush = new SolidColorBrush(CloseHover);
+    public static readonly Brush DelimiterBrush = new SolidColorBrush(Delimiter);
+    public static readonly Brush WidgetOrangeBrush = new SolidColorBrush(WidgetOrange);
 
     static Theme()
     {
@@ -44,7 +50,7 @@ internal static class Theme
                  {
                      ChromeBrush, SurfaceBrush, OutlineBrush, TextBrush, MutedBrush, BarBrush, BarWarnBrush,
                      TrackBrush, AmberBrush, ImminentBrush, BrightBrush, AmberBgBrush, RedBgBrush,
-                     CaptionHoverBrush, CloseHoverBrush
+                     CaptionHoverBrush, CloseHoverBrush, DelimiterBrush, WidgetOrangeBrush
                  })
             brush.Freeze();
     }
@@ -54,6 +60,15 @@ internal static class Theme
         ResetUrgency.Soon => BrightBrush,
         ResetUrgency.Near => AmberBrush,
         ResetUrgency.Imminent => ImminentBrush,
+        _ => TextBrush
+    };
+
+    /// <summary>Reset countdown color on the widget rows, as Android <c>ResetCountdown.remoteViews</c>.</summary>
+    public static Brush WidgetResetBrush(ResetUrgency urgency) => urgency switch
+    {
+        ResetUrgency.Soon => BrightBrush,
+        ResetUrgency.Near => AmberBrush,
+        ResetUrgency.Imminent => WidgetOrangeBrush,
         _ => TextBrush
     };
 
