@@ -144,15 +144,19 @@ private fun WidgetContent(snapshot: UsageSnapshot, refreshing: Boolean = false) 
         ) {
             Text(if (refreshing) "Refreshing…" else "Quota used", style = TextStyle(color = Muted, fontSize = 12.sp))
             Spacer(GlanceModifier.defaultWeight())
-            if (refreshing) {
-                // Indeterminate ProgressBar in the refresh button's place: the launcher animates
-                // it by itself, so it keeps spinning without further updates from the app.
-                Box(GlanceModifier.size(32.dp).padding(8.dp), contentAlignment = Alignment.Center) {
+            // Both states are one Box with one child, so the header always has the same number of
+            // views. Glance numbers views in order and the launcher only updates the list in
+            // place (keeping its scroll position) while its view id is unchanged; a spinner that
+            // added a view shifted the list's id, so every refresh rebuilt the list blank at the top.
+            Box(GlanceModifier.size(32.dp), contentAlignment = Alignment.Center) {
+                if (refreshing) {
+                    // Indeterminate ProgressBar in the refresh button's place: the launcher animates
+                    // it by itself, so it keeps spinning without further updates from the app.
                     CircularProgressIndicator(modifier = GlanceModifier.size(16.dp), color = Muted)
+                } else {
+                    Image(ImageProvider(R.drawable.ic_widget_refresh), "Refresh",
+                        GlanceModifier.size(32.dp).clickable(actionRunCallback<RefreshAction>()).padding(7.dp))
                 }
-            } else {
-                Image(ImageProvider(R.drawable.ic_widget_refresh), "Refresh",
-                    GlanceModifier.size(32.dp).clickable(actionRunCallback<RefreshAction>()).padding(7.dp))
             }
             Image(ImageProvider(R.drawable.ic_widget_settings), "Widget settings",
                 GlanceModifier.size(32.dp).clickable(openSettings).padding(7.dp))
