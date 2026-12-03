@@ -400,7 +400,7 @@ private val WidgetAmber = Color(0xFFE6B84C)
 private val WidgetOrange = Color(0xFFFF8A65)
 private val WidgetBright = Color(0xFFF5F5F5)
 
-/** Compose mirror of the Glance widget's row rendering in [com.usagewidget.widget.UsageGlanceWidget]. */
+/** Compose mirror of the home-screen widget rows built by [com.usagewidget.widget.UsageWidgetViews]. */
 @Composable
 private fun WidgetPreview(rows: List<WidgetRow>, nowMs: Long, onSignIn: (String) -> Unit) {
     val clock = remember { mutableLongStateOf(System.currentTimeMillis()) }

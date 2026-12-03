@@ -5,17 +5,14 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import androidx.glance.appwidget.GlanceAppWidgetManager
-import androidx.glance.appwidget.state.updateAppWidgetState
-import androidx.glance.appwidget.updateAll
+import android.appwidget.AppWidgetManager
 import com.usagewidget.data.AppSettings
 import com.usagewidget.data.UsageRepository
 import com.usagewidget.domain.UsageSnapshot
 
 /**
- * Writes the latest snapshot into Glance's per-instance DataStore, then
- * awaits [androidx.glance.appwidget.updateAll] so every home-screen tile
- * recomposes from that state instead of a one-shot provideGlance capture.
+ * Writes the latest snapshot into [UsageWidgetStore], then redraws every home-screen tile from
+ * it with [UsageWidgetViews].
  */
 object WidgetPublisher {
     const val TAG = "UsageWidget"
@@ -35,24 +32,22 @@ object WidgetPublisher {
         val snap = snapshot ?: UsageRepository.get(app).snapshot.value
         val settings = AppSettings.get(app)
         val next = nextRefreshAt ?: settings.nextRefreshAtEpochMs.value
-        val manager = GlanceAppWidgetManager(app)
-        val ids = runCatching { manager.getGlanceIds(UsageGlanceWidget::class.java) }
-            .getOrElse { emptyList() }
+        val ids = UsageWidgetViews.ids(app)
         val now = System.currentTimeMillis()
         val live = UsageRepository.get(app).refreshing.value
         var recheckAt: Long? = null
-        for (id in ids) {
-            updateAppWidgetState(app, id) { prefs ->
+        if (ids.isNotEmpty()) {
+            UsageWidgetStore.edit(app) { prefs ->
                 WidgetGlanceState.write(prefs, snap, next)
                 if (refreshing != null) WidgetGlanceState.setRefreshing(prefs, refreshing, now)
-                recheckAt = earliest(recheckAt, WidgetGlanceState.expireSpinner(prefs, now, live))
+                recheckAt = WidgetGlanceState.expireSpinner(prefs, now, live)
             }
         }
         scheduleSpinnerTimeout(app, recheckAt)
         updateViews(app, snap.takeIf { ids.isNotEmpty() }, settings)
         Log.i(
             TAG,
-            "updateAll widgets=${ids.size} fetchedAt=${snap.fetchedAtEpochMs} next=$next spinner=${recheckAt != null}"
+            "render widgets=${ids.size} fetchedAt=${snap.fetchedAtEpochMs} next=$next spinner=${recheckAt != null}"
         )
     }
 
@@ -62,33 +57,28 @@ object WidgetPublisher {
      */
     suspend fun showRefreshing(context: Context) {
         val app = context.applicationContext
-        val ids = runCatching { GlanceAppWidgetManager(app).getGlanceIds(UsageGlanceWidget::class.java) }
-            .getOrElse { emptyList() }
-        if (ids.isEmpty()) return
+        if (UsageWidgetViews.ids(app).isEmpty()) return
         val now = System.currentTimeMillis()
         val live = UsageRepository.get(app).refreshing.value
         var recheckAt: Long? = null
-        for (id in ids) {
-            updateAppWidgetState(app, id) { prefs ->
-                WidgetGlanceState.setRefreshing(prefs, true, now)
-                recheckAt = earliest(recheckAt, WidgetGlanceState.expireSpinner(prefs, now, live))
-            }
+        UsageWidgetStore.edit(app) { prefs ->
+            WidgetGlanceState.setRefreshing(prefs, true, now)
+            recheckAt = WidgetGlanceState.expireSpinner(prefs, now, live)
         }
         scheduleSpinnerTimeout(app, recheckAt)
-        UsageGlanceWidget().updateAll(app)
+        render(app)
     }
 
     /** Rebind presentation without replacing the cached usage snapshot or starting a fetch. */
     suspend fun rebindCountdowns(context: Context) {
-        val manager = GlanceAppWidgetManager(context)
-        val ids = manager.getGlanceIds(UsageGlanceWidget::class.java)
+        val ids = UsageWidgetViews.ids(context)
         val now = System.currentTimeMillis()
         val live = ids.isNotEmpty() && UsageRepository.get(context).refreshing.value
         var recheckAt: Long? = null
-        for (id in ids) {
-            updateAppWidgetState(context, id) { prefs ->
+        if (ids.isNotEmpty()) {
+            UsageWidgetStore.edit(context) { prefs ->
                 WidgetGlanceState.invalidate(prefs)
-                recheckAt = earliest(recheckAt, WidgetGlanceState.expireSpinner(prefs, now, live))
+                recheckAt = WidgetGlanceState.expireSpinner(prefs, now, live)
             }
         }
         scheduleSpinnerTimeout(context, recheckAt)
@@ -103,10 +93,24 @@ object WidgetPublisher {
             ResetCountdown.nextTransition(rows.asSequence().filterIsInstance<WidgetRow.Reset>().map { row -> row.at }, now)
         }
         ResetCountdown.schedule(context, transition)
-        UsageGlanceWidget().updateAll(context)
+        render(context)
     }
 
-    private fun earliest(a: Long?, b: Long?): Long? = if (a == null) b else if (b == null) a else minOf(a, b)
+    /** Redraws every tile from [UsageWidgetStore] (falling back to the repository's snapshot). */
+    suspend fun render(context: Context) {
+        val app = context.applicationContext
+        val ids = UsageWidgetViews.ids(app)
+        if (ids.isEmpty()) return
+        val prefs = UsageWidgetStore.read(app)
+        val repository = UsageRepository.get(app)
+        val snapshot = WidgetGlanceState.snapshotOf(prefs) ?: repository.snapshot.value
+        val now = System.currentTimeMillis()
+        val refreshing = WidgetGlanceState.showsSpinner(WidgetGlanceState.refreshingSince(prefs), now, repository.refreshing.value)
+        val manager = AppWidgetManager.getInstance(app)
+        for (id in ids) {
+            manager.updateAppWidget(id, UsageWidgetViews.build(app, snapshot, refreshing, manager.getAppWidgetOptions(id), now))
+        }
+    }
 
     /**
      * Repaints the widget when a spinner's cap runs out, so it stops even if the refresh died
