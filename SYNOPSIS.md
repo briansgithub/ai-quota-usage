@@ -15,6 +15,7 @@ Not affiliated with Anysphere, xAI, or OpenAI. The JSON routes below are **undoc
 - **Home-screen widget** (Jetpack Glance): three labeled sections — Cursor, Grok Bot, Codex. Resize; a scrolling list keeps every meter. Compact tiles drop progress bars but still show `% used` and `Reset: Mon 3 PM (2d 5h)`. Footer Chronometer counts down to the next refresh. The ↻ button becomes a spinner while a refresh runs (capped at 60 s with no live refresh, 3 min at most).
 - **In-app dashboard** (Compose): same sections, pull-to-refresh, per-service sign-in / sign-out, last-updated line, pacing line.
 - **Diagnostics** (bug icon): last attempt / success, HTTP status, endpoint, rolling log, **Copy diagnostics** (cookies and tokens stripped). Settings live here.
+- **Windows** (`windows/`, 1.7.6): the mini panel and dashboard use the same widget rows and layout as Android 1.7.17 — one-line reset captions with inline manual-reset credits (`Wed 1 PM · 1d 15h · [1] 12/10`), `N windows · Xh slack` on each weekly bar, notice sign-in rows, a `Refreshing…` title with a spinner, and a dashboard with a collapsible Widget settings card and a separate Accounts card. See `windows/README.md`.
 
 ### Meters
 

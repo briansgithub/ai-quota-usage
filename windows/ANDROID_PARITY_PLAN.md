@@ -59,3 +59,9 @@ keeps its current design.
      is on; account status joins the notice with " · ".
 5. **Docs + version** – Windows 1.7.6, `windows/README.md` and `SYNOPSIS.md`; run Core tests and a
    WPF build (`EnableWindowsTargeting`).
+
+## Status
+
+Done on branch `windows/android-ui-parity`, one commit per step above. Verified with the Core test
+suite (Linux, `dotnet test`) and a WPF build with `EnableWindowsTargeting`; the WPF windows themselves
+still need a look on Windows.
