@@ -13,6 +13,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.usagewidget.data.AppSettings
+import com.usagewidget.data.PromptHistorySync
 import com.usagewidget.data.UsageRepository
 import com.usagewidget.domain.RefreshSchedule
 import com.usagewidget.widget.DispatchPromptWidgetPublisher
@@ -34,6 +35,8 @@ class UsageRefreshWorker(
                 allowHtmlFallback = inputData.getBoolean(KEY_HTML_FALLBACK, true)
             )
             runCatching { DispatchPromptWidgetPublisher.refreshAndPush(applicationContext) }
+            // Keep the phone's full copy of every PC's prompts current (throttled inside).
+            runCatching { PromptHistorySync.sync(applicationContext) }
             Result.success()
         } catch (_: Exception) {
             Result.retry()

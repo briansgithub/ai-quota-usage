@@ -3,7 +3,9 @@ package com.usagewidget.ui.dispatch
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import com.usagewidget.MainActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -34,6 +36,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,15 +47,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.usagewidget.data.AppSettings
 import com.usagewidget.data.DispatchPromptClient
+import com.usagewidget.data.PromptHistoryStore
+import com.usagewidget.data.PromptHistorySync
 import com.usagewidget.data.PromptTableMetric
 import com.usagewidget.widget.DispatchPromptWidgetPublisher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class DispatchPromptSettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -443,6 +451,107 @@ private fun DispatchPromptSettingsScreen(
                         Text(msg, color = Color(0xFF79C0FF), fontSize = 12.sp)
                     }
                 }
+            }
+
+            // 5. Full prompt history kept on this phone
+            PromptHistoryCard(cardBg = cardBg, muted = muted)
+        }
+    }
+}
+
+@Composable
+private fun PromptHistoryCard(cardBg: Color, muted: Color) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf<com.usagewidget.data.PromptHistoryStatus?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    suspend fun reload() {
+        status = withContext(Dispatchers.IO) { PromptHistorySync.status(context) }
+    }
+    LaunchedEffect(Unit) { reload() }
+
+    val exporter = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/x-ndjson")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            message = runCatching {
+                val n = withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        PromptHistoryStore.get(context).exportJsonl(out)
+                    } ?: error("Could not open the file")
+                }
+                "Exported $n prompts"
+            }.getOrElse { "Export failed: ${it.message}" }
+        }
+    }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = cardBg),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Text("Prompt History on This Phone", color = Color(0xFFE6EDF3), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Every prompt the hub has recorded, from every PC, saved here and kept up to date in the background. Export it as JSON Lines for analysis.",
+                color = muted,
+                fontSize = 12.sp
+            )
+            Spacer(Modifier.height(8.dp))
+            val s = status
+            if (s != null) {
+                val perPc = s.byMachine.entries.joinToString(" · ") { "${it.key} ${it.value}" }
+                Text(
+                    "${s.stored} prompts stored" + if (perPc.isNotEmpty()) "  ($perPc)" else "",
+                    color = Color(0xFFE6EDF3),
+                    fontSize = 13.sp
+                )
+                val synced = if (s.lastSyncMs > 0L) {
+                    java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+                        .format(java.util.Date(s.lastSyncMs))
+                } else "never"
+                Text("Last synced: $synced" + if (s.node.isNotEmpty()) " from ${s.node}" else "", color = muted, fontSize = 12.sp)
+                s.lastError?.let { Text("Last error: $it", color = Color(0xFFF85149), fontSize = 12.sp) }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    enabled = !busy,
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            message = PromptHistorySync.sync(context, force = true).fold(
+                                onSuccess = { "Synced: $it prompts updated" },
+                                onFailure = { "Sync failed: ${it.message ?: it.javaClass.simpleName}" }
+                            )
+                            reload()
+                            busy = false
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF238636)),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(if (busy) "Syncing..." else "Sync History Now")
+                }
+                Button(
+                    enabled = !busy && (status?.stored ?: 0) > 0,
+                    onClick = { exporter.launch("prompt-history-${java.time.LocalDate.now()}.jsonl") },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E2D45)),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Export JSONL", color = Color(0xFF79C0FF))
+                }
+            }
+            message?.let {
+                Spacer(Modifier.height(6.dp))
+                Text(it, color = Color(0xFF79C0FF), fontSize = 12.sp)
             }
         }
     }
