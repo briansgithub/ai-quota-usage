@@ -9,20 +9,31 @@ using UsageWidget;
 namespace UsageWidget.App;
 
 /// <summary>
-/// One page, like the Android app since 1.7.5: widget settings and accounts first, then a live
-/// preview of the mini panel built from the same rows (<see cref="WidgetRows"/>), so every
-/// visibility, order, usage-left and group-by-limit setting shows here exactly as on the panel.
+/// One page, like the Android app (1.7.17): an icon header (refresh, which spins while refreshing;
+/// widget settings; alerts), a collapsible <b>Widget settings</b> card, status lines, a live preview of
+/// the mini panel built from the same rows (<see cref="WidgetRows"/>), then the <b>Accounts</b> card.
 /// Notifications and pacing settings live in <see cref="AlertsWindow"/>.
 /// </summary>
 internal sealed class DashboardWindow : Window
 {
+    private const string GlyphRefresh = "\uE72C";
+    private const string GlyphSettings = "\uE713";
+    private const string GlyphAlerts = "\uEA8F";
+    private const string GlyphChevronDown = "\uE70D";
+    private const string GlyphChevronUp = "\uE70E";
+
     private readonly AppHost _host;
     private readonly DisplaySettingsPanel _display;
+    private readonly TextBlock _settingsChevron;
+    private readonly Button _settingsHeader;
+    private readonly Button _refresh;
+    private readonly FrameworkElement _spinner;
     private readonly StackPanel _accounts = new();
     private readonly StackPanel _status = new() { Margin = new Thickness(0, 12, 0, 0) };
     private readonly StackPanel _preview = new();
     private readonly ScrollViewer _scroll;
     private string? _accountsKey;
+    private bool _settingsExpanded;
 
     public DashboardWindow(AppHost host)
     {
@@ -52,40 +63,66 @@ internal sealed class DashboardWindow : Window
         };
 
         var root = new DockPanel { Margin = new Thickness(16, 16, 8, 8) };
+        // Android app-bar order: refresh (a spinner while refreshing), widget settings, alerts.
         var header = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 0, 8, 8) };
-        // Refresh, then Alerts and diagnostics at the far right (same order as the Android app bar).
-        var alerts = Ui.GlyphButton("", "Alerts and diagnostics", () => AlertsWindow.Show(_host, this), 36);
-        alerts.Margin = new Thickness(6, 0, 0, 0);
-        DockPanel.SetDock(alerts, Dock.Right);
-        header.Children.Add(alerts);
-        var refresh = Ui.Primary("Refresh", (_, _) => _ = _host.RefreshNow());
-        refresh.VerticalAlignment = VerticalAlignment.Center;
-        DockPanel.SetDock(refresh, Dock.Right);
-        header.Children.Add(refresh);
-        header.Children.Add(Ui.T("Usage", Theme.TextBrush, 22, FontWeights.SemiBold));
+        var alerts = HeaderButton(GlyphAlerts, "Alerts and diagnostics", () => AlertsWindow.Show(_host, this));
+        var gear = HeaderButton(GlyphSettings, "Open widget settings", ExpandSettings);
+        _refresh = HeaderButton(GlyphRefresh, "Refresh", () => _ = _host.RefreshNow());
+        var spinner = new Spinner(18, Theme.BarBrush, 2) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        _spinner = new Border
+        {
+            Width = 40,
+            Height = 36,
+            Background = Brushes.Transparent,
+            ToolTip = "Refreshing usage",
+            Child = spinner,
+            Visibility = Visibility.Collapsed
+        };
+        System.Windows.Automation.AutomationProperties.SetName(_spinner, "Refreshing usage");
+        System.Windows.Automation.AutomationProperties.SetLiveSetting(_spinner, System.Windows.Automation.AutomationLiveSetting.Polite);
+        foreach (var element in new FrameworkElement[] { alerts, gear, _refresh, _spinner })
+        {
+            DockPanel.SetDock(element, Dock.Right);
+            header.Children.Add(element);
+        }
+        var title = Ui.T("Usage", Theme.TextBrush, 22, FontWeights.SemiBold);
+        title.VerticalAlignment = VerticalAlignment.Center;
+        header.Children.Add(title);
         DockPanel.SetDock(header, Dock.Top);
         root.Children.Add(header);
 
-        _display = new DisplaySettingsPanel(host);
-        var card = new StackPanel();
-        card.Children.Add(Ui.T("Widget settings", Theme.TextBrush, 20, FontWeights.SemiBold));
-        _display.Margin = new Thickness(0, 12, 0, 0);
-        card.Children.Add(_display);
-        _accounts.Margin = new Thickness(0, 16, 0, 0);
-        card.Children.Add(_accounts);
+        // Widget settings: collapsed by default; the header gear and the mini panel gear open it.
+        _display = new DisplaySettingsPanel(host) { Margin = new Thickness(0, 8, 0, 0), Visibility = Visibility.Collapsed };
+        _settingsChevron = new TextBlock
+        {
+            Text = GlyphChevronDown,
+            FontFamily = new FontFamily("Segoe MDL2 Assets"),
+            FontSize = 14,
+            Foreground = Theme.TextBrush,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var settingsTitle = Ui.T("Widget settings", Theme.TextBrush, 20, FontWeights.SemiBold);
+        settingsTitle.VerticalAlignment = VerticalAlignment.Center;
+        var settingsRow = new DockPanel { LastChildFill = true, MinHeight = 40 };
+        DockPanel.SetDock(_settingsChevron, Dock.Right);
+        settingsRow.Children.Add(_settingsChevron);
+        settingsRow.Children.Add(settingsTitle);
+        _settingsHeader = PlainButton(settingsRow, () => SetSettingsExpanded(!_settingsExpanded));
+        _settingsHeader.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        System.Windows.Automation.AutomationProperties.SetName(_settingsHeader, "Widget settings");
+        var settingsCard = new StackPanel();
+        settingsCard.Children.Add(_settingsHeader);
+        settingsCard.Children.Add(_display);
+
+        var accountsCard = new StackPanel();
+        accountsCard.Children.Add(_accounts);
         var alertsLink = Ui.Ghost("Alerts and diagnostics", (_, _) => AlertsWindow.Show(_host, this));
         alertsLink.HorizontalAlignment = HorizontalAlignment.Left;
         alertsLink.Margin = new Thickness(0, 12, 0, 0);
-        card.Children.Add(alertsLink);
+        accountsCard.Children.Add(alertsLink);
 
         var page = new StackPanel { Margin = new Thickness(0, 0, 8, 16) };
-        page.Children.Add(new Border
-        {
-            Background = Theme.SurfaceBrush,
-            CornerRadius = new CornerRadius(16),
-            Padding = new Thickness(16),
-            Child = card
-        });
+        page.Children.Add(Card(settingsCard));
         page.Children.Add(_status);
         var previewLabel = DisplaySettingsPanel.GroupTitle("WIDGET PREVIEW");
         previewLabel.Margin = new Thickness(0, 12, 0, 6);
@@ -103,6 +140,9 @@ internal sealed class DashboardWindow : Window
             Padding = new Thickness(12),
             Child = previewBody
         });
+        var accounts = Card(accountsCard);
+        accounts.Margin = new Thickness(0, 12, 0, 0);
+        page.Children.Add(accounts);
         var footer = Ui.T("Numbers come from each site’s own usage page using your sign-in cookie. Endpoints are undocumented and can break. All times America/New_York.", Theme.MutedBrush, 11);
         footer.Margin = new Thickness(0, 12, 0, 0);
         page.Children.Add(footer);
@@ -110,17 +150,79 @@ internal sealed class DashboardWindow : Window
         _scroll = new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         root.Children.Add(_scroll);
         Content = root;
+        SetSettingsExpanded(false);
     }
 
-    /// <summary>The mini panel's gear opens this page with the settings at the top.</summary>
-    public void ScrollToSettings() => _scroll.ScrollToTop();
+    private static Border Card(UIElement child) => new()
+    {
+        Background = Theme.SurfaceBrush,
+        CornerRadius = new CornerRadius(16),
+        Padding = new Thickness(16),
+        Child = child
+    };
+
+    private static Button HeaderButton(string glyph, string tip, Action click)
+    {
+        var button = Ui.GlyphButton(glyph, tip, click, 40);
+        button.Height = 36;
+        button.VerticalAlignment = VerticalAlignment.Center;
+        if (button.Content is TextBlock icon)
+        {
+            icon.FontSize = 16;
+            icon.Foreground = Theme.TextBrush;
+        }
+        System.Windows.Automation.AutomationProperties.SetName(button, tip);
+        return button;
+    }
+
+    /// <summary>A flat, keyboard-focusable button around <paramref name="content"/>.</summary>
+    private static Button PlainButton(UIElement content, Action click)
+    {
+        var button = new Button
+        {
+            Content = content,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(0),
+            Cursor = Cursors.Hand
+        };
+        var border = new FrameworkElementFactory(typeof(Border));
+        border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
+        var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
+        presenter.SetValue(ContentPresenter.HorizontalAlignmentProperty, new TemplateBindingExtension(Control.HorizontalContentAlignmentProperty));
+        presenter.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+        border.AppendChild(presenter);
+        button.Template = new ControlTemplate(typeof(Button)) { VisualTree = border };
+        button.Click += (_, _) => click();
+        return button;
+    }
+
+    private void SetSettingsExpanded(bool expanded)
+    {
+        _settingsExpanded = expanded;
+        _display.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        _settingsChevron.Text = expanded ? GlyphChevronUp : GlyphChevronDown;
+        _settingsHeader.ToolTip = expanded ? "Hide widget settings" : "Show widget settings";
+        System.Windows.Automation.AutomationProperties.SetItemStatus(_settingsHeader, expanded ? "Expanded" : "Collapsed");
+    }
+
+    /// <summary>The header gear and the mini panel's gear: widget settings open, at the top of the page.</summary>
+    public void ExpandSettings()
+    {
+        SetSettingsExpanded(true);
+        _scroll.ScrollToTop();
+    }
+
+    public void ScrollToSettings() => ExpandSettings();
 
     public void Bind(UsageSnapshot snapshot, long nextRefreshAt, long nowMs, bool refreshing)
     {
+        _refresh.Visibility = refreshing ? Visibility.Collapsed : Visibility.Visible;
+        _spinner.Visibility = refreshing ? Visibility.Visible : Visibility.Collapsed;
         _display.RefreshIfChanged();
         var sections = UsageSections.From(snapshot, nowMs);
         BindAccounts(sections);
-        BindStatus(snapshot, sections, nextRefreshAt, nowMs, refreshing);
+        BindStatus(snapshot, sections, nextRefreshAt, nowMs);
         _preview.Children.Clear();
         var rows = WidgetRows.For(snapshot, _host.Settings.WidgetDisplayValue(), _host.Settings.PaceRatesValue(), nowMs);
         WidgetView.Render(_preview, rows, nowMs, inlineSlack: true, _host.OpenSignIn);
@@ -128,7 +230,7 @@ internal sealed class DashboardWindow : Window
 
     public void SyncAlwaysOnTop(bool value) => _display.RefreshIfChanged();
 
-    private void BindStatus(UsageSnapshot snapshot, IReadOnlyList<SoftwareSection> sections, long nextRefreshAt, long nowMs, bool refreshing)
+    private void BindStatus(UsageSnapshot snapshot, IReadOnlyList<SoftwareSection> sections, long nextRefreshAt, long nowMs)
     {
         _status.Children.Clear();
         var stale = sections.Where(s => s.StaleValue.IsStale).ToList();
@@ -144,14 +246,14 @@ internal sealed class DashboardWindow : Window
                 Child = Ui.T($"Stale data on {worst.Id.Title()}" + (worst.StaleValue.ShortReason is { } r ? $" · {r}" : ""), Theme.StaleBrush(worst.StaleValue.Severity), 13)
             });
         }
-        var updated = refreshing ? "Refreshing…"
-            : snapshot.FetchedAtEpochMs <= 0 ? "Not updated yet"
+        var updated = snapshot.FetchedAtEpochMs <= 0 ? "Not updated yet"
             : $"Updated {NyTimeAgo.Format(snapshot.FetchedAtEpochMs, nowMs)} · {NyTime.FormatAbsolute(snapshot.FetchedAtEpochMs)}";
         _status.Children.Add(Ui.T(updated, Theme.MutedBrush, 12));
-        if (nextRefreshAt > 0)
+        if (RefreshSchedule.FormatNextRefresh(nextRefreshAt, nowMs) is { } next)
         {
-            var countdown = Ui.T(RefreshSchedule.FormatCountdown(RefreshSchedule.RemainingMs(nextRefreshAt, nowMs)), Theme.MutedBrush, 12);
-            countdown.Opacity = 0.55;
+            var countdown = Ui.T(next, Theme.MutedBrush, 12);
+            countdown.Opacity = 0.45;
+            countdown.Margin = new Thickness(0, 2, 0, 0);
             _status.Children.Add(countdown);
         }
     }
@@ -186,12 +288,11 @@ internal sealed class DashboardWindow : Window
             row.Children.Add(buttons);
             var text = new StackPanel { Margin = new Thickness(0, 0, 8, 0) };
             text.Children.Add(Ui.T(AccountName(provider), Theme.TextBrush, 13, FontWeights.SemiBold));
+            // One line, as on Android: "Signed in · Pro · Sign in again for Gemini's own bars".
             var status = Ui.T(AccountStatus(section), section.Status == ProviderStatus.Ok ? Theme.MutedBrush : Theme.AmberBrush, 11.5, wrap: TextWrapping.NoWrap);
             status.TextTrimming = TextTrimming.CharacterEllipsis;
+            status.ToolTip = AccountStatus(section);
             text.Children.Add(status);
-            // e.g. Gemini asking to sign in again so its own 5-hour pool can load.
-            if (section.Status == ProviderStatus.Ok && !string.IsNullOrWhiteSpace(section.Notice))
-                text.Children.Add(Ui.T(section.Notice!, Theme.AmberBrush, 11.5));
             row.Children.Add(text);
             _accounts.Children.Add(row);
         }
@@ -208,7 +309,7 @@ internal sealed class DashboardWindow : Window
 
     private static string AccountStatus(SoftwareSection section) => section.Status switch
     {
-        ProviderStatus.Ok => string.Join(" · ", new[] { "Signed in", section.Subtitle }.Where(s => !string.IsNullOrWhiteSpace(s))),
+        ProviderStatus.Ok => string.Join(" · ", new[] { "Signed in", section.Subtitle, section.Notice }.Where(s => !string.IsNullOrWhiteSpace(s))),
         ProviderStatus.Unsigned => "Not signed in",
         ProviderStatus.NeedsSignIn => "Sign-in expired",
         ProviderStatus.Loading => "Loading…",
@@ -262,7 +363,7 @@ internal sealed class DisplaySettingsPanel : StackPanel
     {
         _key = Key();
         Children.Clear();
-        Children.Add(SectionHeader("ON-DEMAND SPEND", "Dollar-cap bars, in the app and on the mini panel."));
+        Children.Add(SectionHeader("ON-DEMAND SPEND", "Show spending caps in the preview and on the mini panel."));
         var spend = PillRow();
         spend.Children.Add(Pill("Cursor", Settings.ShowCursorOnDemand, true, v => Settings.ShowCursorOnDemand = v));
         spend.Children.Add(Pill("Grok Bot", Settings.ShowGrokOnDemand, true, v => Settings.ShowGrokOnDemand = v));
@@ -270,12 +371,13 @@ internal sealed class DisplaySettingsPanel : StackPanel
 
         Children.Add(SectionHeader(
             "USAGE LEFT",
-            "Hide bars with weekly or monthly quota used up, and that model's 5-hour bar. On-demand bars follow their own toggle.",
+            "Hide spent weekly or monthly quotas, their 5-hour bars, and used-up spending caps. Keep reset times shows when those quotas return.",
             top: 10));
         var left = PillRow();
         left.Children.Add(TogglePill("Only models with usage remaining", Settings.OnlyUsageRemaining, v => Settings.OnlyUsageRemaining = v, FilterGlyph));
-        if (Settings.OnlyUsageRemaining)
-            left.Children.Add(TogglePill("Keep reset times", Settings.KeepResetTimes, v => Settings.KeepResetTimes = v));
+        // Always listed, as on Android; usable once the filter is on.
+        left.Children.Add(TogglePill("Keep reset times", Settings.OnlyUsageRemaining && Settings.KeepResetTimes,
+            v => Settings.KeepResetTimes = v, enabled: Settings.OnlyUsageRemaining));
         Children.Add(left);
 
         Children.Add(SectionHeader(
@@ -401,7 +503,7 @@ internal sealed class DisplaySettingsPanel : StackPanel
     private static WrapPanel PillRow() => new() { Orientation = Orientation.Horizontal };
 
     /// <summary>On/off pill: check (or <paramref name="onGlyph"/>) when on, an empty ring when off.</summary>
-    private ToggleButton TogglePill(string label, bool isOn, Action<bool> onChange, string? onGlyph = null)
+    private ToggleButton TogglePill(string label, bool isOn, Action<bool> onChange, string? onGlyph = null, bool enabled = true)
     {
         var glyph = new Grid { Width = 13, Height = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 6, 0) };
         if (isOn || onGlyph is not null)
@@ -437,7 +539,9 @@ internal sealed class DisplaySettingsPanel : StackPanel
                 VerticalAlignment = VerticalAlignment.Center
             });
         }
-        return StyledPill(label, isOn, true, glyph, isOn ? "On. Click to turn off." : "Off. Click to turn on.", onChange);
+        var tip = !enabled ? "Turn on Only models with usage remaining first"
+            : isOn ? "On. Click to turn off." : "Off. Click to turn on.";
+        return StyledPill(label, isOn, enabled, glyph, tip, onChange);
     }
 
     /// <summary>
@@ -497,6 +601,7 @@ internal sealed class DisplaySettingsPanel : StackPanel
             ToolTip = tip
         };
         System.Windows.Automation.AutomationProperties.SetName(pill, label);
+        ToolTipService.SetShowOnDisabled(pill, true);
         var border = new FrameworkElementFactory(typeof(Border));
         border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
         border.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Control.BorderBrushProperty));
