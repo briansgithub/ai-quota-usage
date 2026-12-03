@@ -26,6 +26,12 @@ public sealed class AppSettings
     public bool LearnPaceRate { get => _state.LearnPaceRate; set => Set(s => s with { LearnPaceRate = value }); }
     /// <summary>Also show each model's rolling last-3-windows (15-hour) ratio next to the blended rate.</summary>
     public bool ShowRecentPaceRate { get => _state.ShowRecentPaceRate; set => Set(s => s with { ShowRecentPaceRate = value }); }
+    /// <summary>agent-dispatch hub (Tailscale) whose prompt ledger the dashboard keeps a copy of.</summary>
+    public string DispatchHubUrl
+    {
+        get => string.IsNullOrWhiteSpace(_state.DispatchHubUrl) ? PromptLedger.DefaultHubUrl : _state.DispatchHubUrl!;
+        set => Set(s => s with { DispatchHubUrl = (value ?? "").Trim().TrimEnd('/') });
+    }
 
     public IReadOnlyList<PaceSample> PaceSamples() =>
         (IReadOnlyList<PaceSample>?)_state.PaceSamples ?? Array.Empty<PaceSample>();
@@ -274,7 +280,8 @@ public sealed record SettingsState(
     bool LearnPaceRate = true,
     List<PaceSample>? PaceSamples = null,
     Dictionary<string, double>? LearnedPaceRates = null,
-    bool ShowRecentPaceRate = false);
+    bool ShowRecentPaceRate = false,
+    string? DispatchHubUrl = null);
 
 public interface ISettingsStore
 {

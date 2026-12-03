@@ -38,6 +38,12 @@ internal sealed class AppHost : IDisposable
     private bool _miniInTray;
     private bool _dashboardInTray;
     public bool IsExiting { get; private set; }
+    private static readonly System.Net.Http.HttpClient HubHttp = new() { Timeout = TimeSpan.FromSeconds(30) };
+    /// <summary>Every PC's prompts from the dispatch hub, as JSON Lines in the data folder.</summary>
+    public PromptHistoryFile PromptHistory { get; } = new(Path.Combine(Paths.DataDir, "prompt_history.jsonl"));
+    private PromptHistorySync? _promptSync;
+    /// <summary>Bumped after each prompt history sync so the dashboard card rebuilds only then.</summary>
+    public int PromptHistoryVersion { get; private set; }
 
     public AppHost()
     {
@@ -96,6 +102,35 @@ internal sealed class AppHost : IDisposable
         }
         if (runPending)
             _ = RefreshNow();
+        // Keep the copy of every PC's prompts current (throttled inside; the hub is a different server).
+        _ = SyncPromptHistory(force: false);
+    }
+
+    /// <summary>Pulls new prompts from the dispatch hub. <paramref name="force"/> fetches everything now.</summary>
+    public async Task<string> SyncPromptHistory(bool force)
+    {
+        _promptSync ??= new PromptHistorySync(PromptHistory, async (url, ct) =>
+        {
+            using var resp = await HubHttp.GetAsync(url, ct);
+            if (!resp.IsSuccessStatusCode) throw new InvalidOperationException($"HTTP {(int)resp.StatusCode} from the dispatch hub");
+            return await resp.Content.ReadAsStringAsync(ct);
+        });
+        string message;
+        try
+        {
+            var hub = Settings.DispatchHubUrl;
+            var written = await Task.Run(() => _promptSync.SyncAsync(hub, Now(), force));
+            message = $"Synced: {written} prompts updated";
+        }
+        catch (Exception ex)
+        {
+            WidgetLog.Write("Prompt history sync failed: " + ex.Message);
+            message = "Sync failed: " + ex.Message;
+        }
+        if (IsExiting) return message;
+        PromptHistoryVersion++;
+        Render();
+        return message;
     }
 
     public void OpenDashboard()

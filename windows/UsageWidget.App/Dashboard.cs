@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -31,6 +31,7 @@ internal sealed class DashboardWindow : Window
     private readonly StackPanel _accounts = new();
     private readonly StackPanel _status = new() { Margin = new Thickness(0, 12, 0, 0) };
     private readonly StackPanel _preview = new();
+    private readonly PromptHistoryCard _prompts;
     private readonly ScrollViewer _scroll;
     private string? _accountsKey;
     private bool _settingsExpanded;
@@ -143,6 +144,10 @@ internal sealed class DashboardWindow : Window
         var accounts = Card(accountsCard);
         accounts.Margin = new Thickness(0, 12, 0, 0);
         page.Children.Add(accounts);
+        _prompts = new PromptHistoryCard(host);
+        var prompts = Card(_prompts);
+        prompts.Margin = new Thickness(0, 12, 0, 0);
+        page.Children.Add(prompts);
         var footer = Ui.T("Numbers come from each site’s own usage page using your sign-in cookie. Endpoints are undocumented and can break. All times America/New_York.", Theme.MutedBrush, 11);
         footer.Margin = new Thickness(0, 12, 0, 0);
         page.Children.Add(footer);
@@ -223,6 +228,7 @@ internal sealed class DashboardWindow : Window
         var sections = UsageSections.From(snapshot, nowMs);
         BindAccounts(sections);
         BindStatus(snapshot, sections, nextRefreshAt, nowMs);
+        _prompts.RefreshIfChanged();
         _preview.Children.Clear();
         var rows = WidgetRows.For(snapshot, _host.Settings.WidgetDisplayValue(), _host.Settings.PaceRatesValue(), nowMs);
         WidgetView.Render(_preview, rows, nowMs, inlineSlack: true, _host.OpenSignIn);

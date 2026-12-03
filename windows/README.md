@@ -21,6 +21,10 @@ Same layout and wording as the Android 1.7.17 home-screen widget and app (`ANDRO
 - **Refreshing**: the title reads `Refreshing…` and the refresh button turns into a spinner while a refresh runs (at once on click, never longer than 3 minutes). The panel shows quota rows only; the next-refresh time is on the dashboard.
 - **Dashboard**: header icons refresh (spinner while refreshing), widget settings, alerts and diagnostics. **Widget settings** is a collapsible card, collapsed until the header gear or the mini panel gear opens it. Then `Updated 3m ago · 2:14 PM`, a faint `Next refresh · 12m`, the **widget preview** (the same rows as the panel), and the **Accounts** card (Re-auth / Sign in / Sign out, notices joined to the status line) with the Alerts and diagnostics link. **Keep reset times** is always listed and enabled once **Only models with usage remaining** is on.
 
+## Prompt history (1.7.7)
+
+The dashboard's **Prompt history** card keeps a copy of every prompt the agent-dispatch hub has recorded, from every PC (Claude Code, Codex, Antigravity and dispatched tasks), like the Android app's prompt history. After each usage refresh it fetches new and recently changed prompts from the hub's `/api/analytics/ledger` (at most every 10 minutes, the whole ledger once a day; **Sync now** fetches everything). The card shows the count per PC, the last sync, the latest prompts (time, PC, tool, model, 5-hour %), **Export…** (JSON Lines) and **Open folder**. The hub address defaults to BigBoy's Tailscale address `http://100.99.98.52:8780` and can be changed in the card.
+
 Each of the three cards (full window **and** mini panel) shows signed-in / not signed in / **sign-in expired**. A **Sign in** button appears only when that card needs it (never signed in, expired/rejected session, or an HTTP 401/403). Transient network errors keep last-good numbers with a stale marker and **Retry**. There is no visible Sign out; right-click a card for **Sign out** (Grok Bot: “also signs out Cursor”, and the reverse), plus Sign in / Refresh when useful. Cookie paste remains as a fallback.
 
 ## How each service signs in
@@ -63,6 +67,7 @@ No .NET runtime install is needed (self-contained win-x64).
 | `cookies.bin` | Session cookies, DPAPI-encrypted for the current Windows user |
 | `snapshot.json` | Last-good usage snapshot (no passwords) |
 | `settings.json` | Panel position and size, keep-on-top, alerts, quota threshold rules/fired-state, quiet hours, start-with-Windows, debug logging |
+| `prompt_history.jsonl` | Every PC's prompts from the dispatch hub, one record per line, oldest first (analysis-ready); `prompt_history.meta.json` holds the sync state |
 | `log.txt` | Optional debug log (Settings → Write debug log, or `USAGEWIDGET_DEBUG=1`) |
 | `webview\` | WebView2 profile (browser cookies for the embedded sign-in window) |
 
