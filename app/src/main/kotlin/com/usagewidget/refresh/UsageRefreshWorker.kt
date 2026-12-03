@@ -13,6 +13,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.usagewidget.data.AppSettings
+import com.usagewidget.data.PromptHistorySync
 import com.usagewidget.data.UsageRepository
 import com.usagewidget.domain.RefreshSchedule
 import com.usagewidget.widget.DispatchPromptWidgetPublisher
@@ -29,7 +30,7 @@ class UsageRefreshWorker(
             settings.onPeriodicRun(System.currentTimeMillis())
             runCatching { WidgetPublisher.push(applicationContext) }
         }
-        return try {
+        val result = try {
             UsageRepository.get(applicationContext).refresh(
                 allowHtmlFallback = inputData.getBoolean(KEY_HTML_FALLBACK, true)
             )
@@ -38,6 +39,10 @@ class UsageRefreshWorker(
         } catch (_: Exception) {
             Result.retry()
         }
+        // Keep the phone's full copy of every PC's prompts current (throttled inside). Runs even
+        // when the quota refresh failed: the hub is a different server.
+        runCatching { PromptHistorySync.sync(applicationContext) }
+        return result
     }
 
     companion object {
