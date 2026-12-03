@@ -6,11 +6,25 @@ public abstract record WidgetRow
     private WidgetRow() { }
 
     public sealed record Heading(string Title, bool Software = false) : WidgetRow;
-    public sealed record Reset(long At, string? Label = null, bool Indented = false) : WidgetRow;
-    public sealed record Manual(string Text, bool Indented) : WidgetRow;
+
+    /// <summary>
+    /// Compact reset caption, e.g. <c>Wed 1 PM · 1d 15h · [1] 12/10</c>: <paramref name="Label"/> (Plan, a spent
+    /// 5-hour bar's name), the clock, the live countdown, then any manual-reset <paramref name="Credits"/>.
+    /// </summary>
+    public sealed record Reset(long At, string? Label = null, bool Indented = false, string? Credits = null) : WidgetRow
+    {
+        public string Title => Label is null ? NyTime.FormatResetTime(At) : $"{Label} {NyTime.FormatResetTime(At)}";
+    }
+
     public sealed record Meter(SoftwareSectionId Section, UsageMeter Value, string Title, bool Stale, bool Indented,
-        long? SlackMs = null) : WidgetRow;
-    public sealed record SignIn(string Title, ProviderId Provider) : WidgetRow;
+        long? SlackMs = null, int? WindowsNeeded = null) : WidgetRow;
+
+    /// <summary>Tappable warn row. <paramref name="WithSuffix"/> adds <c>· Sign in</c>; a section notice shows as is.</summary>
+    public sealed record SignIn(string Title, ProviderId Provider, bool WithSuffix = true) : WidgetRow
+    {
+        public string Text => WithSuffix ? $"{Title} {WidgetRows.Delimiter} Sign in" : Title;
+    }
+
     public sealed record Message(string Text) : WidgetRow;
 }
 
@@ -27,7 +41,8 @@ public sealed record WidgetDisplay(
 /// <summary>
 /// Everything the mini panel lists, built the same way as the Android home-screen widget
 /// (<c>widgetRowsFor</c> / <c>widgetRows</c>): quota bars only, one compact reset caption under a run
-/// of bars with the same reset, weekly pacing slack on the weekly bar, manual resets and plan resets.
+/// of bars with the same reset (with manual-reset credits inline), slack and 5-hour window count on each
+/// weekly bar, plan resets, and sign-in or notice rows.
 /// The dashboard preview renders these rows too, so it always matches the mini panel.
 /// </summary>
 public static class WidgetRows
@@ -59,21 +74,21 @@ public static class WidgetRows
         var visible = sections
             .Select(s => s with { Meters = s.MeterList.Where(m => m.HasUsageBar || m.SpentShortWindow).ToList() })
             .ToList();
-        var slackBySection = new Dictionary<SoftwareSectionId, long>();
+        // Every weekly bar with a 5-hour partner gets its own slack and window count, from the
+        // unfiltered sections so a hidden 5-hour bar still counts.
+        var pacingByMeter = new Dictionary<string, PacingResult>();
         foreach (var section in pacingSections ?? sections)
         {
-            if (WeeklyMeterId(section.Id) is null) continue;
-            var pacing = PacingPlanner.ForSection(section, nowMs, paceRates);
-            if (pacing is { Kind: PaceKind.FiveAndWeekly }) slackBySection[section.Id] = pacing.SlackMs;
+            foreach (var weeklyId in PacingPlanner.WeeklyMeterIds(section.Id))
+            {
+                if (PacingPlanner.ForWeeklyMeter(section, weeklyId, nowMs, paceRates) is { Kind: PaceKind.FiveAndWeekly } pacing)
+                    pacingByMeter[weeklyId] = pacing;
+            }
         }
-        long? SlackFor(SoftwareSectionId id) => slackBySection.TryGetValue(id, out var v) ? v : null;
 
         if (groupByLimit)
         {
-            var manualMeterBySection = visible.ToDictionary(
-                s => s.Id,
-                s => (s.MeterList.FirstOrDefault(m => m.Id == WeeklyMeterId(s.Id))
-                      ?? s.MeterList.FirstOrDefault(m => m.Id == FiveHourMeterId(s.Id)))?.Id);
+            var creditMeterBySection = visible.ToDictionary(s => s.Id, CreditMeterId);
             var sectionsById = sections.ToDictionary(s => s.Id);
             foreach (var group in LimitGrouping.Group(visible, nowMs))
             {
@@ -89,16 +104,16 @@ public static class WidgetRows
                 foreach (var entry in group.Entries)
                 {
                     var section = sectionsById[entry.Section.Id];
-                    var manualMeter = manualMeterBySection[section.Id];
-                    AddSection(rows, section, entry.Meters, window, entry.Primary, SlackFor(section.Id),
-                        showManual: manualMeter is null ? entry.Primary : entry.Meters.Any(m => m.Id == manualMeter));
+                    var creditMeter = creditMeterBySection[section.Id];
+                    AddSection(rows, section, entry.Meters, window, entry.Primary, pacingByMeter, creditMeter,
+                        showCredits: creditMeter is null ? entry.Primary : entry.Meters.Any(m => m.Id == creditMeter));
                 }
             }
         }
         else
         {
             for (var i = 0; i < sections.Count; i++)
-                AddSection(rows, sections[i], visible[i].MeterList, null, primary: true, SlackFor(sections[i].Id));
+                AddSection(rows, sections[i], visible[i].MeterList, null, primary: true, pacingByMeter, CreditMeterId(visible[i]));
         }
 
         var signInProviders = new HashSet<ProviderId>();
@@ -112,6 +127,9 @@ public static class WidgetRows
                     rows.Add(new WidgetRow.SignIn(title, section.SignInProvider));
                 }
             }
+            else if (!string.IsNullOrWhiteSpace(section.Notice) && section.Status == ProviderStatus.Ok)
+                // e.g. Gemini asking to sign in again so its own pools can load (Android 1.7.15).
+                rows.Add(new WidgetRow.SignIn(section.Notice!, section.SignInProvider, WithSuffix: false));
             else if (section.MeterList.Count == 0 && section.Status == ProviderStatus.Error)
                 rows.Add(new WidgetRow.Message($"{section.Id.Title()} unavailable"));
             else if (section.MeterList.Count == 0 && section.Status == ProviderStatus.Loading)
@@ -121,52 +139,70 @@ public static class WidgetRows
         return rows;
     }
 
+    /// <summary>Quiet separator between values on one widget line (Android <c>WIDGET_DELIMITER</c>).</summary>
+    public const string Delimiter = "·";
+
     private static void AddSection(
         List<WidgetRow> rows,
         SoftwareSection section,
         IReadOnlyList<UsageMeter> meters,
         string? window,
         bool primary,
-        long? slackMs,
-        bool showManual = true)
+        IReadOnlyDictionary<string, PacingResult> pacingByMeter,
+        string? creditMeterId,
+        bool showCredits = true)
     {
         var provider = section.Id.Title();
         var names = meters.Select(m => MeterName(m, provider, window)).ToList();
-        var manual = showManual ? ManualLine(section.ManualResets) : null;
+        var credits = showCredits ? Credits(section.ManualResets) : null;
         long? plan = null;
         if (primary &&
             section.MeterList.FirstOrDefault(m => m.Id == "cursor.plan_reset")?.ResetsAtEpochMs is { } at &&
-            !section.MeterList.Any(m => m.HasUsageBar && m.ResetsAtEpochMs == at))
+            !section.MeterList.Any(m => (m.HasUsageBar || m.SpentShortWindow) && m.ResetsAtEpochMs == at))
             plan = at;
+        // With no weekly or 5-hour caption (and no plan caption) to carry them, credits go on the heading.
+        var headingCredits = creditMeterId is null && plan is null ? credits : null;
         var softwareHeading = meters.Count > 1 || names.Any(n => n.StartsWith("3rd-party", StringComparison.Ordinal)) ||
-            meters.Any(m => m.SpentShortWindow) || (meters.Count == 0 && (plan is not null || manual is not null));
-        if (softwareHeading) rows.Add(new WidgetRow.Heading(provider, Software: true));
+            meters.Any(m => m.SpentShortWindow) || (meters.Count == 0 && plan is not null) || headingCredits is not null;
+        if (softwareHeading)
+            rows.Add(new WidgetRow.Heading(headingCredits is null ? provider : $"{provider} {Delimiter} {headingCredits}", Software: true));
 
-        var weeklyMeterId = WeeklyMeterId(section.Id);
+        string? creditsForCaption = null;
         for (var index = 0; index < meters.Count; index++)
         {
             var meter = meters[index];
             var name = names[index];
+            if (meter.Id == creditMeterId) creditsForCaption = credits;
             if (meter.SpentShortWindow)
             {
                 // Spent 5-hour window with "only usage remaining": no bar, just when it frees up.
                 if (meter.ResetsAtEpochMs is { } freeAt)
-                    rows.Add(new WidgetRow.Reset(freeAt, Label: name.Length == 0 ? null : name, Indented: true));
+                    rows.Add(new WidgetRow.Reset(freeAt, Label: name.Length == 0 ? null : name, Indented: true, Credits: creditsForCaption));
+                creditsForCaption = null;
                 continue;
             }
             var title = softwareHeading
                 ? (name.Length > 0 ? name : section.Id == SoftwareSectionId.Gemini ? "Google" : "All")
                 : name.Length == 0 ? provider : $"{provider} {name}";
+            pacingByMeter.TryGetValue(meter.Id, out var pace);
             rows.Add(new WidgetRow.Meter(section.Id, meter, title, section.StaleValue.IsStale, softwareHeading,
-                SlackMs: meter.Id == weeklyMeterId ? slackMs : null));
+                SlackMs: pace?.SlackMs, WindowsNeeded: pace?.WindowsNeeded));
             // One caption beneath a run of bars with the same reset, in pace order.
             var next = index + 1 < meters.Count && !meters[index + 1].SpentShortWindow ? meters[index + 1].ResetsAtEpochMs : null;
             if (meter.ResetsAtEpochMs is { } reset && reset != next)
-                rows.Add(new WidgetRow.Reset(reset, Indented: softwareHeading));
+            {
+                rows.Add(new WidgetRow.Reset(reset, Indented: softwareHeading, Credits: creditsForCaption));
+                creditsForCaption = null;
+            }
         }
-        if (plan is { } planAt) rows.Add(new WidgetRow.Reset(planAt, Label: "Plan", Indented: softwareHeading));
-        if (manual is not null) rows.Add(new WidgetRow.Manual(manual, softwareHeading));
+        if (plan is { } planAt)
+            rows.Add(new WidgetRow.Reset(planAt, Label: "Plan", Indented: softwareHeading, Credits: creditMeterId is null ? credits : null));
     }
+
+    /// <summary>The weekly bar (else the 5-hour bar) whose reset caption carries the manual-reset credits.</summary>
+    private static string? CreditMeterId(SoftwareSection section) =>
+        new[] { WeeklyMeterId(section.Id), FiveHourMeterId(section.Id) }
+            .FirstOrDefault(id => id is not null && section.MeterList.Any(m => m.Id == id && m.ResetsAtEpochMs is not null));
 
     private static string? WeeklyMeterId(SoftwareSectionId id) => id switch
     {
@@ -197,14 +233,13 @@ public static class WidgetRows
         return name;
     }
 
-    public static string? ManualLine(ManualResets? resets)
+    /// <summary>Available manual-reset credits for a caption or heading: <c>[2] 11/11, 11/11</c>, or <c>[1]</c> without dates.</summary>
+    public static string? Credits(ManualResets? resets)
     {
         if (resets is null) return null;
         var count = resets.AvailableCreditCount;
         if (count <= 0) return null;
         var dates = resets.AvailableExpiryTimes().Select(NyTime.FormatMonthDay).ToList();
-        if (dates.Count == 0) return $"Manual [{count}]";
-        var unknown = count > dates.Count ? ", ?" : "";
-        return $"Manual [{count}]  {string.Join(", ", dates)}{unknown}";
+        return dates.Count == 0 ? $"[{count}]" : $"[{count}] {string.Join(", ", dates)}";
     }
 }

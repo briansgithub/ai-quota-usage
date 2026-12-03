@@ -235,6 +235,29 @@ public static class PacingPlanner
             section.Id.Wire());
     }
 
+    /// <summary>
+    /// Pacing for one weekly bar that has a 5-hour partner (Codex, Claude, Gemini Google weekly,
+    /// Gemini 3rd-party weekly), at that model's learned rate. Null for any other meter.
+    /// Mirrors Android <c>PacingPlanner.forWeeklyMeter</c>.
+    /// </summary>
+    public static PacingResult? ForWeeklyMeter(SoftwareSection section, string weeklyMeterId, long nowMs, PaceRates rates)
+    {
+        var spec = FiveAndWeeklySpecs.FirstOrDefault(s => s.SectionId == section.Id && s.LongId == weeklyMeterId);
+        return spec is null ? null : PlanSpec(section, spec, nowMs, rates);
+    }
+
+    /// <summary>Weekly bar ids that <see cref="ForWeeklyMeter"/> can plan for <paramref name="section"/>.</summary>
+    public static IReadOnlyList<string> WeeklyMeterIds(SoftwareSectionId section) =>
+        FiveAndWeeklySpecs.Where(s => s.SectionId == section).Select(s => s.LongId).ToList();
+
+    /// <summary><c>12h slack</c>, or <c>2 windows · 12h slack</c> with a 5-hour window count (Android 1.7.16 wording).</summary>
+    public static string FormatSlackWithWindows(long slackMs, int? windowsNeeded)
+    {
+        var slack = $"{NyTime.FormatDuration(slackMs)} {(slackMs < 0 ? "short" : "slack")}";
+        if (windowsNeeded is not { } n) return slack;
+        return $"{n} {(n == 1 ? "window" : "windows")} {WidgetRows.Delimiter} {slack}";
+    }
+
     public static PacingResult? ForSection(SoftwareSection section, long nowMs, double percentPerWindow = PacingPolicy.DefaultPercentPerWindow) =>
         ForSection(section, nowMs, PaceRates.Fixed(percentPerWindow));
 
