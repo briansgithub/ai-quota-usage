@@ -116,4 +116,34 @@ class EfficiencyAnalyticsClientTest {
         assertEquals(94.5, first.efficiencyScore, 0.01)
         assertTrue(first.reasonSummary.contains("High yield"))
     }
+
+    @Test
+    fun parsesRankedPromptModelThinkingAndIdleGap() {
+        val raw = """
+            {
+              "total_count": 2,
+              "prompts": [
+                {"prompt_id": "a", "model_name": "claude-opus-5-5", "thinking_level": "high",
+                 "conv_prompt_index": 4, "idle_before_s": 912.5},
+                {"prompt_id": "b", "conv_prompt_index": 1, "idle_before_s": null}
+              ]
+            }
+        """.trimIndent()
+
+        val (a, b) = EfficiencyAnalyticsClient.parseRanked(raw).prompts
+        assertEquals("claude-opus-5-5", a.modelName)
+        assertEquals("high", a.thinkingLevel)
+        assertEquals(4, a.convPromptIndex)
+        assertEquals(912.5, a.idleBeforeS!!, 0.001)
+        assertEquals(1, b.convPromptIndex)
+        assertEquals(null, b.idleBeforeS)
+    }
+
+    @Test
+    fun formatsIdleSpans() {
+        assertEquals("42s", com.usagewidget.ui.analytics.fmtIdle(42.0))
+        assertEquals("15m 12s", com.usagewidget.ui.analytics.fmtIdle(912.4))
+        assertEquals("3h 12m", com.usagewidget.ui.analytics.fmtIdle(3 * 3600.0 + 12 * 60.0))
+        assertEquals("2d 4h", com.usagewidget.ui.analytics.fmtIdle(2 * 86_400.0 + 4 * 3600.0 + 59.0))
+    }
 }

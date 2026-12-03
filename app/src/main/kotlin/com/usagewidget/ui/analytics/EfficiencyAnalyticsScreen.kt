@@ -794,28 +794,18 @@ private fun RankedPromptCard(
                 )
             }
 
-            // Full date & time timestamp + specific model & thinking level metadata
-            val modelMeta = buildString {
-                val m = item.modelName?.takeIf { it.isNotBlank() }
-                val th = item.thinkingLevel?.takeIf { it.isNotBlank() }
-                if (m != null) {
-                    append(" · ")
-                    append(m)
-                    if (th != null && !m.lowercase(Locale.US).endsWith("-$th") && !m.lowercase(Locale.US).endsWith("_$th")) {
-                        append(" ($th)")
-                    }
-                } else if (th != null) {
-                    append(" · think:$th")
-                }
-            }
+            // Full date & time timestamp
             Text(
-                text = fmtFullTimestamp(item.createdAt, item.isoDate) + modelMeta,
+                text = fmtFullTimestamp(item.createdAt, item.isoDate),
                 color = TextMuted,
                 fontSize = 10.sp,
                 fontFamily = FontFamily.Monospace,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+
+            // Model · thinking level · how long the conversation's cache had been cooling
+            PromptContextChips(item)
 
             // Prompt title
             Text(
@@ -910,6 +900,75 @@ private fun RankedPromptCard(
                 }
             }
         }
+    }
+}
+
+/** Thinking level to show next to [model], or null when absent or already part of the model id. */
+private fun distinctThinking(model: String?, thinking: String?): String? {
+    val th = thinking?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val m = model?.lowercase(Locale.US) ?: return th
+    val t = th.lowercase(Locale.US)
+    return if (m.endsWith("-$t") || m.endsWith("_$t")) null else th
+}
+
+@Composable
+private fun PromptContextChips(item: RankedPromptItem) {
+    val model = item.modelName?.trim()?.takeIf { it.isNotEmpty() }
+    val thinking = distinctThinking(model, item.thinkingLevel)
+    val idle = item.idleBeforeS
+    val isFirst = idle == null && (item.convPromptIndex ?: 0) == 1
+    if (model == null && thinking == null && idle == null && !isFirst) return
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (model != null) {
+            ContextChip(model, AccentBlue, Modifier.weight(1f, fill = false))
+        }
+        if (thinking != null) {
+            ContextChip("think: $thinking", Color(0xFFD2A8FF))
+        }
+        if (idle != null) {
+            // Prompt caches expire after ~5 min idle (up to 1 h on some tiers): green = warm, amber = maybe, red = cold
+            val color = when {
+                idle <= 5 * 60.0 -> AccentGreen
+                idle <= 60 * 60.0 -> AccentAmber
+                else -> AccentRed
+            }
+            ContextChip("idle ${fmtIdle(idle)}", color)
+        } else if (isFirst) {
+            ContextChip("new chat", TextMuted)
+        }
+    }
+}
+
+@Composable
+private fun ContextChip(text: String, color: Color, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        color = color,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontFamily = FontFamily.Monospace,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier
+            .clip(RoundedCornerShape(5.dp))
+            .background(InsetDark)
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+    )
+}
+
+/** Compact idle span: 42s, 7m 05s, 3h 12m, 2d 4h. */
+internal fun fmtIdle(sec: Double): String {
+    val s = Math.round(sec.coerceAtLeast(0.0))
+    return when {
+        s < 60L -> "${s}s"
+        s < 3600L -> String.format(Locale.US, "%dm %02ds", s / 60L, s % 60L)
+        s < 86_400L -> "${s / 3600L}h ${(s % 3600L) / 60L}m"
+        else -> "${s / 86_400L}d ${(s % 86_400L) / 3600L}h"
     }
 }
 
@@ -1437,6 +1496,12 @@ private val METRIC_GUIDE_ENTRIES = listOf(
         badge = "↑ Higher is better",
         higherIsBetter = true,
         summary = "Share of input tokens served cheaply from prompt cache rather than full-price fresh reads."
+    ),
+    MetricGuideEntry(
+        name = "Idle Before Prompt",
+        badge = "↓ Lower is better",
+        higherIsBetter = false,
+        summary = "Time between the conversation's last activity and this prompt, i.e. how long its prompt cache had been cooling. Green ≤5 min (cache warm), amber ≤1 h (may have expired), red >1 h (cold, full-price re-read). \"new chat\" = first prompt of a conversation."
     ),
     MetricGuideEntry(
         name = "Parallel Speedup (x)",

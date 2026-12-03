@@ -127,6 +127,9 @@ data class RankedPromptItem(
     @SerialName("used_dispatch") val usedDispatch: Boolean = false,
     @SerialName("model_name") val modelName: String? = null,
     @SerialName("thinking_level") val thinkingLevel: String? = null,
+    @SerialName("conv_prompt_index") val convPromptIndex: Int? = null,
+    /** Seconds the conversation sat idle (prompt cache cooling) before this prompt; null = first prompt or unknown. */
+    @SerialName("idle_before_s") val idleBeforeS: Double? = null,
     val workspace: String = "",
     val title: String = "",
     @SerialName("sub_count") val subCount: Int = 1,
