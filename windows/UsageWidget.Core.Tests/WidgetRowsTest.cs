@@ -86,15 +86,67 @@ public class WidgetRowsTest
     }
 
     [Fact]
-    public void ManualResetCountAndExpiryAppearOnceAcrossGroups()
+    public void ManualResetCreditsAppearOnWeeklyCaptionInBothLayouts()
     {
         var expiry = DateTimeOffset.Parse("2026-11-12T02:00:00Z").ToUnixTimeMilliseconds();
         var section = Section(SoftwareSectionId.Codex, ProviderId.OpenAi,
             new[] { M("openai.weekly", "Weekly", 1000), M("openai.five_hour", "5-hour", 2000) },
             new ManualResets(2, new[] { new ManualResetCredit(expiry), new ManualResetCredit(expiry) }));
+        foreach (var grouped in new[] { false, true })
+        {
+            var captions = WidgetRows.Build(new[] { section }, 0, groupByLimit: grouped).OfType<WidgetRow.Reset>().ToList();
+            Assert.Equal(new[] { 1000L, 2000L }, captions.Select(r => r.At));
+            Assert.Equal(new[] { "[2] 11/11, 11/11", null }, captions.Select(r => r.Credits));
+        }
+    }
+
+    [Fact]
+    public void CreditsFollowTheSharedCaptionEvenIfAnotherMeterEndsTheRun()
+    {
+        var section = Section(SoftwareSectionId.Codex, ProviderId.OpenAi, new[]
+        {
+            M("openai.weekly", "Weekly", 1000),
+            M("openai.code_review", "Review", 1000),
+            M("openai.five_hour", "5-hour", 2000)
+        }, new ManualResets(2));
+        var rows = WidgetRows.Build(new[] { section }, 0).ToList();
+        var captions = rows.OfType<WidgetRow.Reset>().ToList();
+        Assert.Equal(new[] { 1000L, 2000L }, captions.Select(r => r.At));
+        Assert.Equal(new[] { "[2]", null }, captions.Select(r => r.Credits));
+        Assert.Equal("Review", ((WidgetRow.Meter)rows[rows.IndexOf(captions[0]) - 1]).Title);
+    }
+
+    [Fact]
+    public void CreditsUseVisibleSessionWhenWeeklyResetIsUnavailable()
+    {
+        var weekly = M("openai.weekly", "Weekly", 1000) with { ResetsAtEpochMs = null };
+        var session = new UsageMeter("openai.five_hour", "5-hour", ResetsAtEpochMs: 2000) { SpentShortWindow = true };
+        var section = Section(SoftwareSectionId.Codex, ProviderId.OpenAi, new[] { weekly, session }, new ManualResets(1));
         var rows = WidgetRows.Build(new[] { section }, 0, groupByLimit: true);
-        Assert.Equal("Manual [2]  11/11, 11/11", rows.OfType<WidgetRow.Manual>().Single().Text);
-        Assert.Equal(new[] { 1000L, 2000L }, rows.OfType<WidgetRow.Reset>().Select(r => r.At));
+        Assert.Equal(new WidgetRow.Reset(2000, Indented: true, Credits: "[1]"), rows.OfType<WidgetRow.Reset>().Single());
+        var noReset = WidgetRows.Build(new[] { section with { Meters = new[] { weekly } } }, 0);
+        Assert.Equal(new WidgetRow.Heading("Codex · [1]", Software: true), noReset[0]);
+    }
+
+    [Fact]
+    public void PlanCaptionCarriesCreditsWhenThereIsNoWeeklyCaption()
+    {
+        var section = Section(SoftwareSectionId.Cursor, ProviderId.Cursor,
+            new[] { new UsageMeter("cursor.plan_reset", "Plan reset", ResetsAtEpochMs: 3000) }, new ManualResets(1));
+        var rows = WidgetRows.Build(new[] { section }, 0);
+        Assert.Equal(new WidgetRow[]
+        {
+            new WidgetRow.Heading("Cursor", Software: true),
+            new WidgetRow.Reset(3000, "Plan", Indented: true, Credits: "[1]")
+        }, rows);
+    }
+
+    [Fact]
+    public void ResetCaptionTitleIsLabelAndClock()
+    {
+        var at = DateTimeOffset.Parse("2026-12-02T18:00:00Z").ToUnixTimeMilliseconds(); // Wed 1 PM New York
+        Assert.Equal("Wed 1 PM", new WidgetRow.Reset(at).Title);
+        Assert.Equal("Plan Wed 1 PM", new WidgetRow.Reset(at, "Plan").Title);
     }
 
     [Fact]
@@ -107,7 +159,54 @@ public class WidgetRowsTest
         Assert.Equal(new long?[] { 12 * Hour, null }, all.OfType<WidgetRow.Meter>().Select(m => m.SlackMs));
         var filtered = section with { Meters = new[] { weekly } };
         var rows = WidgetRows.Build(new[] { filtered }, 0, pacingSections: new[] { section });
-        Assert.Equal(12 * Hour, rows.OfType<WidgetRow.Meter>().Single().SlackMs);
+        var weeklyRow = rows.OfType<WidgetRow.Meter>().Single();
+        Assert.Equal(12 * Hour, weeklyRow.SlackMs);
+        Assert.Equal(6, weeklyRow.WindowsNeeded);
+        Assert.Equal("6 windows · 12h slack", PacingPlanner.FormatSlackWithWindows(weeklyRow.SlackMs!.Value, weeklyRow.WindowsNeeded));
+    }
+
+    [Fact]
+    public void SlackLabelWording()
+    {
+        Assert.Equal("1 window · 3h slack", PacingPlanner.FormatSlackWithWindows(3 * Hour, 1));
+        Assert.Equal("4 windows · 2h short", PacingPlanner.FormatSlackWithWindows(-2 * Hour, 4));
+        Assert.Equal("12h slack", PacingPlanner.FormatSlackWithWindows(12 * Hour, null));
+    }
+
+    [Fact]
+    public void GeminiWeeklyBarsShowLearnedFiveHourWindowsAndSlack()
+    {
+        var section = Section(SoftwareSectionId.Gemini, ProviderId.Gemini, new[]
+        {
+            new UsageMeter("gemini.gemini-5h", "Gemini 5-hour", UsedPercent: 0, RemainingPercent: 100, ResetsAtEpochMs: 5 * Hour),
+            new UsageMeter("gemini.gemini-weekly", "Gemini weekly", UsedPercent: 40, RemainingPercent: 60, ResetsAtEpochMs: 40 * Hour),
+            new UsageMeter("gemini.3p-5h", "Third-party 5-hour", UsedPercent: 0, RemainingPercent: 100, ResetsAtEpochMs: 5 * Hour),
+            new UsageMeter("gemini.3p-weekly", "Third-party weekly", UsedPercent: 60, RemainingPercent: 40, ResetsAtEpochMs: 40 * Hour)
+        });
+        var rates = new PaceRates(12.0, new Dictionary<string, double> { ["gemini:main"] = 20.0, ["gemini:3p"] = 10.0 });
+        var rows = WidgetRows.Build(new[] { section }, 0, rates: rates).OfType<WidgetRow.Meter>().ToList();
+        var google = rows.Single(m => m.Value.Id == "gemini.gemini-weekly");
+        var thirdParty = rows.Single(m => m.Value.Id == "gemini.3p-weekly");
+        // 60% / 20% = 3 windows -> 40h - 15h = 25h slack
+        Assert.Equal(3, google.WindowsNeeded);
+        Assert.Equal(25 * Hour, google.SlackMs);
+        // 40% / 10% = 4 windows -> 40h - 20h = 20h slack
+        Assert.Equal(4, thirdParty.WindowsNeeded);
+        Assert.Equal(20 * Hour, thirdParty.SlackMs);
+        Assert.All(rows.Where(m => m.Value.Id.EndsWith("-5h", StringComparison.Ordinal)), m => Assert.Null(m.SlackMs));
+    }
+
+    [Fact]
+    public void GeminiReauthNoticeBecomesATappableSignInRowOnlyWhileItApplies()
+    {
+        SoftwareSection Gemini(string? notice) =>
+            new(SoftwareSectionId.Gemini, ProviderId.Gemini, ProviderStatus.Ok,
+                Meters: new[] { M("gemini.3p-weekly", "Third-party weekly", 1000) }, Notice: notice);
+        var row = WidgetRows.Build(new[] { Gemini("Sign in again for Gemini's own bars") }, 0).OfType<WidgetRow.SignIn>().Single();
+        Assert.Equal("Sign in again for Gemini's own bars", row.Text);
+        Assert.Equal(ProviderId.Gemini, row.Provider);
+        Assert.False(row.WithSuffix);
+        Assert.DoesNotContain(WidgetRows.Build(new[] { Gemini(null) }, 0), r => r is WidgetRow.SignIn);
     }
 
     [Fact]
@@ -139,6 +238,7 @@ public class WidgetRowsTest
         var claude = new SoftwareSection(SoftwareSectionId.Claude, ProviderId.Claude, ProviderStatus.NeedsSignIn);
         var rows = WidgetRows.Build(new[] { cursor, grok, claude }, 0);
         Assert.Equal(new WidgetRow[] { new WidgetRow.SignIn("Cursor", ProviderId.Cursor), new WidgetRow.SignIn("Claude", ProviderId.Claude) }, rows);
+        Assert.Equal("Cursor · Sign in", ((WidgetRow.SignIn)rows[0]).Text);
         Assert.Equal(new WidgetRow[] { new WidgetRow.Message("No visible limits") }, WidgetRows.Build(Array.Empty<SoftwareSection>(), 0));
     }
 

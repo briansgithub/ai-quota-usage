@@ -26,7 +26,6 @@ internal static class WidgetView
                 WidgetRow.Heading h => Heading(h),
                 WidgetRow.Meter m => MeterRow(m, nowMs, inlineSlack),
                 WidgetRow.Reset r => ResetCaption(r, nowMs),
-                WidgetRow.Manual m => Indented(Ui.T(m.Text, Theme.MutedBrush, 11), m.Indented),
                 WidgetRow.SignIn s => SignInRow(s, onSignIn),
                 WidgetRow.Message m => Ui.T(m.Text, Theme.MutedBrush, 12),
                 _ => null
@@ -120,7 +119,7 @@ internal static class WidgetView
             CornerRadius = new CornerRadius(10),
             Padding = new Thickness(8),
             Cursor = Cursors.Hand,
-            Child = Ui.T($"{row.Title} · Sign in", Theme.BarWarnBrush, 12),
+            Child = Ui.T(row.Text, Theme.BarWarnBrush, 12),
             ToolTip = $"Sign in to {row.Title}"
         };
         border.MouseLeftButtonUp += (_, e) =>

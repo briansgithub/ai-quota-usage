@@ -301,4 +301,26 @@ public static class RefreshSchedule
 
     public static long ChronometerBaseElapsedRealtime(long nextEpochMs, long nowEpochMs, long elapsedRealtime) =>
         elapsedRealtime + RemainingMs(nextEpochMs, nowEpochMs);
+
+    /// <summary>
+    /// The dashboard's faint status line, as on Android: <c>Next refresh · 12m</c>, <c>· due</c> once
+    /// overdue, or null when nothing is scheduled.
+    /// </summary>
+    public static string? FormatNextRefresh(long nextEpochMs, long nowMs) =>
+        nextEpochMs <= 0 ? null : $"Next refresh {WidgetRows.Delimiter} {NyTime.FormatResetRelative(nextEpochMs, nowMs)}";
+}
+
+/// <summary>
+/// When the mini panel and dashboard show their refreshing state (title "Refreshing…", spinner in
+/// place of the refresh button). Mirrors Android 1.7.17's <c>WidgetGlanceState.showsSpinner</c> hard
+/// cap: even a refresh that is still running never spins longer than <see cref="MaxMs"/>, so a hung
+/// request can never leave the panel stuck in "Refreshing…".
+/// </summary>
+public static class RefreshSpinner
+{
+    public const long MaxMs = 3 * 60_000L;
+
+    /// <param name="sinceMs">When the running refresh started, or 0 when none is running.</param>
+    public static bool Shows(long sinceMs, long nowMs) =>
+        sinceMs > 0 && nowMs >= sinceMs && nowMs < sinceMs + MaxMs;
 }

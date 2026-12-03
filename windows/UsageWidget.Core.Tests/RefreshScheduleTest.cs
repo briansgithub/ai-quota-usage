@@ -39,4 +39,24 @@ public class RefreshScheduleTest
         var @base = RefreshSchedule.ChronometerBaseElapsedRealtime(20_000L, 5_000L, 100_000L);
         Assert.Equal(115_000L, @base);
     }
+
+    [Fact]
+    public void NextRefreshLineMatchesTheAndroidDashboard()
+    {
+        Assert.Equal("Next refresh · 12m", RefreshSchedule.FormatNextRefresh(12 * 60_000L + 30_000L, 0));
+        Assert.Equal("Next refresh · 2h 5m", RefreshSchedule.FormatNextRefresh(125 * 60_000L, 0));
+        Assert.Equal("Next refresh · due", RefreshSchedule.FormatNextRefresh(5_000L, 9_000L));
+        Assert.Null(RefreshSchedule.FormatNextRefresh(0L, 9_000L));
+    }
+
+    [Fact]
+    public void SpinnerShowsOnlyWhileARefreshRunsAndNeverPastThreeMinutes()
+    {
+        Assert.False(RefreshSpinner.Shows(0L, 10_000L));
+        Assert.True(RefreshSpinner.Shows(10_000L, 10_000L));
+        Assert.True(RefreshSpinner.Shows(10_000L, 10_000L + RefreshSpinner.MaxMs - 1));
+        Assert.False(RefreshSpinner.Shows(10_000L, 10_000L + RefreshSpinner.MaxMs));
+        // A clock set backwards does not leave the spinner up.
+        Assert.False(RefreshSpinner.Shows(10_000L, 9_000L));
+    }
 }
