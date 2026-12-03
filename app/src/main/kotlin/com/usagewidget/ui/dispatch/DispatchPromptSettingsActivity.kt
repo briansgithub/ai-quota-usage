@@ -213,7 +213,7 @@ private fun DispatchPromptSettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         val periods = listOf(
-                            "5h" to "Last 5h",
+                            "5h" to "Last 5hr",
                             "24h" to "24h",
                             "7d" to "7d",
                             "all" to "All Time"

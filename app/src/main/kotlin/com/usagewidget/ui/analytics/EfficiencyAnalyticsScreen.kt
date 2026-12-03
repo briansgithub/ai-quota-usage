@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -57,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -307,7 +310,7 @@ private fun OverviewTabContent(
             return
         }
 
-        val basisUnit = if (useLongLimits) "Long %" else "5h %"
+        val basisUnit = if (useLongLimits) "Long %" else "5hr %"
         val d = data.direct
         val p = data.dispatch
         val dl = data.deltas
@@ -357,70 +360,94 @@ private fun OverviewTabContent(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Head-to-Head KPIs ($basisUnit)", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    Text("Lower is better ↓", color = TextMuted, fontSize = 10.sp)
+                Text("Direct vs. ⚡ Dispatch ($basisUnit)", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "Each row measures the same thing two ways: prompts you ran yourself (Direct) and prompts that " +
+                        "handed work to Agent Dispatch. The longer bar is the larger number; ✓ marks the better side.",
+                    color = TextMuted,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    LegendSwatch("Direct · ${d.count} prompts", AccentBlue)
+                    LegendSwatch("⚡ Dispatch · ${p.count} prompts", AccentAmber)
                 }
 
                 KpiCompareRow(
-                    title = "Quota / 1k Output Tokens",
-                    subtitle = "Output-normalized cost",
+                    title = "Quota per 1k output tokens",
+                    subtitle = "How much $basisUnit quota each 1,000 tokens of answer cost",
+                    directValue = d.pctPer1kOut(useLongLimits),
+                    dispatchValue = p.pctPer1kOut(useLongLimits),
                     directText = fmtPct(d.pctPer1kOut(useLongLimits), 3),
                     dispatchText = fmtPct(p.pctPer1kOut(useLongLimits), 3),
                     deltaPct = dl.per1kOutDelta(useLongLimits),
                     lowerIsBetter = true
                 )
                 KpiCompareRow(
-                    title = "Quota / Deliverable",
-                    subtitle = "Avg ${fmtDec(d.avgSubTasks, 1)} vs ${fmtDec(p.avgSubTasks, 1)} sub-tasks",
+                    title = "Quota per deliverable",
+                    subtitle = "$basisUnit per sub-task (avg ${fmtDec(d.avgSubTasks, 1)} Direct vs ${fmtDec(p.avgSubTasks, 1)} Dispatch per prompt)",
+                    directValue = d.pctPerDeliverable(useLongLimits),
+                    dispatchValue = p.pctPerDeliverable(useLongLimits),
                     directText = fmtPct(d.pctPerDeliverable(useLongLimits), 3),
                     dispatchText = fmtPct(p.pctPerDeliverable(useLongLimits), 3),
                     deltaPct = dl.perDeliverableDelta(useLongLimits),
                     lowerIsBetter = true
                 )
                 KpiCompareRow(
-                    title = "Input Tax (Eff. In / Out)",
-                    subtitle = "Weighted input per output token",
+                    title = "Input tax",
+                    subtitle = "Cache-weighted input tokens read per output token",
+                    directValue = d.effectiveInputPerOutput,
+                    dispatchValue = p.effectiveInputPerOutput,
                     directText = "${fmtDec(d.effectiveInputPerOutput, 1)}x",
                     dispatchText = "${fmtDec(p.effectiveInputPerOutput, 1)}x",
                     deltaPct = dl.effectiveInputPerOutputDeltaPct,
                     lowerIsBetter = true
                 )
                 KpiCompareRow(
-                    title = "Output Signal Share (Sig%)",
-                    subtitle = "Higher = more output vs. context re-reading",
+                    title = "Output signal share",
+                    subtitle = "Share of cost spent writing output instead of re-reading context",
+                    directValue = d.signalPct,
+                    dispatchValue = p.signalPct,
                     directText = "${fmtDec(d.signalPct, 1)}%",
                     dispatchText = "${fmtDec(p.signalPct, 1)}%",
                     deltaPct = dl.signalPctDeltaPct,
                     lowerIsBetter = false
                 )
                 KpiCompareRow(
-                    title = "Median / Mean per Prompt",
-                    subtitle = "p50 (avg in parens)",
+                    title = "Quota per prompt",
+                    subtitle = "Median $basisUnit of one prompt (average in brackets)",
+                    directValue = d.medianPct(useLongLimits),
+                    dispatchValue = p.medianPct(useLongLimits),
                     directText = "${fmtPct(d.medianPct(useLongLimits), 2)} (${fmtPct(d.meanPct(useLongLimits), 2)})",
                     dispatchText = "${fmtPct(p.medianPct(useLongLimits), 2)} (${fmtPct(p.meanPct(useLongLimits), 2)})",
                     deltaPct = dl.medianDelta(useLongLimits),
                     lowerIsBetter = true
                 )
                 KpiCompareRow(
-                    title = "Median / Mean Runtime",
-                    subtitle = "Wall-clock time per prompt",
+                    title = "Runtime per prompt",
+                    subtitle = "Median wall-clock time (average in brackets)",
+                    directValue = d.medianDurationS,
+                    dispatchValue = p.medianDurationS,
                     directText = "${fmtDur(d.medianDurationS)} (${fmtDur(d.avgDurationS)})",
                     dispatchText = "${fmtDur(p.medianDurationS)} (${fmtDur(p.avgDurationS)})",
                     deltaPct = null,
                     lowerIsBetter = true
                 )
                 KpiCompareRow(
-                    title = "Speed / Deliverable",
-                    subtitle = "Wall-clock seconds per sub-task",
+                    title = "Time per deliverable",
+                    subtitle = "Wall-clock time per sub-task",
+                    directValue = d.secPerDeliverable,
+                    dispatchValue = p.secPerDeliverable,
                     directText = fmtDur(d.secPerDeliverable),
                     dispatchText = fmtDur(p.secPerDeliverable),
                     deltaPct = dl.secPerDeliverableDeltaPct,
                     lowerIsBetter = true
                 )
                 KpiCompareRow(
-                    title = "Cache Hit Rate",
-                    subtitle = "Higher reuses prompt cache",
+                    title = "Cache hit rate",
+                    subtitle = "Share of input served from the prompt cache",
+                    directValue = d.cacheHitPct,
+                    dispatchValue = p.cacheHitPct,
                     directText = "${fmtDec(d.cacheHitPct, 1)}%",
                     dispatchText = "${fmtDec(p.cacheHitPct, 1)}%",
                     deltaPct = null,
@@ -689,11 +716,13 @@ private fun RankedPromptCard(
     val hostColor = when (item.source.lowercase(Locale.US)) {
         "codex" -> AccentGreen
         "antigravity" -> AccentBlue
+        "claude" -> Color(0xFFE08A5B)
         else -> AccentAmber
     }
     val hostLabel = when (item.source.lowercase(Locale.US)) {
         "codex" -> "Codex"
         "antigravity" -> "Antigravity"
+        "claude" -> "Claude Code"
         else -> "Dispatch"
     }
 
@@ -812,7 +841,7 @@ private fun RankedPromptCard(
                 val subVal = if (useLongLimits) item.longPctPerDeliverable else item.fiveHPctPerDeliverable
                 MetricCell("%/sub", if (subVal > 0) DispatchPromptClient.formatCompactValue(subVal) else "·", sortBy == "per_sub")
                 val rawVal = if (useLongLimits) item.longPctUsed else item.fiveHPctUsed
-                MetricCell(if (useLongLimits) "Long" else "5h", if (rawVal > 0) DispatchPromptClient.formatCompactValue(rawVal) else "·", sortBy == "long")
+                MetricCell(if (useLongLimits) "Long" else "5hr", if (rawVal > 0) DispatchPromptClient.formatCompactValue(rawVal) else "·", sortBy == "long")
                 MetricCell("Time", fmtDur(item.durationS ?: 0.0), sortBy == "duration")
             }
 
@@ -940,7 +969,7 @@ private fun SharedFilterRows(
         }
     }
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        listOf("all" to "All Hosts", "codex" to "Codex", "antigravity" to "Antigravity").forEach { (k, label) ->
+        listOf("all" to "All Hosts", "codex" to "Codex", "claude" to "Claude", "antigravity" to "Antigravity").forEach { (k, label) ->
             FilterChip(label = label, selected = hostKey == k, modifier = Modifier.weight(1f)) {
                 onHostChange(k)
             }
@@ -1001,7 +1030,7 @@ private fun BasisSegmentedChip(useLongLimits: Boolean, onSelect: (Boolean) -> Un
                 .padding(horizontal = 8.dp, vertical = 4.dp)
         )
         Text(
-            text = "5h",
+            text = "5hr",
             color = if (!useLongLimits) Color(0xFF56D364) else TextMuted,
             fontSize = 11.sp,
             fontWeight = if (!useLongLimits) FontWeight.Bold else FontWeight.Normal,
@@ -1035,53 +1064,143 @@ private fun FilterChip(label: String, selected: Boolean, modifier: Modifier = Mo
 }
 
 @Composable
+private fun LegendSwatch(label: String, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .size(10.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(color)
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(label, color = TextMuted, fontSize = 11.sp)
+    }
+}
+
+/** Plain-language verdict of Dispatch relative to Direct, and whether that is good. */
+private fun compareVerdict(
+    directValue: Double,
+    dispatchValue: Double,
+    deltaPct: Double?,
+    lowerIsBetter: Boolean
+): Pair<String, Boolean?> {
+    if (directValue <= 0.0 || dispatchValue <= 0.0) return "Not enough data to compare yet" to null
+    val delta = deltaPct ?: ((dispatchValue - directValue) / directValue * 100.0)
+    val rounded = Math.round(kotlin.math.abs(delta))
+    if (rounded == 0L) return "⚡ Dispatch and Direct are about the same" to null
+    val higher = delta > 0
+    val better = if (lowerIsBetter) !higher else higher
+    val word = if (higher) "higher" else "lower"
+    return "⚡ Dispatch is $rounded% $word than Direct → ${if (better) "better" else "worse"}" to better
+}
+
+@Composable
+private fun CompareBar(
+    label: String,
+    color: Color,
+    fraction: Float,
+    valueText: String,
+    isBetter: Boolean
+) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = color, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(72.dp))
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(10.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .background(Color(0xFF1E2D45))
+        ) {
+            if (fraction > 0f) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(fraction.coerceIn(0.03f, 1f))
+                        .height(10.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(if (isBetter) color else color.copy(alpha = 0.45f))
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        // Fixed width keeps both bar tracks the same length, so bar lengths compare directly.
+        Text(
+            text = (if (isBetter) "✓ " else "") + valueText,
+            color = if (isBetter) TextPrimary else TextMuted,
+            fontSize = 11.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = if (isBetter) FontWeight.Bold else FontWeight.Normal,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            modifier = Modifier.width(124.dp)
+        )
+    }
+}
+
+@Composable
 private fun KpiCompareRow(
     title: String,
     subtitle: String,
+    directValue: Double,
+    dispatchValue: Double,
     directText: String,
     dispatchText: String,
     deltaPct: Double?,
     lowerIsBetter: Boolean
 ) {
+    val (verdict, dispatchBetter) = compareVerdict(directValue, dispatchValue, deltaPct, lowerIsBetter)
+    val maxV = maxOf(directValue, dispatchValue).takeIf { it > 0.0 } ?: 1.0
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
             .background(InsetDark)
-            .padding(10.dp)
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.Top
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(title, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Text(subtitle, color = TextMuted, fontSize = 10.sp)
+                Text(subtitle, color = TextMuted, fontSize = 10.sp, lineHeight = 13.sp)
             }
-            if (deltaPct != null) {
-                val isGood = if (lowerIsBetter) deltaPct < 0 else deltaPct > 0
-                val badgeBg = if (isGood) Color(0xFF163020) else Color(0xFF331B1E)
-                val badgeFg = if (isGood) AccentGreen else AccentRed
-                val sign = if (deltaPct > 0) "+" else ""
-                Text(
-                    text = "$sign${String.format(Locale.US, "%.0f%%", deltaPct)}",
-                    color = badgeFg,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(badgeBg)
-                        .padding(horizontal = 7.dp, vertical = 3.dp)
-                )
-            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = if (lowerIsBetter) "lower is better ↓" else "higher is better ↑",
+                color = TextMuted,
+                fontSize = 10.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0xFF1E2D45))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            )
         }
-        Spacer(Modifier.height(6.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Direct: $directText", color = AccentBlue, fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
-            Text("⚡ Dispatch: $dispatchText", color = AccentAmber, fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
-        }
+        CompareBar(
+            label = "Direct",
+            color = AccentBlue,
+            fraction = (directValue.coerceAtLeast(0.0) / maxV).toFloat(),
+            valueText = directText,
+            isBetter = dispatchBetter == false
+        )
+        CompareBar(
+            label = "⚡ Dispatch",
+            color = AccentAmber,
+            fraction = (dispatchValue.coerceAtLeast(0.0) / maxV).toFloat(),
+            valueText = dispatchText,
+            isBetter = dispatchBetter == true
+        )
+        Text(
+            text = verdict,
+            color = when (dispatchBetter) {
+                true -> AccentGreen
+                false -> AccentRed
+                null -> TextMuted
+            },
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }
 
@@ -1290,10 +1409,10 @@ private val METRIC_GUIDE_ENTRIES = listOf(
         summary = "Average quota burned per completed sub-task. Fairly compares a multi-task dispatched prompt against running several separate direct prompts."
     ),
     MetricGuideEntry(
-        name = "Long % / 5h %",
+        name = "Long % / 5hr %",
         badge = "↓ Lower is better",
         higherIsBetter = false,
-        summary = "Raw share of your weekly/long-term limit (Long) or rolling 5-hour window (5h) consumed by the prompt, before normalizing for output size."
+        summary = "Raw share of your weekly/long-term limit (Long) or rolling 5-hour window (5hr) consumed by the prompt, before normalizing for output size."
     ),
     MetricGuideEntry(
         name = "Runtime (Time) & Speed/Deliv",

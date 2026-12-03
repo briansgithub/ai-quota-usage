@@ -308,7 +308,7 @@ fun DiagnosticsScreen(
                     val text = DiagnosticsReport.format(hydrated, BuildConfig.VERSION_NAME) +
                         "\n\nLearned weekly % per 5-hour window (starting guess ${alerts.percentPerWindow.roundToInt()}%):\n" +
                         viewModel.paceEstimates().joinToString("\n") {
-                            "  ${it.pair}: ${"%.1f".format(it.rate)}% · ${it.samples} windows · ${it.observedFivePoints.roundToInt()}% of 5h" +
+                            "  ${it.pair}: ${"%.1f".format(it.rate)}% · ${it.samples} windows · ${it.observedFivePoints.roundToInt()}% of 5hr" +
                                 (it.recentRate?.let { r -> " · last ${it.recentSamples} windows ${"%.1f".format(r)}%" } ?: "")
                         }
                     val clipboard = context.getSystemService(ClipboardManager::class.java)

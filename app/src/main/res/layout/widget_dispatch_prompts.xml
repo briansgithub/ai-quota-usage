@@ -211,7 +211,7 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:paddingHorizontal="3dp"
-            android:text="Last 5h"
+            android:text="Last 5hr"
             android:textColor="#A5B4C7"
             android:textSize="9sp"
             android:textStyle="bold" />
@@ -311,7 +311,7 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:paddingHorizontal="3dp"
-            android:text="Last 5h"
+            android:text="Last 5hr"
             android:textColor="#C9B483"
             android:textSize="9sp"
             android:textStyle="bold" />
@@ -519,7 +519,7 @@
                 android:maxLines="1"
                 android:paddingHorizontal="8dp"
                 android:paddingVertical="5dp"
-                android:text="   5h · Total 5-Hour Limit %"
+                android:text="   5hr · Total 5-Hour Limit %"
                 android:textColor="#E6EDF3"
                 android:textSize="10sp" />
         </LinearLayout>

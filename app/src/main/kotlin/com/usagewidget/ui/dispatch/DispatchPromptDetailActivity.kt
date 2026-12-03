@@ -310,7 +310,7 @@ private fun LimitBasisSegmentedToggle(
                 .padding(horizontal = 10.dp, vertical = 4.dp)
         )
         Text(
-            text = "5h",
+            text = "5hr",
             color = if (!useLongLimits) Color(0xFF56D364) else Color(0xFF8B949E),
             fontSize = 11.sp,
             fontWeight = if (!useLongLimits) FontWeight.Bold else FontWeight.Normal,

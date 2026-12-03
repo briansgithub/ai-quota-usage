@@ -59,7 +59,7 @@ public class GlanceUsageTest
             {
                 "Weekly",
                 "Weekly",
-                "5h"
+                "5hr"
             },
             glance.Lines.Select(l => l.GroupTitle).ToArray());
     }

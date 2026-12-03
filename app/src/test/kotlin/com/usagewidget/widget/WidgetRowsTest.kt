@@ -50,7 +50,7 @@ class WidgetRowsTest {
             meters = listOf(spent, meter("openai.weekly", "Weekly", 5000).copy(windowLengthMs = 7 * 24 * 3_600_000L))
         )
         val rows = widgetRows(listOf(section), nowMs = 0, groupByLimit = true)
-        val five = rows.indexOf(WidgetRow.Heading("5h"))
+        val five = rows.indexOf(WidgetRow.Heading("5hr"))
         assertEquals(WidgetRow.Heading("Codex", software = true), rows[five + 1])
         assertEquals(WidgetRow.Reset(1000, indented = true), rows[five + 2])
         assertEquals(listOf("Codex"), rows.filterIsInstance<WidgetRow.Meter>().map { it.title })
@@ -116,7 +116,7 @@ class WidgetRowsTest {
         val rows = widgetRows(listOf(gemini, codex), nowMs = now, groupByLimit = true)
         val bars = rows.filterIsInstance<WidgetRow.Meter>()
         assertEquals(listOf("gemini.3p-5h", "openai.five_hour", "gemini.gemini-5h"), bars.map { it.meter.id })
-        assertEquals(listOf("5h", "Gemini"), rows.filterIsInstance<WidgetRow.Heading>().map { it.title })
+        assertEquals(listOf("5hr", "Gemini"), rows.filterIsInstance<WidgetRow.Heading>().map { it.title })
         assertEquals(WidgetRow.Heading("Gemini", software = true), rows[rows.indexOf(bars.first()) - 1])
         assertEquals("3rd-party", bars.first().title)
     }

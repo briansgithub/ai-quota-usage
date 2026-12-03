@@ -274,7 +274,7 @@ internal fun widgetRows(
         for (group in LimitGrouping.group(visible, nowMs)) {
             val lengths = group.entries.flatMap { it.meters }.map(LimitGrouping::windowLengthMs).distinct()
             val window = when (lengths.singleOrNull()) {
-                5L * 3_600_000 -> "5h"
+                5L * 3_600_000 -> "5hr"
                 24L * 3_600_000 -> "Daily"
                 7L * 24 * 3_600_000 -> "Weekly"
                 else -> null
@@ -409,12 +409,12 @@ private fun SoftwareSection.fiveHourMeterId(): String? = when (id) {
 
 private fun widgetMeterName(meter: UsageMeter, provider: String, window: String?): String {
     val label = WidgetBars.catalog.firstOrNull { it.meterId == meter.id }?.label ?: meter.title
-    var name = label.replace("5-hour", "5h", ignoreCase = true)
+    var name = label.replace("5-hour", "5hr", ignoreCase = true)
         .replace("Third-party", "3rd-party", ignoreCase = true)
         .removePrefix("$provider ").trim()
     if (window != null) {
         name = name.split(' ').filterNot { it.equals(window, ignoreCase = true) }.joinToString(" ")
-        if (window == "5h" && name == "Session") name = ""
+        if (window == "5hr" && name == "Session") name = ""
     }
     return name
 }
