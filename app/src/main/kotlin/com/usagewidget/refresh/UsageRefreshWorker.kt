@@ -30,17 +30,19 @@ class UsageRefreshWorker(
             settings.onPeriodicRun(System.currentTimeMillis())
             runCatching { WidgetPublisher.push(applicationContext) }
         }
-        return try {
+        val result = try {
             UsageRepository.get(applicationContext).refresh(
                 allowHtmlFallback = inputData.getBoolean(KEY_HTML_FALLBACK, true)
             )
             runCatching { DispatchPromptWidgetPublisher.refreshAndPush(applicationContext) }
-            // Keep the phone's full copy of every PC's prompts current (throttled inside).
-            runCatching { PromptHistorySync.sync(applicationContext) }
             Result.success()
         } catch (_: Exception) {
             Result.retry()
         }
+        // Keep the phone's full copy of every PC's prompts current (throttled inside). Runs even
+        // when the quota refresh failed: the hub is a different server.
+        runCatching { PromptHistorySync.sync(applicationContext) }
+        return result
     }
 
     companion object {
