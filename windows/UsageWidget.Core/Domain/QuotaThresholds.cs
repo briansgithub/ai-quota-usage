@@ -197,7 +197,8 @@ public static class QuotaThresholdEngine
         TestTitle,
         TestBody,
         "quota:test",
-        6499);
+        6499,
+        SoftwareSectionId.GrokBot);
 
     public static QuotaThresholdPlan Evaluate(
         UsageSnapshot snapshot,
@@ -289,5 +290,6 @@ public static class QuotaThresholdEngine
             TestTitle,
             BodyFor(rule, threshold, resetsAtEpochMs),
             $"quota:{rule.Wire()}:{windowKey}:{threshold}",
-            rule.NotificationId());
+            rule.NotificationId(),
+            rule.Section());
 }

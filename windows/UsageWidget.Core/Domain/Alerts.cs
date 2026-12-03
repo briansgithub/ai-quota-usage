@@ -312,7 +312,13 @@ public sealed record AlertPreferences(
 
 public enum AlertChannel { Restored, Pacing, Quota }
 
-public sealed record AlertToPost(AlertChannel Channel, string Title, string Body, string DedupeKey, int NotificationId);
+public sealed record AlertToPost(
+    AlertChannel Channel,
+    string Title,
+    string Body,
+    string DedupeKey,
+    int NotificationId,
+    SoftwareSectionId? Section = null);
 public sealed record ScheduledWake(string UniqueName, long AtEpochMs);
 public sealed record UsageAlertPlan(IReadOnlyList<AlertToPost> Alerts, IReadOnlyList<ScheduledWake> Wakes, IReadOnlyCollection<string> NewSeenKeys);
 
@@ -340,7 +346,10 @@ public static class UsageAlertEngine
         if (prefs.NotifyNewManualResets)
             candidates.AddRange(ResetDetector.DetectNewManualResets(previous, current, nowMs).Select(ManualResetGrantedAlert));
         foreach (var result in pacing)
-            candidates.AddRange(PacingAlerts(result, nowMs, prefs));
+        {
+            var section = SectionFromWire(result.SectionId);
+            candidates.AddRange(PacingAlerts(result, nowMs, prefs).Select(a => a with { Section = section }));
+        }
 
         var quiet = QuietHours.IsQuiet(nowMs, prefs.QuietHoursEnabled, prefs.QuietHoursStartHour, prefs.QuietHoursEndHour);
         var toPost = quiet ? new List<AlertToPost>() : candidates.Where(a => NotificationDedupe.ShouldNotify(seenKeys, a.DedupeKey)).ToList();
@@ -366,7 +375,7 @@ public static class UsageAlertEngine
             "cursor.plan" => $"Cursor plan usage has reset ({remaining}).",
             _ => $"{e.ServiceLabel} usage has reset ({remaining})."
         };
-        return new AlertToPost(AlertChannel.Restored, e.Title, body, e.DedupeKey, NotificationId(AlertChannel.Restored, e.DedupeKey));
+        return new AlertToPost(AlertChannel.Restored, e.Title, body, e.DedupeKey, NotificationId(AlertChannel.Restored, e.DedupeKey), SectionForGroup(e.Group));
     }
 
     private static AlertToPost GlobalResetAlert(GlobalResetEvent e)
@@ -374,7 +383,7 @@ public static class UsageAlertEngine
         var service = ServiceLabelFor(e.ProviderId, e.MeterId);
         var label = MeterLabel(service, e.MeterTitle);
         var body = $"{label} returned to 100% before its scheduled reset ({NyTime.FormatQuotaReset(e.ScheduledResetAt)}).";
-        return new AlertToPost(AlertChannel.Restored, $"Global reset: {label}", body, e.DedupeKey, NotificationId(AlertChannel.Restored, e.DedupeKey));
+        return new AlertToPost(AlertChannel.Restored, $"Global reset: {label}", body, e.DedupeKey, NotificationId(AlertChannel.Restored, e.DedupeKey), SectionForMeter(e.ProviderId, e.MeterId));
     }
 
     private static AlertToPost ManualResetGrantedAlert(ManualResetGrantedEvent e)
@@ -387,7 +396,7 @@ public static class UsageAlertEngine
         var detailPart = parts.Count == 0 ? "" : $" ({string.Join(", ", parts)})";
         var noun = e.AddedCount == 1 ? $"a new {service} manual reset" : $"{e.AddedCount} new {service} manual resets";
         var body = $"You received {noun}{detailPart}. Total available: {e.TotalAvailable}.";
-        return new AlertToPost(AlertChannel.Restored, title, body, e.DedupeKey, NotificationId(AlertChannel.Restored, e.DedupeKey));
+        return new AlertToPost(AlertChannel.Restored, title, body, e.DedupeKey, NotificationId(AlertChannel.Restored, e.DedupeKey), SectionForMeter(e.ProviderId, ""));
     }
 
     private static string MeterLabel(string service, string meterTitle) =>
@@ -396,12 +405,28 @@ public static class UsageAlertEngine
         : $"{service} {meterTitle}";
 
     private static string ServiceLabelFor(string providerId, string meterId) =>
-        meterId == "cursor.grok_bot" ? SoftwareSectionId.GrokBot.Title()
-        : providerId.Equals("openai", StringComparison.OrdinalIgnoreCase) ? SoftwareSectionId.Codex.Title()
-        : providerId.Equals("claude", StringComparison.OrdinalIgnoreCase) ? SoftwareSectionId.Claude.Title()
-        : providerId.Equals("cursor", StringComparison.OrdinalIgnoreCase) ? SoftwareSectionId.Cursor.Title()
-        : providerId.Equals("gemini", StringComparison.OrdinalIgnoreCase) ? SoftwareSectionId.Gemini.Title()
-        : providerId;
+        SectionForMeter(providerId, meterId)?.Title() ?? providerId;
+
+    /// <summary>Service a provider meter belongs to (Grok Bot is a Cursor meter); null when unknown.</summary>
+    public static SoftwareSectionId? SectionForMeter(string providerId, string meterId) =>
+        meterId == "cursor.grok_bot" ? SoftwareSectionId.GrokBot
+        : providerId.Equals("openai", StringComparison.OrdinalIgnoreCase) ? SoftwareSectionId.Codex
+        : providerId.Equals("claude", StringComparison.OrdinalIgnoreCase) ? SoftwareSectionId.Claude
+        : providerId.Equals("cursor", StringComparison.OrdinalIgnoreCase) ? SoftwareSectionId.Cursor
+        : providerId.Equals("gemini", StringComparison.OrdinalIgnoreCase) ? SoftwareSectionId.Gemini
+        : null;
+
+    /// <summary>Service of a reset-notify group such as "claude.weekly"; null when unknown.</summary>
+    public static SoftwareSectionId? SectionForGroup(string group) =>
+        (group.Split('.')[0].ToLowerInvariant()) switch
+        {
+            "codex" => SoftwareSectionId.Codex,
+            "claude" => SoftwareSectionId.Claude,
+            "grok" => SoftwareSectionId.GrokBot,
+            "cursor" => SoftwareSectionId.Cursor,
+            "gemini" => SoftwareSectionId.Gemini,
+            _ => null
+        };
 
     private static IEnumerable<AlertToPost> PacingAlerts(PacingResult result, long nowMs, AlertPreferences prefs)
     {
@@ -509,6 +534,12 @@ public static class UsageAlertEngine
     {
         var baseId = channel == AlertChannel.Restored ? 4200 : 5300;
         return baseId + (key.GetHashCode() & 0x3FF);
+    }
+
+    private static SoftwareSectionId? SectionFromWire(string sectionId)
+    {
+        try { return SoftwareSectionIds.FromWire(sectionId); }
+        catch { return null; }
     }
 
     private static string DisplayName(string sectionId)

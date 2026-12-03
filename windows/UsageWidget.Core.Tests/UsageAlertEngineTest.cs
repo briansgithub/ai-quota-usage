@@ -43,6 +43,22 @@ public class UsageAlertEngineTest
         var current = OpenaiSnapshot(Now, 50.0, Now + 2 * Hour, 100.0, Now + 7 * 24 * Hour);
         var plan = UsageAlertEngine.Evaluate(previous, current, Now, Prefs, Array.Empty<string>());
         Assert.Contains(plan.Alerts, a => a.Title.Contains("weekly", StringComparison.OrdinalIgnoreCase));
+        Assert.All(plan.Alerts, a => Assert.Equal(SoftwareSectionId.Codex, a.Section));
+    }
+
+    [Theory]
+    [InlineData("openai", "openai.weekly", SoftwareSectionId.Codex)]
+    [InlineData("claude", "", SoftwareSectionId.Claude)]
+    [InlineData("cursor", "cursor.models", SoftwareSectionId.Cursor)]
+    [InlineData("cursor", "cursor.grok_bot", SoftwareSectionId.GrokBot)]
+    [InlineData("gemini", "gemini.gemini-weekly", SoftwareSectionId.Gemini)]
+    public void AlertsMapToTheirServiceForToastLogos(string provider, string meter, SoftwareSectionId expected)
+    {
+        Assert.Equal(expected, UsageAlertEngine.SectionForMeter(provider, meter));
+        Assert.Null(UsageAlertEngine.SectionForMeter("unknown", ""));
+        Assert.Equal(SoftwareSectionId.Claude, UsageAlertEngine.SectionForGroup("claude.weekly"));
+        Assert.Equal(SoftwareSectionId.GrokBot, UsageAlertEngine.SectionForGroup("grok.weekly"));
+        Assert.Null(UsageAlertEngine.SectionForGroup("other.thing"));
     }
 
     [Fact]

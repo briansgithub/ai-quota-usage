@@ -25,7 +25,7 @@ public static class Program
                 File.WriteAllText(Paths.TestNotificationFlag, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString());
                 return;
             }
-            ToastService.Show(QuotaThresholdEngine.TestTitle, QuotaThresholdEngine.TestBody);
+            ToastService.Show(QuotaThresholdEngine.TestAlert());
             return;
         }
         if (!created) return;

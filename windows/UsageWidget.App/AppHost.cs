@@ -354,7 +354,7 @@ internal sealed class AppHost : IDisposable
         var plan = UsageAlertEngine.Evaluate(previous, current, nowMs, Settings.AlertPreferencesValue(), Settings.SeenAlertKeys());
         Settings.ReplaceSeenAlertKeys(plan.NewSeenKeys);
         foreach (var alert in plan.Alerts)
-            ToastService.Show(alert.Title, alert.Body);
+            ToastService.Show(alert);
         lock (_wakes)
         {
             _wakes.Clear();
@@ -374,13 +374,13 @@ internal sealed class AppHost : IDisposable
             quiet);
         Settings.ReplaceQuotaFiredStates(quota.States);
         foreach (var alert in quota.Alerts)
-            ToastService.Show(alert.Title, alert.Body);
+            ToastService.Show(alert);
         MaybeNotifyStale(current, nowMs);
         Dispatcher.CurrentDispatcher.BeginInvoke(Render);
     }
 
     public void ShowTestNotification() =>
-        ToastService.Show(QuotaThresholdEngine.TestTitle, QuotaThresholdEngine.TestBody);
+        ToastService.Show(QuotaThresholdEngine.TestAlert());
 
     private void MaybeNotifyStale(UsageSnapshot snapshot, long nowMs)
     {
@@ -388,8 +388,9 @@ internal sealed class AppHost : IDisposable
         foreach (var health in snapshot.HealthList)
         {
             var view = health.StaleView(nowMs);
-            if (view.ShouldNotify)
-                ToastService.Show($"{SoftwareSectionIds.FromWire(health.SectionId).Title()} is stale", view.ShortReason ?? "Refresh overdue");
+            if (!view.ShouldNotify) continue;
+            var section = SoftwareSectionIds.FromWire(health.SectionId);
+            ToastService.Show($"{section.Title()} is stale", view.ShortReason ?? "Refresh overdue", section);
         }
     }
 
