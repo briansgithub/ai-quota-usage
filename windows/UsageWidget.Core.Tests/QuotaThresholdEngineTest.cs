@@ -39,6 +39,7 @@ public class QuotaThresholdEngineTest
         var notified = QuotaThresholdEngine.Evaluate(LiveSnapshot(grokRemaining: 38.0), Now, Prefs, planDict(seeded), false);
         Assert.Single(notified.Alerts);
         Assert.Contains("60% weekly quota used", notified.Alerts[0].Body);
+        Assert.Equal(SoftwareSectionId.GrokBot, notified.Alerts[0].Section);
         var again = QuotaThresholdEngine.Evaluate(LiveSnapshot(grokRemaining: 35.0), Now, Prefs, planDict(notified), false);
         Assert.Empty(again.Alerts);
     }

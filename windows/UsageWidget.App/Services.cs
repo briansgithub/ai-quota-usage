@@ -194,15 +194,20 @@ internal static class ToastService
         catch { /* unpackaged toast history may be unavailable */ }
     }
 
-    public static void Show(string title, string body)
+    public static void Show(AlertToPost alert) => Show(alert.Title, alert.Body, alert.Section);
+
+    /// <summary>Shows a toast; with a <paramref name="section"/> it carries that service's logo.</summary>
+    public static void Show(string title, string body, SoftwareSectionId? section = null)
     {
         if (_stopped) return;
         try
         {
-            new ToastContentBuilder()
+            var builder = new ToastContentBuilder()
                 .AddText(title)
-                .AddText(body)
-                .Show();
+                .AddText(body);
+            if (section is { } s && ToastIcons.PathFor(s) is { } logo)
+                builder.AddAppLogoOverride(new Uri(logo), ToastGenericAppLogoCrop.Circle);
+            builder.Show();
         }
         catch
         {
