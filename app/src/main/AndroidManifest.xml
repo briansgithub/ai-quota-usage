@@ -80,6 +80,10 @@
         </receiver>
 
         <receiver
+            android:name=".refresh.AdaptiveRefreshReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".widget.PackageReplacedReceiver"
             android:exported="false">
             <intent-filter>

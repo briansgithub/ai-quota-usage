@@ -54,6 +54,25 @@ object PromptLedger {
     fun ledgerUrl(baseUrl: String, since: Double, limit: Int = PAGE_LIMIT): String =
         "${baseUrl.trim().trimEnd('/')}/api/analytics/ledger?since=${"%.3f".format(java.util.Locale.US, since)}&limit=$limit"
 
+    /**
+     * Newest prompt time (epoch ms) per provider whose quota it spends: claude → Claude,
+     * codex → Codex (OpenAI), antigravity → Gemini. Other sources (e.g. dispatch tasks) are skipped.
+     */
+    fun latestBySource(rows: List<LedgerRow>): Map<com.usagewidget.domain.ProviderId, Long> {
+        val result = mutableMapOf<com.usagewidget.domain.ProviderId, Long>()
+        for (row in rows) {
+            val provider = when (row.source?.lowercase()) {
+                "claude" -> com.usagewidget.domain.ProviderId.CLAUDE
+                "codex" -> com.usagewidget.domain.ProviderId.OPENAI
+                "antigravity", "gemini" -> com.usagewidget.domain.ProviderId.GEMINI
+                else -> null
+            } ?: continue
+            val at = (row.createdAt * 1000).toLong()
+            if (at > (result[provider] ?: 0L)) result[provider] = at
+        }
+        return result
+    }
+
     fun parsePage(body: String): LedgerPage {
         val root = json.parseToJsonElement(body).jsonObject
         val entries = root["entries"] as? JsonArray ?: JsonArray(emptyList())

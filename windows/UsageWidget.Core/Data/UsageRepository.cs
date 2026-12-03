@@ -48,7 +48,8 @@ public sealed class UsageRepository
 
     public void ConnectGemini() => _cookies.SaveCookies(GeminiOAuth.StorageKey, "disabled=0");
 
-    public UsageSnapshot Refresh(bool allowHtmlFallback = true)
+    /// <summary>Fetches every provider, or only <paramref name="only"/>; the others keep their last data.</summary>
+    public UsageSnapshot Refresh(bool allowHtmlFallback = true, IReadOnlyCollection<ProviderId>? only = null)
     {
         lock (_gate)
         {
@@ -62,17 +63,24 @@ public sealed class UsageRepository
         {
             previous = Snapshot;
             now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            var cursorResult = FetchProvider(ProviderId.Cursor, allowHtmlFallback, now);
-            var openaiResult = FetchProvider(ProviderId.OpenAi, allowHtmlFallback, now);
-            var geminiResult = _gemini.Fetch(now);
-            var claudeResult = FetchProvider(ProviderId.Claude, allowHtmlFallback, now);
-            var combined = SnapshotMerger.Merge(previous, new[]
+            bool Wanted(ProviderId p) => only is null || only.Contains(p);
+            var rounds = new List<SnapshotMerger.ProviderRound>();
+            foreach (var p in new[] { ProviderId.Cursor, ProviderId.OpenAi, ProviderId.Gemini, ProviderId.Claude })
             {
-                new SnapshotMerger.ProviderRound(ProviderId.Cursor, cursorResult, _cookies.HasSession(ProviderId.Cursor)),
-                new SnapshotMerger.ProviderRound(ProviderId.OpenAi, openaiResult, _cookies.HasSession(ProviderId.OpenAi)),
-                new SnapshotMerger.ProviderRound(ProviderId.Claude, claudeResult, _cookies.HasSession(ProviderId.Claude)),
-                new SnapshotMerger.ProviderRound(ProviderId.Gemini, geminiResult, geminiResult is not ProviderResult.NeedsSignIn)
-            }, now);
+                if (!Wanted(p)) continue;
+                if (p == ProviderId.Gemini)
+                {
+                    var geminiResult = _gemini.Fetch(now);
+                    rounds.Add(new SnapshotMerger.ProviderRound(p, geminiResult, geminiResult is not ProviderResult.NeedsSignIn));
+                }
+                else
+                {
+                    rounds.Add(new SnapshotMerger.ProviderRound(p, FetchProvider(p, allowHtmlFallback, now), _cookies.HasSession(p)));
+                }
+            }
+            // Same merge order as before: Cursor, OpenAI, Claude, Gemini.
+            var order = new[] { ProviderId.Cursor, ProviderId.OpenAi, ProviderId.Claude, ProviderId.Gemini };
+            var combined = SnapshotMerger.Merge(previous, rounds.OrderBy(r => Array.IndexOf(order, r.Provider)).ToList(), now);
             Persist(combined);
             try { _settings?.RecordPaceSamples(previous, combined, now); }
             catch { /* learning is best-effort */ }
@@ -89,8 +97,8 @@ public sealed class UsageRepository
         return latest;
     }
 
-    public Task<UsageSnapshot> RefreshAsync(bool allowHtmlFallback = true) =>
-        Task.Run(() => Refresh(allowHtmlFallback));
+    public Task<UsageSnapshot> RefreshAsync(bool allowHtmlFallback = true, IReadOnlyCollection<ProviderId>? only = null) =>
+        Task.Run(() => Refresh(allowHtmlFallback, only));
 
     public void SignOut(ProviderId provider)
     {

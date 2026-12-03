@@ -1,5 +1,8 @@
 package com.usagewidget.ui.dashboard
 
+import com.usagewidget.refresh.AdaptiveRefreshScheduler
+import com.usagewidget.domain.AdaptiveRefresh
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -377,6 +380,13 @@ private fun StatusLines(snapshot: UsageSnapshot, sections: List<SoftwareSection>
             color = CursorMuted
         )
         NextRefreshLabel(nextRefreshAt)
+        val context = LocalContext.current
+        val cadenceNote = remember(nextRefreshAt, now / 60_000L) {
+            AdaptiveRefresh.describe(AdaptiveRefreshScheduler.cadence(context), now)
+        }
+        if (cadenceNote != null) {
+            Text(cadenceNote, style = MaterialTheme.typography.bodySmall, color = CursorMuted.copy(alpha = 0.45f))
+        }
     }
 }
 

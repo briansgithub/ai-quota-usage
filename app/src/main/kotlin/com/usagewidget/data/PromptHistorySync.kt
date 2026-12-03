@@ -3,6 +3,7 @@ package com.usagewidget.data
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.usagewidget.domain.ProviderId
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -71,6 +72,28 @@ object PromptHistorySync {
             prefs.edit().putString(KEY_LAST_ERROR, err.message ?: err.javaClass.simpleName).apply()
         }
     }
+
+    /**
+     * When each agent last sent a prompt, from the hub's ledger over the last [windowMs] (one small
+     * request to the dispatch hub on your own PC, not to any provider). Rows found are stored too. Empty when the
+     * hub is unreachable.
+     */
+    suspend fun recentActivity(context: Context, windowMs: Long, nowMs: Long = System.currentTimeMillis()): Map<ProviderId, Long> =
+        withContext(Dispatchers.IO) {
+            val app = context.applicationContext
+            val base = AppSettings.get(app).dispatchHubUrl.trim().trimEnd('/')
+            if (base.isBlank()) return@withContext emptyMap()
+            runCatching {
+                val since = (nowMs - windowMs) / 1000.0
+                val req = Request.Builder().url(PromptLedger.ledgerUrl(base, since, limit = 200)).get().build()
+                val page = http.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                    PromptLedger.parsePage(resp.body?.string() ?: error("Empty response"))
+                }
+                runCatching { PromptHistoryStore.get(app).upsert(page.rows) }
+                PromptLedger.latestBySource(page.rows)
+            }.getOrDefault(emptyMap())
+        }
 
     fun status(context: Context): PromptHistoryStatus {
         val app = context.applicationContext

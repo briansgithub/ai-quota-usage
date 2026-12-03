@@ -1,0 +1,108 @@
+package com.usagewidget.refresh
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
+import androidx.work.WorkManager
+import com.usagewidget.data.AppSettings
+import com.usagewidget.domain.AdaptiveRefresh
+import com.usagewidget.domain.ProviderCadence
+import com.usagewidget.domain.ProviderId
+import com.usagewidget.domain.UsageSnapshot
+import kotlin.random.Random
+
+/**
+ * Runs [AdaptiveRefresh] on the phone: after every refresh the providers it fetched get their next
+ * check time, and one inexact alarm is set for the earliest one. The alarm starts a worker that
+ * fetches only the providers that are due. The 15-minute periodic job keeps running as the baseline,
+ * and Doze still batches alarms, so a sleeping phone is not woken every minute.
+ */
+object AdaptiveRefreshScheduler {
+    private const val TAG = "AdaptiveRefresh"
+    const val WORK_NAME = "usage-widget-adaptive"
+    const val WORK_TAG = "usage-widget-adaptive-tag"
+    /** Providers due within this much of the alarm are fetched together. */
+    private const val BATCH_MS = 15_000L
+
+    fun cadence(context: Context): Map<ProviderId, ProviderCadence> {
+        val saved = AppSettings.get(context).refreshCadence()
+        return AdaptiveRefresh.ALL_PROVIDERS.associateWith { saved[it] ?: ProviderCadence() }
+    }
+
+    /** The providers a worker started by the alarm should fetch now. */
+    fun dueProviders(context: Context, nowMs: Long): List<ProviderId> =
+        cadence(context).filter { it.value.nextDueMs <= nowMs + BATCH_MS }.keys.toList()
+
+    fun afterRound(
+        context: Context,
+        before: UsageSnapshot,
+        after: UsageSnapshot,
+        fetched: Collection<ProviderId>,
+        roundStartMs: Long,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        val updated = AdaptiveRefresh.afterRound(cadence(context), before, after, fetched, roundStartMs, nowMs, Random.Default)
+        AppSettings.get(context).saveRefreshCadence(updated)
+    }
+
+    /** Agents seen working at the hub: idle providers move up to within a minute. */
+    fun onActivity(context: Context, activity: Map<ProviderId, Long>, nowMs: Long = System.currentTimeMillis()) {
+        if (activity.isEmpty()) return
+        val current = cadence(context)
+        val updated = current.mapValues { (p, c) ->
+            activity[p]?.let { AdaptiveRefresh.onActivity(c, it, nowMs, Random.Default) } ?: c
+        }
+        if (updated != current) AppSettings.get(context).saveRefreshCadence(updated)
+    }
+
+    /** Sets the alarm for the earliest due provider and shows it as the next refresh. */
+    fun arm(context: Context, nowMs: Long = System.currentTimeMillis()) {
+        val app = context.applicationContext
+        val next = cadence(app).values.minOf { it.nextDueMs }.coerceAtLeast(nowMs + 5_000L)
+        val settings = AppSettings.get(app)
+        val periodic = settings.lastPeriodicRunEpochMs.takeIf { it > 0 }?.let { it + com.usagewidget.domain.RefreshSchedule.INTERVAL_MS }
+        settings.showNextRefreshAt(if (periodic != null && periodic in (nowMs + 1)..next) periodic else next)
+        val alarms = app.getSystemService(AlarmManager::class.java) ?: return
+        runCatching {
+            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pendingIntent(app))
+        }.onFailure { Log.w(TAG, "alarm not set", it) }
+    }
+
+    fun cancel(context: Context) {
+        val app = context.applicationContext
+        app.getSystemService(AlarmManager::class.java)?.cancel(pendingIntent(app))
+    }
+
+    private fun pendingIntent(context: Context): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            0,
+            Intent(context, AdaptiveRefreshReceiver::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+    fun enqueueDueCheck(context: Context) {
+        val request = OneTimeWorkRequestBuilder<UsageRefreshWorker>()
+            .addTag(WORK_TAG)
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+        WorkManager.getInstance(context.applicationContext)
+            .enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.KEEP, request)
+    }
+}
+
+/** The adaptive alarm: start a worker that fetches the providers that are due. */
+class AdaptiveRefreshReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        AdaptiveRefreshScheduler.enqueueDueCheck(context)
+    }
+}

@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.encodeToString
+import com.usagewidget.domain.ProviderCadence
+import com.usagewidget.domain.ProviderId
 import kotlinx.serialization.json.Json
 
 class AppSettings private constructor(context: Context) {
@@ -520,6 +522,24 @@ class AppSettings private constructor(context: Context) {
         }
     }
 
+    /** Per-provider adaptive refresh state (see [AdaptiveRefresh]). */
+    fun refreshCadence(): Map<ProviderId, ProviderCadence> {
+        val raw = prefs.getString(KEY_REFRESH_CADENCE, null) ?: return emptyMap()
+        return runCatching {
+            json.decodeFromString<Map<String, ProviderCadence>>(raw)
+                .mapNotNull { (k, v) -> runCatching { ProviderId.fromWire(k) }.getOrNull()?.let { it to v } }
+                .toMap()
+        }.getOrDefault(emptyMap())
+    }
+
+    fun saveRefreshCadence(cadence: Map<ProviderId, ProviderCadence>) {
+        val wire = cadence.mapKeys { it.key.wireName }
+        prefs.edit().putString(KEY_REFRESH_CADENCE, json.encodeToString(wire)).apply()
+    }
+
+    /** The dashboard's "Next refresh" time: the earlier of the adaptive check and the periodic run. */
+    fun showNextRefreshAt(epochMs: Long) = setNextRefreshAt(epochMs)
+
     private fun setNextRefreshAt(epochMs: Long) {
         prefs.edit().putLong(KEY_NEXT_REFRESH, epochMs).apply()
         _nextRefreshAtEpochMs.value = epochMs
@@ -537,6 +557,7 @@ class AppSettings private constructor(context: Context) {
         private const val KEY_PACE_LEARN = "pace_rate_learn"
         private const val KEY_PACE_SHOW_RECENT = "pace_rate_show_recent"
         private const val KEY_PACE_SAMPLES = "pace_rate_samples"
+        private const val KEY_REFRESH_CADENCE = "adaptive_refresh_cadence"
         private const val KEY_PACE_LEARNED = "pace_rate_learned"
         private const val KEY_NOTIFY_RESTORED = "notify_usage_restored"
         private const val KEY_NOTIFY_GLOBAL_RESETS = "notify_global_resets"

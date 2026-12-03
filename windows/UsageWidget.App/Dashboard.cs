@@ -220,14 +220,14 @@ internal sealed class DashboardWindow : Window
 
     public void ScrollToSettings() => ExpandSettings();
 
-    public void Bind(UsageSnapshot snapshot, long nextRefreshAt, long nowMs, bool refreshing)
+    public void Bind(UsageSnapshot snapshot, long nextRefreshAt, long nowMs, bool refreshing, string? cadence = null)
     {
         _refresh.Visibility = refreshing ? Visibility.Collapsed : Visibility.Visible;
         _spinner.Visibility = refreshing ? Visibility.Visible : Visibility.Collapsed;
         _display.RefreshIfChanged();
         var sections = UsageSections.From(snapshot, nowMs);
         BindAccounts(sections);
-        BindStatus(snapshot, sections, nextRefreshAt, nowMs);
+        BindStatus(snapshot, sections, nextRefreshAt, nowMs, cadence);
         _prompts.RefreshIfChanged();
         _preview.Children.Clear();
         var rows = WidgetRows.For(snapshot, _host.Settings.WidgetDisplayValue(), _host.Settings.PaceRatesValue(), nowMs);
@@ -236,7 +236,7 @@ internal sealed class DashboardWindow : Window
 
     public void SyncAlwaysOnTop(bool value) => _display.RefreshIfChanged();
 
-    private void BindStatus(UsageSnapshot snapshot, IReadOnlyList<SoftwareSection> sections, long nextRefreshAt, long nowMs)
+    private void BindStatus(UsageSnapshot snapshot, IReadOnlyList<SoftwareSection> sections, long nextRefreshAt, long nowMs, string? cadence)
     {
         _status.Children.Clear();
         var stale = sections.Where(s => s.StaleValue.IsStale).ToList();
@@ -257,7 +257,7 @@ internal sealed class DashboardWindow : Window
         _status.Children.Add(Ui.T(updated, Theme.MutedBrush, 12));
         if (RefreshSchedule.FormatNextRefresh(nextRefreshAt, nowMs) is { } next)
         {
-            var countdown = Ui.T(next, Theme.MutedBrush, 12);
+            var countdown = Ui.T(cadence is null ? next : $"{next} {WidgetRows.Delimiter} {cadence}", Theme.MutedBrush, 12);
             countdown.Opacity = 0.45;
             countdown.Margin = new Thickness(0, 2, 0, 0);
             _status.Children.Add(countdown);

@@ -1,6 +1,6 @@
 # Usage Widget for Windows
 
-Native Windows 10/11 x64 port of Usage Widget 1.5.2. One self-contained `.exe` shows Cursor, Grok Bot, and OpenAI Codex usage: **percent used** labels (`37% used`) and bars filled to the used fraction. Bar **color** is pace-relative, not raw used-%: expected used = elapsed fraction of that meter’s window (5-hour, 7-day weekly, Cursor billing-cycle start/end). Behind pace → red, on pace → pale, ahead → green, saturating at ±25 percentage points of delta (actual − expected). 100% used is always green. Unknown windows stay pale. A thin tick marks the on-pace position. Cursor and Grok Bot also show an **on-demand** dollar-cap bar when the account has a spend limit (`On-demand  $12.34 / $50`, % of cap, reversed green→white→red, no pace tick, no threshold notifications). Reset lines stay `Reset: <weekday> <hour> (<Xd Yh>)` with closer deadlines emphasized, plus `Manual resets: N (exp MM/DD)`, stale/error state, and 15-minute refresh plus manual refresh. All times are America/New_York. Since **1.7.6** the mini panel and dashboard follow the Android 1.7.17 widget and app; see [Mini panel and dashboard](#mini-panel-and-dashboard-176).
+Native Windows 10/11 x64 port of Usage Widget 1.5.2. One self-contained `.exe` shows Cursor, Grok Bot, and OpenAI Codex usage: **percent used** labels (`37% used`) and bars filled to the used fraction. Bar **color** is pace-relative, not raw used-%: expected used = elapsed fraction of that meter’s window (5-hour, 7-day weekly, Cursor billing-cycle start/end). Behind pace → red, on pace → pale, ahead → green, saturating at ±25 percentage points of delta (actual − expected). 100% used is always green. Unknown windows stay pale. A thin tick marks the on-pace position. Cursor and Grok Bot also show an **on-demand** dollar-cap bar when the account has a spend limit (`On-demand  $12.34 / $50`, % of cap, reversed green→white→red, no pace tick, no threshold notifications). Reset lines stay `Reset: <weekday> <hour> (<Xd Yh>)` with closer deadlines emphasized, plus `Manual resets: N (exp MM/DD)`, stale/error state, and an activity-driven refresh (every 1.5–15 minutes per service, see [Adaptive refresh](#adaptive-refresh-178)) plus manual refresh. All times are America/New_York. Since **1.7.6** the mini panel and dashboard follow the Android 1.7.17 widget and app; see [Mini panel and dashboard](#mini-panel-and-dashboard-176).
 
 This folder is the Windows port. Quota remaining notifications are implemented here and in the Android app.
 
@@ -22,6 +22,19 @@ Same layout and wording as the Android 1.7.17 home-screen widget and app (`ANDRO
 - **Dashboard**: header icons refresh (spinner while refreshing), widget settings, alerts and diagnostics. **Widget settings** is a collapsible card, collapsed until the header gear or the mini panel gear opens it. Then `Updated 3m ago · 2:14 PM`, a faint `Next refresh · 12m`, the **widget preview** (the same rows as the panel), and the **Accounts** card (Re-auth / Sign in / Sign out, notices joined to the status line) with the Alerts and diagnostics link. **Keep reset times** is always listed and enabled once **Only models with usage remaining** is on.
 
 ## Prompt history (1.7.7)
+
+### Adaptive refresh (1.7.8)
+
+Each service (Cursor, Codex, Claude, Gemini) is checked on its own schedule instead of all of them every 15 minutes:
+
+| Situation | Check that service every |
+|---|---|
+| One of its bars went up in the last 15 minutes | about once per 1% step of its fastest bar, 1.5–5 minutes |
+| A coding agent for it is working, bars not moved yet | 3 minutes (the first check within a minute of the agent starting) |
+| Nothing for under 30 min / 30–60 min / longer | 5 / 10 / 15 minutes |
+| The last check failed | 5, 10, 20, 30 minutes (HTTP 429: 15, 30) |
+
+Every interval gets ±20% random jitter plus up to 15 seconds, and no check is ever less than a minute after the last, so requests look like a person glancing at the usage page, not a fixed timer. "Agent working" comes from file-change notifications on `~/.claude/projects` (Claude Code), `~/.codex/sessions` (Codex) and Antigravity's transcripts under `~/.gemini/antigravity`, plus the same folders mirrored from other PCs under `~/AgentLogs/<pc>/` (`claude-projects`, `codex-sessions`, `antigravity`). The widget never reads those files. These background checks fetch only the services that are due and do not show the spinner; the refresh button, sign-in and reset instants still fetch everything. The dashboard's faint line shows `Next refresh · 1m · Checking often: Claude ~1.5m` while a service is on a fast schedule. With **Debug logging** on, `log.txt` records each check and every service's mode and next check.
 
 The dashboard's **Prompt history** card keeps a copy of every prompt the agent-dispatch hub has recorded, from every PC (Claude Code, Codex, Antigravity and dispatched tasks), like the Android app's prompt history. After each usage refresh it fetches new and recently changed prompts from the hub's `/api/analytics/ledger` (at most every 10 minutes, the whole ledger once a day; **Sync now** fetches everything). The card shows the count per PC, the last sync, the latest prompts (time, PC, tool, model, 5-hour %), **Export…** (JSON Lines) and **Open folder**. The hub address defaults to BigBoy's Tailscale address `http://100.99.98.52:8780` and can be changed in the card.
 

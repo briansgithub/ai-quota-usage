@@ -15,6 +15,7 @@ import androidx.work.WorkerParameters
 import com.usagewidget.data.AppSettings
 import com.usagewidget.data.PromptHistorySync
 import com.usagewidget.data.UsageRepository
+import com.usagewidget.domain.AdaptiveRefresh
 import com.usagewidget.domain.RefreshSchedule
 import com.usagewidget.widget.DispatchPromptWidgetPublisher
 import com.usagewidget.widget.WidgetPublisher
@@ -30,18 +31,39 @@ class UsageRefreshWorker(
             settings.onPeriodicRun(System.currentTimeMillis())
             runCatching { WidgetPublisher.push(applicationContext) }
         }
-        val result = try {
-            UsageRepository.get(applicationContext).refresh(
-                allowHtmlFallback = inputData.getBoolean(KEY_HTML_FALLBACK, true)
+        val app = applicationContext
+        // Started by the adaptive alarm: fetch only the providers that are due, without the spinner.
+        val adaptive = AdaptiveRefreshScheduler.WORK_TAG in tags
+        val started = System.currentTimeMillis()
+        val only = if (adaptive) AdaptiveRefreshScheduler.dueProviders(app, started) else null
+        val repo = UsageRepository.get(app)
+        val before = repo.snapshot.value
+        val fetches = only == null || only.isNotEmpty()
+        val result = if (!fetches) Result.success() else try {
+            repo.refresh(
+                allowHtmlFallback = inputData.getBoolean(KEY_HTML_FALLBACK, true),
+                only = only,
+                quiet = adaptive
             )
-            runCatching { DispatchPromptWidgetPublisher.refreshAndPush(applicationContext) }
+            runCatching { DispatchPromptWidgetPublisher.refreshAndPush(app) }
             Result.success()
         } catch (_: Exception) {
-            Result.retry()
+            // The adaptive schedule backs off by itself; only full refreshes use WorkManager's retry.
+            if (adaptive) Result.success() else Result.retry()
         }
+        if (fetches) {
+            runCatching {
+                AdaptiveRefreshScheduler.afterRound(app, before, repo.snapshot.value, only ?: AdaptiveRefresh.ALL_PROVIDERS, started)
+            }
+        }
+        // Agents working at the hub (any PC) move idle providers up, then the next alarm is set.
+        runCatching {
+            AdaptiveRefreshScheduler.onActivity(app, PromptHistorySync.recentActivity(app, AdaptiveRefresh.ACTIVE_WINDOW_MS))
+        }
+        runCatching { AdaptiveRefreshScheduler.arm(app) }
         // Keep the phone's full copy of every PC's prompts current (throttled inside). Runs even
         // when the quota refresh failed: the hub is a different server.
-        runCatching { PromptHistorySync.sync(applicationContext) }
+        runCatching { PromptHistorySync.sync(app) }
         return result
     }
 

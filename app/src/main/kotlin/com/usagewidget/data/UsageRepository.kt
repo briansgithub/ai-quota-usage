@@ -64,26 +64,34 @@ class UsageRepository private constructor(private val context: Context) {
         notifier.sync(_snapshot.value)
     }
 
-    suspend fun refresh(allowHtmlFallback: Boolean = true): UsageSnapshot = mutex.withLock {
-        refreshing.value = true
-        runCatching { WidgetPublisher.showRefreshing(context) }
-            .onFailure { Log.w(WidgetPublisher.TAG, "widget spinner on failed", it) }
+    /**
+     * Fetches every provider, or only [only] (the others keep their last data). [quiet] skips the
+     * widget spinner, for the frequent scheduled checks while an agent is working.
+     */
+    suspend fun refresh(
+        allowHtmlFallback: Boolean = true,
+        only: Collection<ProviderId>? = null,
+        quiet: Boolean = false
+    ): UsageSnapshot = mutex.withLock {
+        refreshing.value = !quiet
+        if (!quiet) {
+            runCatching { WidgetPublisher.showRefreshing(context) }
+                .onFailure { Log.w(WidgetPublisher.TAG, "widget spinner on failed", it) }
+        }
         var latest = _snapshot.value
         try {
             val now = System.currentTimeMillis()
             val previous = _snapshot.value
-            val cursorResult = fetchProvider(ProviderId.CURSOR, allowHtmlFallback, now)
-            val openaiResult = fetchProvider(ProviderId.OPENAI, allowHtmlFallback, now)
-            val geminiResult = fetchProvider(ProviderId.GEMINI, false, now)
-            val claudeResult = fetchProvider(ProviderId.CLAUDE, allowHtmlFallback, now)
+            val wanted = { p: ProviderId -> only == null || p in only }
+            // Fetch order Cursor, OpenAI, Gemini, Claude; merge order Cursor, OpenAI, Claude, Gemini.
+            val results = mutableMapOf<ProviderId, ProviderResult>()
+            for (p in listOf(ProviderId.CURSOR, ProviderId.OPENAI, ProviderId.GEMINI, ProviderId.CLAUDE)) {
+                if (wanted(p)) results[p] = fetchProvider(p, allowHtmlFallback && p != ProviderId.GEMINI, now)
+            }
             val combined = SnapshotMerger.merge(
                 previous = previous,
-                rounds = listOf(
-                    SnapshotMerger.ProviderRound(ProviderId.CURSOR, cursorResult, cookies.hasSession(ProviderId.CURSOR)),
-                    SnapshotMerger.ProviderRound(ProviderId.OPENAI, openaiResult, cookies.hasSession(ProviderId.OPENAI)),
-                    SnapshotMerger.ProviderRound(ProviderId.CLAUDE, claudeResult, cookies.hasSession(ProviderId.CLAUDE)),
-                    SnapshotMerger.ProviderRound(ProviderId.GEMINI, geminiResult, cookies.hasSession(ProviderId.GEMINI))
-                ),
+                rounds = listOf(ProviderId.CURSOR, ProviderId.OPENAI, ProviderId.CLAUDE, ProviderId.GEMINI)
+                    .mapNotNull { p -> results[p]?.let { SnapshotMerger.ProviderRound(p, it, cookies.hasSession(p)) } },
                 nowMs = now
             )
             persist(combined)

@@ -13,7 +13,13 @@ internal sealed class AppHost : IDisposable
     public ICookieStore Cookies => _cookies;
     private readonly DpapiCookieStore _cookies;
     private readonly UsageRepository _repo;
-    private readonly DispatcherTimer _refresh = new() { Interval = TimeSpan.FromMinutes(15) };
+    /// <summary>Per-provider refresh schedule (see <see cref="AdaptiveRefresh"/>).</summary>
+    private readonly Dictionary<ProviderId, ProviderCadence> _cadence = new();
+    private static readonly ProviderId[] AllProviders = { ProviderId.Cursor, ProviderId.OpenAi, ProviderId.Gemini, ProviderId.Claude };
+    private readonly Random _jitter = new();
+    private AgentActivityWatcher? _activity;
+    /// <summary>True while a scheduled per-provider check runs: no spinner for those.</summary>
+    private bool _backgroundRound;
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly List<ScheduledWake> _wakes = new();
     private readonly HashSet<string> _firedWakes = new();
@@ -55,7 +61,6 @@ internal sealed class AppHost : IDisposable
         _repo.SnapshotChanged += _ => Dispatcher.CurrentDispatcher.BeginInvoke(Render);
         _repo.RefreshingChanged += _ => Dispatcher.CurrentDispatcher.BeginInvoke(Render);
         _repo.Refreshed += OnRefreshed;
-        _refresh.Tick += async (_, _) => await PeriodicRefresh();
         _tick.Tick += (_, _) => OnTick();
     }
 
@@ -64,38 +69,50 @@ internal sealed class AppHost : IDisposable
         WidgetLog.Configure(Settings.DebugLogging);
         WidgetLog.Write($"start alwaysOnTop={Settings.AlwaysOnTop} debug={Settings.DebugLogging}");
         StartupManager.SetEnabled(Settings.StartWithWindows);
-        Settings.ArmNextRefreshIfUnarmed(Now());
-        _nextRefreshAt = Settings.NextRefreshAtEpochMs;
+        foreach (var p in AllProviders) _cadence[p] = new ProviderCadence();
+        try { _activity = new AgentActivityWatcher(); }
+        catch (Exception ex) { WidgetLog.Write("activity watcher failed: " + ex.Message); }
         CreateTray();
         _mini = new MiniPanelWindow(this);
         if (Settings.MiniPanelVisible) _mini.Show();
-        _refresh.Start();
         _tick.Start();
         ConsumeTestNotificationFlag();
         Render();
         _ = RefreshNow();
     }
 
-    public async Task RefreshNow()
+    /// <summary>Fetches every provider now (refresh button, sign-in, reset instants).</summary>
+    public Task RefreshNow() => RefreshProviders(null, background: false);
+
+    private async Task RefreshProviders(IReadOnlyCollection<ProviderId>? only, bool background)
     {
         if (_busy || IsExiting) return;
         _busy = true;
+        _backgroundRound = background;
         var runPending = false;
+        var before = _repo.Snapshot;
+        var started = Now();
         // Show "Refreshing…" and the spinner at once, before the network round trip.
         Render();
         try
         {
-            await _repo.RefreshAsync(allowHtmlFallback: true);
+            await _repo.RefreshAsync(allowHtmlFallback: true, only: only);
         }
         catch (Exception ex)
         {
-            ToastService.Show("Usage Widget", DiagnosticSanitizer.Message(ex.Message) ?? "Refresh failed");
+            if (background) WidgetLog.Write("scheduled check failed: " + ex.Message);
+            else ToastService.Show("Usage Widget", DiagnosticSanitizer.Message(ex.Message) ?? "Refresh failed");
         }
         finally
         {
-            Settings.ArmNextRefreshFromNow(Now());
-            _nextRefreshAt = Settings.NextRefreshAtEpochMs;
+            var now = Now();
+            AdaptiveRefresh.AfterRound(_cadence, before, _repo.Snapshot, only ?? AllProviders, started, now, _jitter);
+            _nextRefreshAt = NextDue();
+            if (Settings.DebugLogging)
+                WidgetLog.Write($"checked {string.Join(",", only ?? AllProviders)}; " + string.Join(" ", _cadence.Select(kv =>
+                    $"{kv.Key}={AdaptiveRefresh.ModeOf(kv.Value, now)}@{(kv.Value.NextDueMs - now) / 1000}s")));
             _busy = false;
+            _backgroundRound = false;
             runPending = _pendingWakeRefresh && !IsExiting;
             _pendingWakeRefresh = false;
             Render();
@@ -217,7 +234,7 @@ internal sealed class AppHost : IDisposable
     {
         if (IsExiting) return;
         IsExiting = true;
-        _refresh.Stop();
+        _activity?.Dispose();
         _tick.Stop();
         _glancePoll.Stop();
         HideGlance();
@@ -312,12 +329,24 @@ internal sealed class AppHost : IDisposable
         if (_mini is not null) _mini.Topmost = Settings.AlwaysOnTop;
     }
 
-    private async Task PeriodicRefresh()
+    private long NextDue() => _cadence.Count == 0 ? 0 : _cadence.Values.Min(c => c.NextDueMs);
+
+    /// <summary>Moves idle providers up when their agent starts working, then checks whichever are due.</summary>
+    private void RunScheduledChecks(long now)
     {
-        if (IsExiting) return;
-        Settings.OnPeriodicRun(Now());
-        _nextRefreshAt = Settings.NextRefreshAtEpochMs;
-        await RefreshNow();
+        if (_activity is not null)
+        {
+            foreach (var p in AllProviders)
+            {
+                var at = _activity.LastActivityMs(p);
+                if (at > 0 && _cadence.TryGetValue(p, out var c) && at > c.LastActivityMs)
+                    _cadence[p] = AdaptiveRefresh.OnActivity(c, at, now, _jitter);
+            }
+        }
+        _nextRefreshAt = NextDue();
+        if (_busy) return;
+        var due = AllProviders.Where(p => _cadence.TryGetValue(p, out var c) && c.NextDueMs <= now).ToList();
+        if (due.Count > 0) _ = RefreshProviders(due, background: true);
     }
 
     private void OnRefreshed(UsageSnapshot previous, UsageSnapshot current, long nowMs)
@@ -368,8 +397,7 @@ internal sealed class AppHost : IDisposable
     {
         if (IsExiting) return;
         var now = Now();
-        if (now >= _nextRefreshAt && !_busy)
-            _ = PeriodicRefresh();
+        RunScheduledChecks(now);
         List<ScheduledWake> due;
         lock (_wakes)
         {
@@ -387,7 +415,7 @@ internal sealed class AppHost : IDisposable
     /// <summary>True while a refresh runs, capped at <see cref="RefreshSpinner.MaxMs"/> so it can never stick.</summary>
     private bool RefreshingState(long nowMs)
     {
-        var live = _repo.Refreshing || _busy;
+        var live = (_repo.Refreshing || _busy) && !_backgroundRound;
         if (!live) _refreshingSince = 0;
         else if (_refreshingSince == 0) _refreshingSince = nowMs;
         return live && RefreshSpinner.Shows(_refreshingSince, nowMs);
@@ -412,7 +440,7 @@ internal sealed class AppHost : IDisposable
         var refreshing = RefreshingState(now);
         _mini?.Bind(snap, now, refreshing);
         _mini?.SetExpanded(_dashboard is { IsVisible: true });
-        _dashboard?.Bind(snap, _nextRefreshAt, now, refreshing);
+        _dashboard?.Bind(snap, _nextRefreshAt, now, refreshing, AdaptiveRefresh.Describe(_cadence, now));
         if (_tray is not null)
             ApplyTrayCue(TrayCues.Of(snap, now));
         if (_glance is { IsVisible: true } glance)
