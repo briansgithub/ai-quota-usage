@@ -437,7 +437,7 @@
         <LinearLayout
             android:id="@+id/metric_picker_panel"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
             android:background="@drawable/bg_dispatch_picker"
             android:orientation="vertical"
             android:padding="6dp"
@@ -453,75 +453,14 @@
                 android:textSize="9sp"
                 android:textStyle="bold" />
 
-            <TextView
-                android:id="@+id/opt_metric_mpg"
+            <ListView
+                android:id="@+id/metric_picker_list"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:background="@drawable/bg_dispatch_chip_long"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:paddingHorizontal="8dp"
-                android:paddingVertical="5dp"
-                android:text="✓ k/1% · Output / 1% Long (higher ↑)"
-                android:textColor="#79C0FF"
-                android:textSize="10sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/opt_metric_tax"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
-                android:background="@drawable/bg_dispatch_row"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:paddingHorizontal="8dp"
-                android:paddingVertical="5dp"
-                android:text="   Tax · Input / Output Ratio (lower ↓)"
-                android:textColor="#E6EDF3"
-                android:textSize="10sp" />
-
-            <TextView
-                android:id="@+id/opt_metric_per_sub"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
-                android:background="@drawable/bg_dispatch_row"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:paddingHorizontal="8dp"
-                android:paddingVertical="5dp"
-                android:text="   %/sub · Long % / Deliverable (lower ↓)"
-                android:textColor="#E6EDF3"
-                android:textSize="10sp" />
-
-            <TextView
-                android:id="@+id/opt_metric_long"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
-                android:background="@drawable/bg_dispatch_row"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:paddingHorizontal="8dp"
-                android:paddingVertical="5dp"
-                android:text="   Long · Total Long Limit %"
-                android:textColor="#E6EDF3"
-                android:textSize="10sp" />
-
-            <TextView
-                android:id="@+id/opt_metric_five_h"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
-                android:background="@drawable/bg_dispatch_row"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:paddingHorizontal="8dp"
-                android:paddingVertical="5dp"
-                android:text="   5hr · Total 5-Hour Limit %"
-                android:textColor="#E6EDF3"
-                android:textSize="10sp" />
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:divider="@android:color/transparent"
+                android:dividerHeight="3dp"
+                android:scrollbars="none" />
         </LinearLayout>
     </FrameLayout>
 </LinearLayout>

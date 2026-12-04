@@ -67,11 +67,11 @@ private val METRIC_LIST_IDS = mapOf(
 )
 
 private val METRIC_OPTION_SPECS = listOf(
-    Triple(PromptTableMetric.MPG, R.id.opt_metric_mpg, "k/1% · Output / 1% Long (higher ↑)"),
-    Triple(PromptTableMetric.TAX, R.id.opt_metric_tax, "Tax · Input / Output Ratio (lower ↓)"),
-    Triple(PromptTableMetric.PER_SUB, R.id.opt_metric_per_sub, "%/sub · Long % / Deliverable (lower ↓)"),
-    Triple(PromptTableMetric.LONG, R.id.opt_metric_long, "Long · Total Long Limit %"),
-    Triple(PromptTableMetric.FIVE_H, R.id.opt_metric_five_h, "5hr · Total 5-Hour Limit %")
+    Pair(PromptTableMetric.MPG, "k/1% · Output / 1% Long (higher ↑)"),
+    Pair(PromptTableMetric.TAX, "Tax · Input / Output Ratio (lower ↓)"),
+    Pair(PromptTableMetric.PER_SUB, "%/sub · Long % / Deliverable (lower ↓)"),
+    Pair(PromptTableMetric.LONG, "Long · Total Long Limit %"),
+    Pair(PromptTableMetric.FIVE_H, "5hr · Total 5-Hour Limit %")
 )
 
 private const val COLOR_TEXT_PRIMARY = 0xFFE6EDF3.toInt()
@@ -107,7 +107,7 @@ object DispatchPromptWidgetPublisher {
         val active = PromptTableMetric.fromKey(AppSettings.get(app).dispatchPromptMetric)
         val partial = RemoteViews(app.packageName, R.layout.widget_dispatch_prompts).apply {
             setViewVisibility(R.id.metric_picker_panel, if (nextOpen) View.VISIBLE else View.GONE)
-            applyPickerHighlights(this, active)
+            applyPickerHighlights(this, active, app)
         }
         AppWidgetManager.getInstance(app).partiallyUpdateAppWidget(ids, partial)
     }
@@ -126,7 +126,7 @@ object DispatchPromptWidgetPublisher {
         val partial = RemoteViews(app.packageName, R.layout.widget_dispatch_prompts).apply {
             applyHeader(this, precomputed.node, settings, metric)
             applyFrozenTotals(this, allMatching, settings, metric)
-            applyPickerHighlights(this, metric)
+            applyPickerHighlights(this, metric, app)
             setViewVisibility(R.id.metric_picker_panel, View.GONE)
             if (hasRows) {
                 for ((m, listId) in METRIC_LIST_IDS) {
@@ -183,7 +183,7 @@ object DispatchPromptWidgetPublisher {
         applyHeader(rv, precomputed.node, settings, activeMetric)
         applyColumnVisibility(rv, hiddenModels)
         applyFrozenTotals(rv, allMatching, settings, activeMetric)
-        applyPickerHighlights(rv, activeMetric)
+        applyPickerHighlights(rv, activeMetric, app)
         rv.setViewVisibility(R.id.metric_picker_panel, View.GONE)
 
         // Wire header button PendingIntents
@@ -194,18 +194,6 @@ object DispatchPromptWidgetPublisher {
             app, 1001, pickerIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         rv.setOnClickPendingIntent(R.id.btn_limit_basis, pickerPi)
-
-        // Wire each of the 5 ordered metric options inside the in-widget selector overlay
-        METRIC_OPTION_SPECS.forEachIndexed { idx, (metric, viewId, _) ->
-            val selIntent = Intent(app, DispatchPromptWidgetReceiver::class.java).apply {
-                action = DispatchPromptWidgetReceiver.ACTION_SELECT_METRIC
-                putExtra(DispatchPromptWidgetReceiver.EXTRA_METRIC, metric.key)
-            }
-            val selPi = PendingIntent.getBroadcast(
-                app, 1100 + idx, selIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            rv.setOnClickPendingIntent(viewId, selPi)
-        }
 
         val refreshIntent = Intent(app, DispatchPromptWidgetReceiver::class.java).apply {
             action = DispatchPromptWidgetReceiver.ACTION_REFRESH
@@ -305,17 +293,40 @@ object DispatchPromptWidgetPublisher {
         }
     }
 
-    private fun applyPickerHighlights(rv: RemoteViews, active: PromptTableMetric) {
-        for ((metric, viewId, label) in METRIC_OPTION_SPECS) {
+    /**
+     * Rebuilds the scrollable metric picker list (a ListView, since RemoteViews cannot host a
+     * ScrollView) so every option stays reachable by scrolling even in a very small widget.
+     */
+    private fun applyPickerHighlights(rv: RemoteViews, active: PromptTableMetric, app: Context) {
+        val builder = RemoteViews.RemoteCollectionItems.Builder()
+            .setHasStableIds(true)
+            .setViewTypeCount(1)
+        for ((metric, label) in METRIC_OPTION_SPECS) {
             val isSelected = metric == active
-            rv.setTextViewText(viewId, if (isSelected) "✓ $label" else "   $label")
-            rv.setTextColor(viewId, if (isSelected) COLOR_ACCENT_LONG else COLOR_TEXT_PRIMARY)
-            rv.setInt(
-                viewId,
+            val item = RemoteViews(app.packageName, R.layout.widget_dispatch_metric_option)
+            item.setTextViewText(R.id.opt_metric_label, if (isSelected) "✓ $label" else "   $label")
+            item.setTextColor(R.id.opt_metric_label, if (isSelected) COLOR_ACCENT_LONG else COLOR_TEXT_PRIMARY)
+            item.setInt(
+                R.id.opt_metric_label,
                 "setBackgroundResource",
                 if (isSelected) R.drawable.bg_dispatch_chip_long else R.drawable.bg_dispatch_row
             )
+            item.setOnClickFillInIntent(
+                R.id.opt_metric_label,
+                Intent().putExtra(DispatchPromptWidgetReceiver.EXTRA_METRIC, metric.key)
+            )
+            builder.addItem(metric.ordinal.toLong(), item)
         }
+        rv.setRemoteAdapter(R.id.metric_picker_list, builder.build())
+        val selIntent = Intent(app, DispatchPromptWidgetReceiver::class.java).apply {
+            action = DispatchPromptWidgetReceiver.ACTION_SELECT_METRIC
+        }
+        rv.setPendingIntentTemplate(
+            R.id.metric_picker_list,
+            PendingIntent.getBroadcast(
+                app, 1100, selIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            )
+        )
     }
 
     private fun applyFrozenTotals(
