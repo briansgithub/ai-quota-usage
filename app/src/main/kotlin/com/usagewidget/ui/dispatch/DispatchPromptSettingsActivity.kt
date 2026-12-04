@@ -126,6 +126,13 @@ private fun DispatchPromptSettingsScreen(
         scope.launch { runCatching { onPushWidget() } }
     }
 
+    fun syncFilter() {
+        scope.launch {
+            onPushWidget()
+            onSyncNow()
+        }
+    }
+
     Scaffold(
         containerColor = bg,
         topBar = {
@@ -313,7 +320,7 @@ private fun DispatchPromptSettingsScreen(
                             ) {
                                 sourceFilter = key
                                 settings.dispatchPromptSourceFilter = key
-                                pushSoon()
+                                syncFilter()
                             }
                         }
                     }
@@ -332,7 +339,7 @@ private fun DispatchPromptSettingsScreen(
                             onCheckedChange = { checked ->
                                 onlyDispatched = checked
                                 settings.dispatchPromptOnlyDispatched = checked
-                                pushSoon()
+                                syncFilter()
                             }
                         )
                     }

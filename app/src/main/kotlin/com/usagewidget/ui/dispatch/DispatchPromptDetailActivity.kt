@@ -75,7 +75,6 @@ class DispatchPromptDetailActivity : ComponentActivity() {
                         DispatchPromptWidgetPublisher.pushBasisToggleSync(applicationContext, useLong)
                     },
                     onRefresh = {
-                        DispatchPromptClient.refresh(this, limit = 25)
                         DispatchPromptWidgetPublisher.refreshAndPush(this)
                         DispatchPromptClient.findPromptById(this, promptId)
                     },

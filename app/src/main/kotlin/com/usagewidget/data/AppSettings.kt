@@ -419,11 +419,17 @@ class AppSettings private constructor(context: Context) {
             prefs.edit().putString(KEY_DISPATCH_HUB_URL, value.trim().trimEnd('/')).apply()
         }
 
-    var dispatchPromptsCacheJson: String
-        get() = prefs.getString(KEY_DISPATCH_CACHE_JSON, "") ?: ""
-        set(value) {
-            prefs.edit().putString(KEY_DISPATCH_CACHE_JSON, value).apply()
-        }
+    fun dispatchPromptsCacheJson(source: String, onlyDispatched: Boolean): String =
+        prefs.getString(dispatchPromptsCacheKey(source, onlyDispatched), null)
+            ?: prefs.getString(KEY_DISPATCH_CACHE_JSON, "").orEmpty()
+
+    fun saveDispatchPromptsCache(source: String, onlyDispatched: Boolean, json: String) {
+        prefs.edit().putString(dispatchPromptsCacheKey(source, onlyDispatched), json).apply()
+    }
+
+    private fun dispatchPromptsCacheKey(source: String, onlyDispatched: Boolean): String =
+        if (source == "all" && !onlyDispatched) KEY_DISPATCH_CACHE_JSON
+        else "${KEY_DISPATCH_CACHE_JSON}_${source}_$onlyDispatched"
 
     var dispatchPromptsFetchedAtMs: Long
         get() = prefs.getLong(KEY_DISPATCH_FETCHED_MS, 0L)

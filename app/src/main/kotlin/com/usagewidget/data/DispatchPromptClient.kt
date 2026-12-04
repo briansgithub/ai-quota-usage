@@ -2,11 +2,14 @@ package com.usagewidget.data
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.time.Instant
@@ -217,6 +220,7 @@ object DispatchPromptClient {
         .connectTimeout(4, TimeUnit.SECONDS)
         .readTimeout(6, TimeUnit.SECONDS)
         .build()
+    private val refreshLock = Mutex()
 
     private data class MemoryCacheEntry(
         val rawHash: Int,
@@ -243,7 +247,7 @@ object DispatchPromptClient {
 
     private fun ensureMemoryCache(context: Context): MemoryCacheEntry {
         val settings = AppSettings.get(context)
-        val raw = settings.dispatchPromptsCacheJson
+        val raw = settings.dispatchPromptsCacheJson(settings.dispatchPromptSourceFilter, settings.dispatchPromptOnlyDispatched)
         val hash = raw.hashCode()
         memoryCache?.let { if (it.rawHash == hash) return it }
 
@@ -383,15 +387,21 @@ object DispatchPromptClient {
     }
 
     suspend fun refresh(context: Context, limit: Int = 25): Result<DispatchPromptUsageResponse> =
-        withContext(Dispatchers.IO) {
+        withContext(Dispatchers.IO) { refreshLock.withLock {
             val settings = AppSettings.get(context)
             val base = settings.dispatchHubUrl.trim().trimEnd('/')
             if (base.isBlank()) {
-                return@withContext Result.failure(IllegalStateException("Dispatch Hub URL not set"))
+                return@withLock Result.failure(IllegalStateException("Dispatch Hub URL not set"))
             }
+            val source = settings.dispatchPromptSourceFilter
+            val onlyDispatched = settings.dispatchPromptOnlyDispatched
             runCatching {
+                val url = "$base/api/usage/prompts".toHttpUrl().newBuilder()
+                    .addQueryParameter("limit", limit.toString())
+                if (source != "all") url.addQueryParameter("source", source)
+                if (onlyDispatched) url.addQueryParameter("dispatch_only", "1")
                 val req = Request.Builder()
-                    .url("$base/api/usage/prompts?limit=$limit")
+                    .url(url.build())
                     .get()
                     .build()
                 http.newCall(req).execute().use { resp ->
@@ -401,7 +411,7 @@ object DispatchPromptClient {
                     val body = resp.body?.string() ?: error("Empty response")
                     val parsed = json.decodeFromString<DispatchPromptUsageResponse>(body)
                     val encoded = json.encodeToString(parsed)
-                    settings.dispatchPromptsCacheJson = encoded
+                    settings.saveDispatchPromptsCache(source, onlyDispatched, encoded)
                     settings.dispatchPromptsFetchedAtMs = System.currentTimeMillis()
                     settings.dispatchPromptsError = null
                     memoryCache = MemoryCacheEntry(
@@ -414,5 +424,5 @@ object DispatchPromptClient {
             }.onFailure { err ->
                 settings.dispatchPromptsError = err.message ?: err.javaClass.simpleName
             }
-        }
+        } }
 }
