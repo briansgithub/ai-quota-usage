@@ -240,7 +240,17 @@ class LimitGroupingTest {
     }
 
     @Test
+    fun shortFirstSwapsGroupsAndMovesPrimaryToTheShortEntry() {
+        val x = section(SoftwareSectionId.CLAUDE, paced("x.short", 5 * hour, 50.0, 10.0), paced("x.long", week, 50.0, 90.0))
+        val groups = LimitGrouping.group(listOf(x, section(SoftwareSectionId.CURSOR)), now, shortFirst = true)
+        assertEquals(listOf(LimitKind.SHORT, LimitKind.LONG, LimitKind.NO_DATA), groups.map { it.kind })
+        assertTrue(groups[0].entries.single().primary)
+        assertFalse(groups[1].entries.single().primary)
+    }
+
+    @Test
     fun byLimitIsOffByDefault() {
         assertFalse(DisplayPreferences().groupByLimit)
+        assertFalse(DisplayPreferences().shortLimitsFirst)
     }
 }

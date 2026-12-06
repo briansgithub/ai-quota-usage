@@ -47,7 +47,9 @@ data class PaceEstimate(
 /** Per-model "weekly % per full 5-hour window", falling back to the manual value. */
 data class PaceRates(
     val manual: Double = PacingPolicy.DEFAULT_PERCENT_PER_WINDOW,
-    val learned: Map<String, Double> = emptyMap()
+    val learned: Map<String, Double> = emptyMap(),
+    /** Hours that count toward pacing time (see [UsableHours]); all hours by default. */
+    val usableHours: UsableHours = UsableHours.ALWAYS
 ) {
     fun rateFor(pairKey: String): Double = learned[pairKey] ?: manual
 

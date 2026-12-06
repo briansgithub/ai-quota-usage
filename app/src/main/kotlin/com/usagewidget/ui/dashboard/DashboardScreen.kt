@@ -79,7 +79,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.usagewidget.R
 import com.usagewidget.domain.NyTimeAgo
-import com.usagewidget.domain.PaceWindows
 import com.usagewidget.domain.PacingPlanner
 import com.usagewidget.domain.PacingPolicy
 import com.usagewidget.domain.ProviderId
@@ -208,6 +207,9 @@ fun DashboardScreen(
                             onOnlyUsageRemaining = viewModel::setOnlyUsageRemaining,
                             onKeepResetTimes = viewModel::setKeepResetTimes,
                             onGroupByLimit = viewModel::setGroupByLimit,
+                            onShortLimitsFirst = viewModel::setShortLimitsFirst,
+                            excludeOvernightHours = alerts.excludeOvernightHours,
+                            onExcludeOvernightHours = viewModel::setExcludeOvernightHours,
                             onWidgetBar = viewModel::setWidgetBarVisible,
                             onMoveWidgetSection = viewModel::moveWidgetSection
                         )
@@ -472,7 +474,7 @@ private fun PreviewMeter(row: WidgetRow.Meter, nowMs: Long) {
             val heightPx = with(density) { 7.dp.roundToPx() }.coerceAtLeast(4)
             val meter = row.meter
             val used = meter.usedAmount() ?: 0.0
-            val expected = if (meter.isCapBar) null else PaceWindows.expectedUsedPercent(meter, nowMs)
+            val expected = row.expectedUsedPercent
             val bitmap = remember(meter, expected, widthPx, heightPx) {
                 PaceBarBitmap.render(used, expected, widthPx, heightPx, meter).asImageBitmap()
             }
