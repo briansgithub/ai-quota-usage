@@ -7,6 +7,8 @@ import com.usagewidget.domain.NyTimeAgo
 import com.usagewidget.domain.OnDemandDisplay
 import com.usagewidget.domain.PaceKind
 import com.usagewidget.domain.PaceRates
+import com.usagewidget.domain.PaceWindows
+import com.usagewidget.domain.UsableHours
 import com.usagewidget.domain.PacingPlanner
 import com.usagewidget.domain.ProviderId
 import com.usagewidget.domain.ProviderStatus
@@ -53,7 +55,9 @@ internal sealed class WidgetRow {
         val stale: Boolean,
         val indented: Boolean,
         val slackMs: Long? = null,
-        val windowsNeeded: Int? = null
+        val windowsNeeded: Int? = null,
+        /** Even-pace marker position; null for spending caps and unknown windows. */
+        val expectedUsedPercent: Double? = null
     ) : WidgetRow()
     data class SignIn(val title: String, val providerId: String, val withSuffix: Boolean = true) : WidgetRow()
     data class Message(val text: String) : WidgetRow()
@@ -93,7 +97,10 @@ internal fun widgetRowsFor(
         dropSpentCards = true,
         keepResetTimes = display.keepResetTimes
     )
-    return widgetRows(sections, nowMs, display.groupByLimit, pacingSections = usage, rates = rates)
+    return widgetRows(
+        sections, nowMs, display.groupByLimit, pacingSections = usage, rates = rates,
+        shortLimitsFirst = display.shortLimitsFirst
+    )
 }
 
 internal fun widgetRows(
@@ -101,7 +108,8 @@ internal fun widgetRows(
     nowMs: Long = System.currentTimeMillis(),
     groupByLimit: Boolean = false,
     pacingSections: List<SoftwareSection> = sections,
-    rates: PaceRates = PaceRates()
+    rates: PaceRates = PaceRates(),
+    shortLimitsFirst: Boolean = false
 ): List<WidgetRow> = buildList {
     val visible = sections.map { section -> section.copy(meters = section.meters.filter { it.hasUsageBar || it.spentShortWindow }) }
     val pacingByMeter = pacingSections.flatMap { section ->
@@ -114,7 +122,7 @@ internal fun widgetRows(
     if (groupByLimit) {
         val creditMeterBySection = visible.associate { it.id to it.creditMeterId() }
         val sectionsById = sections.associateBy { it.id }
-        for (group in LimitGrouping.group(visible, nowMs)) {
+        for (group in LimitGrouping.group(visible, nowMs, shortLimitsFirst, rates.usableHours)) {
             val lengths = group.entries.flatMap { it.meters }.map(LimitGrouping::windowLengthMs).distinct()
             val window = when (lengths.singleOrNull()) {
                 5L * 3_600_000 -> "5hr"
@@ -129,6 +137,8 @@ internal fun widgetRows(
                 addSection(
                     section, entry.meters, window, entry.primary,
                     pacingByMeter = pacingByMeter,
+                    nowMs = nowMs,
+                    hours = rates.usableHours,
                     creditMeterId = creditMeter,
                     showCredits = if (creditMeter == null) entry.primary else entry.meters.any { it.id == creditMeter }
                 )
@@ -139,6 +149,8 @@ internal fun widgetRows(
             addSection(
                 section, filtered.meters, null, primary = true,
                 pacingByMeter = pacingByMeter,
+                nowMs = nowMs,
+                hours = rates.usableHours,
                 creditMeterId = filtered.creditMeterId()
             )
         }
@@ -170,6 +182,8 @@ private fun MutableList<WidgetRow>.addSection(
     window: String?,
     primary: Boolean,
     pacingByMeter: Map<String, com.usagewidget.domain.PacingResult> = emptyMap(),
+    nowMs: Long,
+    hours: UsableHours,
     creditMeterId: String?,
     showCredits: Boolean = true
 ) {
@@ -211,7 +225,8 @@ private fun MutableList<WidgetRow>.addSection(
             WidgetRow.Meter(
                 meter, title, section.stale.isStale, softwareHeading,
                 slackMs = pace?.slackMs,
-                windowsNeeded = pace?.windowsNeeded
+                windowsNeeded = pace?.windowsNeeded,
+                expectedUsedPercent = if (meter.isCapBar) null else PaceWindows.expectedUsedPercent(meter, nowMs, hours)
             )
         )
         val reset = meter.resetsAtEpochMs

@@ -66,6 +66,14 @@ class AppSettings private constructor(context: Context) {
             publishAlerts()
         }
 
+    /** Treat 1–10 AM as unusable: even pace and slack count only usable hours ([com.usagewidget.domain.UsableHours]). */
+    var excludeOvernightHours: Boolean
+        get() = prefs.getBoolean(KEY_EXCLUDE_OVERNIGHT, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_EXCLUDE_OVERNIGHT, value).apply()
+            publishAlerts()
+        }
+
     fun paceSamples(): List<PaceSample> {
         val raw = prefs.getString(KEY_PACE_SAMPLES, "") ?: ""
         if (raw.isBlank()) return emptyList()
@@ -295,6 +303,14 @@ class AppSettings private constructor(context: Context) {
             publishDisplay()
         }
 
+    /** Widget only, with [groupByLimit]: list short (5-hr) limits above long ones. */
+    var shortLimitsFirst: Boolean
+        get() = prefs.getBoolean(KEY_SHORT_LIMITS_FIRST, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_SHORT_LIMITS_FIRST, value).apply()
+            publishDisplay()
+        }
+
     val hiddenWidgetBars: Set<String>
         get() = prefs.getStringSet(KEY_HIDDEN_WIDGET_BARS, emptySet())?.toSet().orEmpty()
 
@@ -371,7 +387,8 @@ class AppSettings private constructor(context: Context) {
         quietHoursStartHour = quietHoursStartHour,
         quietHoursEndHour = quietHoursEndHour,
         notifyGlobalResets = notifyGlobalResets,
-        notifyNewManualResets = notifyNewManualResets
+        notifyNewManualResets = notifyNewManualResets,
+        excludeOvernightHours = excludeOvernightHours
     )
 
     private fun readQuotaPreferences(): QuotaThresholdPreferences {
@@ -406,7 +423,8 @@ class AppSettings private constructor(context: Context) {
         widgetSectionOrder = widgetSectionOrder,
         onlyUsageRemaining = onlyUsageRemaining,
         keepResetTimes = keepResetTimes,
-        groupByLimit = groupByLimit
+        groupByLimit = groupByLimit,
+        shortLimitsFirst = shortLimitsFirst
     )
 
     private fun publishDisplay() {
@@ -585,6 +603,8 @@ class AppSettings private constructor(context: Context) {
         private const val KEY_ONLY_USAGE_REMAINING = "only_usage_remaining"
         private const val KEY_KEEP_RESET_TIMES = "keep_reset_times"
         private const val KEY_GROUP_BY_LIMIT = "group_by_limit"
+        private const val KEY_SHORT_LIMITS_FIRST = "short_limits_first"
+        private const val KEY_EXCLUDE_OVERNIGHT = "pace_exclude_overnight"
         private const val KEY_QUOTA_CLAUDE_FIVE = "quota_claude_five_hour_enabled"
         private const val KEY_QUOTA_CLAUDE_WEEKLY = "quota_claude_weekly_enabled"
         private const val KEY_QUOTA_STATES = "quota_fired_states"

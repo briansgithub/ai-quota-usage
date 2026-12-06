@@ -63,28 +63,31 @@ object LimitGrouping {
      * than the elapsed share of the window. Null when
      * there is no pace marker: spend caps, unknown windows, or no used figure.
      */
-    fun paceDelta(meter: UsageMeter, nowMs: Long): Double? {
+    fun paceDelta(meter: UsageMeter, nowMs: Long, hours: UsableHours = UsableHours.ALWAYS): Double? {
         if (meter.isCapBar) return null
         val used = meter.usedAmount() ?: return null
-        val expected = PaceWindows.expectedUsedPercent(meter, nowMs) ?: return null
+        val expected = PaceWindows.expectedUsedPercent(meter, nowMs, hours) ?: return null
         return used - expected
     }
 
     /** 0 = behind even pace, 1 = on pace or ahead, 2 = no pace data. */
-    private fun paceRank(meter: UsageMeter, nowMs: Long): Int {
-        val delta = paceDelta(meter, nowMs) ?: return 2
+    private fun paceRank(meter: UsageMeter, nowMs: Long, hours: UsableHours): Int {
+        val delta = paceDelta(meter, nowMs, hours) ?: return 2
         return if (delta < 0.0) 0 else 1
     }
 
     /**
-     * Groups are ordered Long, Short, then NO_DATA. Long windows keep software together and
+     * Groups are ordered Long, Short, then NO_DATA ([shortFirst] swaps Long and Short). Long windows keep software together and
      * order software by its lowest [paceDelta]. Short windows order individual bars by [paceDelta]
      * across all software, combining adjacent bars from the same software under one heading.
-     * Ties keep the incoming order, and bars without pace data sort last.
+     * Ties keep the incoming order, and bars without pace data sort last. [hours] decides which
+     * hours count toward even pace.
      */
     fun group(
         sections: List<SoftwareSection>,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        shortFirst: Boolean = false,
+        hours: UsableHours = UsableHours.ALWAYS
     ): List<LimitGroup> {
         val shortEntries = mutableListOf<LimitGroupEntry>()
         val longEntries = mutableListOf<LimitGroupEntry>()
@@ -100,20 +103,19 @@ object LimitGrouping {
             for (meter in short) {
                 shortEntries += LimitGroupEntry(section, listOf(meter), primary = false)
             }
-            if (long.isNotEmpty()) longEntries += LimitGroupEntry(section, long.byPace(nowMs), primary = false)
+            if (long.isNotEmpty()) longEntries += LimitGroupEntry(section, long.byPace(nowMs, hours), primary = false)
         }
         val seen = mutableSetOf<SoftwareSectionId>()
         fun List<LimitGroupEntry>.ordered() = sortedBy { entry ->
-            entry.meters.mapNotNull { paceDelta(it, nowMs) }.minOrNull() ?: Double.POSITIVE_INFINITY
-        }.map { it.copy(primary = seen.add(it.section.id)) }
-        // Long first: card-level lines (primary) land under each software's first displayed entry.
-        val long = longEntries.ordered()
-        val short = shortEntries.ordered().mergeAdjacentSoftware()
-        return listOf(
-            LimitGroup(LimitKind.LONG, long),
-            LimitGroup(LimitKind.SHORT, short),
-            LimitGroup(LimitKind.NO_DATA, noData)
-        ).filter { it.entries.isNotEmpty() }
+            entry.meters.mapNotNull { paceDelta(it, nowMs, hours) }.minOrNull() ?: Double.POSITIVE_INFINITY
+        }
+        val long = LimitGroup(LimitKind.LONG, longEntries.ordered())
+        val short = LimitGroup(LimitKind.SHORT, shortEntries.ordered().mergeAdjacentSoftware())
+        // Card-level lines (primary) land under each software's first displayed entry.
+        return (if (shortFirst) listOf(short, long) else listOf(long, short))
+            .map { group -> group.copy(entries = group.entries.map { it.copy(primary = seen.add(it.section.id)) }) }
+            .plus(LimitGroup(LimitKind.NO_DATA, noData))
+            .filter { it.entries.isNotEmpty() }
     }
 
     private fun List<LimitGroupEntry>.mergeAdjacentSoftware(): List<LimitGroupEntry> = buildList {
@@ -127,5 +129,6 @@ object LimitGrouping {
         }
     }
 
-    private fun List<UsageMeter>.byPace(nowMs: Long): List<UsageMeter> = sortedBy { paceRank(it, nowMs) }
+    private fun List<UsageMeter>.byPace(nowMs: Long, hours: UsableHours): List<UsageMeter> =
+        sortedBy { paceRank(it, nowMs, hours) }
 }

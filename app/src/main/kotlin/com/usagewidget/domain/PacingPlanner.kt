@@ -15,6 +15,10 @@ import kotlin.math.roundToInt
  * `weeklyReset - k * 5h`. Slack is time until weekly reset minus the time those
  * windows occupy, after waiting out an already-started 5h window.
  *
+ * **Usable hours:** with [UsableHours] enabled (overnight 1–10 AM excluded), every duration
+ * above is measured in usable time only: blocked hours are cut out of the timeline, so slack
+ * shrinks and latest starts move earlier by the blocked hours they would otherwise span.
+ *
  * **Codex manual resets:** assumed to restore a full weekly bar plus a fresh 5-hour
  * window (`Full reset (Weekly + 5 hr)`). Burning that restored 100% still takes
  * `ceil(100 / P)` sequential 5h windows before `expires_at`.
@@ -91,10 +95,14 @@ object PacingPlanner {
         return ceil(remaining / p).toInt()
     }
 
-    fun latestStarts(weeklyResetEpochMs: Long, extraWindows: Int): List<Long> {
+    fun latestStarts(
+        weeklyResetEpochMs: Long,
+        extraWindows: Int,
+        hours: UsableHours = UsableHours.ALWAYS
+    ): List<Long> {
         if (extraWindows <= 0) return emptyList()
         return (extraWindows downTo 1).map { k ->
-            weeklyResetEpochMs - k * PacingPolicy.WINDOW_MS
+            hours.startForUsable(weeklyResetEpochMs, k * PacingPolicy.WINDOW_MS)
         }
     }
 
@@ -115,7 +123,8 @@ object PacingPlanner {
         nowMs: Long,
         percentPerWindow: Double = PacingPolicy.DEFAULT_PERCENT_PER_WINDOW,
         manuals: List<ManualResetCredit> = emptyList(),
-        sectionId: String = SoftwareSectionId.CODEX.wireName
+        sectionId: String = SoftwareSectionId.CODEX.wireName,
+        hours: UsableHours = UsableHours.ALWAYS
     ): PacingResult {
         val p = PacingPolicy.clampRate(percentPerWindow)
         val state = fiveHourState(fiveHourRemaining)
@@ -133,23 +142,22 @@ object PacingPlanner {
                 max(0L, (fiveHourResetEpochMs ?: nowMs) - nowMs)
             else -> 0L
         }
-        val timeUntilWeekly = weeklyResetEpochMs - nowMs
-        val slackMs = timeUntilWeekly - waitMs - extraWindows * PacingPolicy.WINDOW_MS
-        val starts = latestStarts(weeklyResetEpochMs, extraWindows)
+        val earliestStart = nowMs + waitMs
+        val usableUntilWeekly = hours.usableMs(earliestStart, weeklyResetEpochMs)
+        val slackMs = usableUntilWeekly - extraWindows * PacingPolicy.WINDOW_MS
+        val starts = latestStarts(weeklyResetEpochMs, extraWindows, hours)
         val nextLatest = starts.firstOrNull()
         val missed = extraWindows > 0 &&
             nextLatest != null &&
             nowMs > nextLatest &&
             state == FiveHourWindowState.AVAILABLE
 
-        val earliestStart = nowMs + waitMs
         val maxFit = floor(
-            ((weeklyResetEpochMs - earliestStart).coerceAtLeast(0).toDouble()) /
-                PacingPolicy.WINDOW_MS.toDouble()
+            usableUntilWeekly.coerceAtLeast(0).toDouble() / PacingPolicy.WINDOW_MS.toDouble()
         ).toInt()
         val lost = max(0.0, remainingAfterCurrent - maxFit * p)
         val urgency = urgencyOf(slackMs, lost)
-        val manualsPace = planManuals(manuals, nowMs, p)
+        val manualsPace = planManuals(manuals, nowMs, p, hours)
         val line = formatFiveLine(state, extraWindows, slackMs, lost)
 
         return PacingResult(
@@ -165,8 +173,8 @@ object PacingPlanner {
             slackMs = slackMs,
             latestStarts = starts,
             nextLatestStartEpochMs = nextLatest,
-            comfortableStartEpochMs = nextLatest?.minus(PacingPolicy.COMFORTABLE_LEAD_MS),
-            feasibleStartEpochMs = nextLatest?.minus(PacingPolicy.FEASIBLE_LEAD_MS),
+            comfortableStartEpochMs = nextLatest?.let { hours.startForUsable(it, PacingPolicy.COMFORTABLE_LEAD_MS) },
+            feasibleStartEpochMs = nextLatest?.let { hours.startForUsable(it, PacingPolicy.FEASIBLE_LEAD_MS) },
             missedWindow = missed,
             weeklyLostPercent = lost,
             line = line,
@@ -180,11 +188,18 @@ object PacingPlanner {
         resetAtEpochMs: Long,
         nowMs: Long,
         periodMs: Long,
-        sectionId: String
+        sectionId: String,
+        hours: UsableHours = UsableHours.ALWAYS
     ): PacingResult {
         val timeLeft = resetAtEpochMs - nowMs
         val period = max(periodMs, timeLeft).coerceAtLeast(1L)
-        val even = 100.0 * (timeLeft.toDouble() / period.toDouble()).coerceIn(0.0, 1.0)
+        val usableLeft = hours.usableMs(nowMs, resetAtEpochMs)
+        val usablePeriod = hours.usableMs(resetAtEpochMs - period, resetAtEpochMs)
+        val even = if (usablePeriod > 0L) {
+            100.0 * (usableLeft.toDouble() / usablePeriod.toDouble()).coerceIn(0.0, 1.0)
+        } else {
+            100.0 * (timeLeft.toDouble() / period.toDouble()).coerceIn(0.0, 1.0)
+        }
         val wasteGap = remaining - even
         val shouldWarn = wasteGap >= PacingPolicy.WEEKLY_WASTE_BUFFER
         val urgency = when {
@@ -207,7 +222,7 @@ object PacingPlanner {
             extraWindowsNeeded = 0,
             currentWindowDeliverable = 0.0,
             fiveHourState = FiveHourWindowState.UNKNOWN,
-            slackMs = timeLeft,
+            slackMs = usableLeft,
             latestStarts = emptyList(),
             nextLatestStartEpochMs = null,
             comfortableStartEpochMs = null,
@@ -224,7 +239,8 @@ object PacingPlanner {
     fun planManuals(
         credits: List<ManualResetCredit>,
         nowMs: Long,
-        percentPerWindow: Double = PacingPolicy.DEFAULT_PERCENT_PER_WINDOW
+        percentPerWindow: Double = PacingPolicy.DEFAULT_PERCENT_PER_WINDOW,
+        hours: UsableHours = UsableHours.ALWAYS
     ): List<ManualResetPace> {
         val p = PacingPolicy.clampRate(percentPerWindow)
         val windows = windowsNeeded(PacingPolicy.MANUAL_FULL_RESET_PERCENT, p)
@@ -241,7 +257,7 @@ object PacingPlanner {
                     warning = null
                 )
             } else {
-                val timeLeft = expires - nowMs
+                val timeLeft = hours.usableMs(nowMs, expires)
                 val maxFit = floor(
                     timeLeft.coerceAtLeast(0).toDouble() / PacingPolicy.WINDOW_MS.toDouble()
                 ).toInt()
@@ -301,7 +317,8 @@ object PacingPlanner {
             nowMs = nowMs,
             percentPerWindow = rates.rateFor(spec.rateKey),
             manuals = section.manualResets?.credits.orEmpty(),
-            sectionId = section.id.wireName
+            sectionId = section.id.wireName,
+            hours = rates.usableHours
         )
     }
 
@@ -340,7 +357,8 @@ object PacingPlanner {
                     resetAtEpochMs = resetAt,
                     nowMs = nowMs,
                     periodMs = PacingPolicy.GROK_PERIOD_MS,
-                    sectionId = section.id.wireName
+                    sectionId = section.id.wireName,
+                    hours = rates.usableHours
                 )
             }
             SoftwareSectionId.CURSOR -> {
@@ -353,7 +371,8 @@ object PacingPlanner {
                     resetAtEpochMs = resetAt,
                     nowMs = nowMs,
                     periodMs = PacingPolicy.CURSOR_PERIOD_MS,
-                    sectionId = section.id.wireName
+                    sectionId = section.id.wireName,
+                    hours = rates.usableHours
                 )
             }
         }

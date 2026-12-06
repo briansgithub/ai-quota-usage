@@ -56,6 +56,9 @@ fun DisplaySettings(
     onOnlyUsageRemaining: (Boolean) -> Unit,
     onKeepResetTimes: (Boolean) -> Unit,
     onGroupByLimit: (Boolean) -> Unit,
+    onShortLimitsFirst: (Boolean) -> Unit,
+    excludeOvernightHours: Boolean,
+    onExcludeOvernightHours: (Boolean) -> Unit,
     onWidgetBar: (meterId: String, visible: Boolean) -> Unit,
     onMoveWidgetSection: (section: SoftwareSectionId, delta: Int) -> Unit,
     modifier: Modifier = Modifier
@@ -92,10 +95,24 @@ fun DisplaySettings(
         }
         SettingsGroup(
             title = "Widget layout",
-            hint = "Show long limits first, then short limits ordered from furthest behind to furthest ahead of even pace."
+            hint = "Group bars by limit length, each group ordered from furthest behind to furthest ahead of even pace. Long limits come first unless 5-hr limits first is on."
         ) {
             ChipRow {
                 ToggleChip("Group by limit length", display.groupByLimit, onGroupByLimit)
+                ToggleChip(
+                    label = "5-hr limits first",
+                    selected = display.groupByLimit && display.shortLimitsFirst,
+                    enabled = display.groupByLimit,
+                    onChange = onShortLimitsFirst
+                )
+            }
+        }
+        SettingsGroup(
+            title = "Pacing",
+            hint = "Treat 1 AM to 10 AM as unusable. Even-pace markers and slack count only the hours you can use, so slack is shorter and the pace marker holds still overnight."
+        ) {
+            ChipRow {
+                ToggleChip("Skip 1–10 AM", excludeOvernightHours, onExcludeOvernightHours)
             }
         }
         SettingsGroup(

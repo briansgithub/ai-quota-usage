@@ -160,6 +160,16 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         pushWidget()
     }
 
+    fun setShortLimitsFirst(enabled: Boolean) {
+        repo.settings().shortLimitsFirst = enabled
+        pushWidget()
+    }
+
+    fun setExcludeOvernightHours(enabled: Boolean) {
+        repo.settings().excludeOvernightHours = enabled
+        pushWidget()
+    }
+
     fun setShowCursorOnDemand(enabled: Boolean) {
         repo.settings().showCursorOnDemand = enabled
         pushWidget()

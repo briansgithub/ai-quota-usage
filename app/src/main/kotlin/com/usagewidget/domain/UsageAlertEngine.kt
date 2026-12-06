@@ -18,9 +18,11 @@ data class AlertPreferences(
     /** Show the rolling last-3-windows ratio beside the blended one (display only). */
     val showRecentPaceRate: Boolean = false,
     val notifyGlobalResets: Boolean = true,
-    val notifyNewManualResets: Boolean = true
+    val notifyNewManualResets: Boolean = true,
+    /** Treat 1–10 AM as unusable for pacing: even pace and slack count usable hours only ([UsableHours]). */
+    val excludeOvernightHours: Boolean = false
 ) {
-    fun paceRates(): PaceRates = PaceRates(percentPerWindow, learnedRates)
+    fun paceRates(): PaceRates = PaceRates(percentPerWindow, learnedRates, UsableHours.of(excludeOvernightHours))
 }
 
 enum class AlertChannel { RESTORED, PACING, QUOTA }

@@ -28,7 +28,9 @@ data class DisplayPreferences(
     /** With [onlyUsageRemaining]: hidden spent models still list their reset times on the widget. */
     val keepResetTimes: Boolean = false,
     /** Widget layout: group bars by limit length (5-hr / weekly+monthly), then software (see [LimitGrouping]). */
-    val groupByLimit: Boolean = false
+    val groupByLimit: Boolean = false,
+    /** With [groupByLimit]: show short (5-hr) limits above long (weekly/monthly) ones. */
+    val shortLimitsFirst: Boolean = false
 )
 
 enum class ProviderStatus {

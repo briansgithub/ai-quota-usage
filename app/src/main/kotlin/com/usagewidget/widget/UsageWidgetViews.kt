@@ -12,7 +12,6 @@ import android.widget.RemoteViews
 import com.usagewidget.MainActivity
 import com.usagewidget.R
 import com.usagewidget.data.AppSettings
-import com.usagewidget.domain.PaceWindows
 import com.usagewidget.domain.PacingPlanner
 import com.usagewidget.domain.PacingPolicy
 import com.usagewidget.domain.UsageSnapshot
@@ -157,7 +156,7 @@ object UsageWidgetViews {
         val meter = row.meter
         val widthPx = (widthDp * density).toInt().coerceAtLeast(8)
         val heightPx = (7f * density).toInt().coerceAtLeast(4)
-        val expected = if (meter.isCapBar) null else PaceWindows.expectedUsedPercent(meter, nowMs)
+        val expected = row.expectedUsedPercent
         views.setImageViewBitmap(R.id.meter_bar, PaceBarBitmap.render(meter.usedAmount() ?: 0.0, expected, widthPx, heightPx, meter))
         views.setContentDescription(R.id.meter_bar, meter.usedLabel() ?: "usage")
         return views
