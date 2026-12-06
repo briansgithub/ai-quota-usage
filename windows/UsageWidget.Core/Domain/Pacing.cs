@@ -74,12 +74,13 @@ public static class PacingPlanner
         return (int)Math.Ceiling(remaining / p);
     }
 
-    public static IReadOnlyList<long> LatestStarts(long weeklyResetEpochMs, int extraWindows)
+    public static IReadOnlyList<long> LatestStarts(long weeklyResetEpochMs, int extraWindows, UsableHours? hours = null)
     {
         if (extraWindows <= 0) return Array.Empty<long>();
+        var clock = hours ?? UsableHours.Always;
         var list = new List<long>(extraWindows);
         for (var k = extraWindows; k >= 1; k--)
-            list.Add(weeklyResetEpochMs - k * PacingPolicy.WindowMs);
+            list.Add(clock.StartForUsable(weeklyResetEpochMs, k * PacingPolicy.WindowMs));
         return list;
     }
 
@@ -99,8 +100,10 @@ public static class PacingPlanner
         long nowMs,
         double percentPerWindow = PacingPolicy.DefaultPercentPerWindow,
         IReadOnlyList<ManualResetCredit>? manuals = null,
-        string sectionId = "codex")
+        string sectionId = "codex",
+        UsableHours? hours = null)
     {
+        var clock = hours ?? UsableHours.Always;
         var p = PacingPolicy.ClampRate(percentPerWindow);
         var state = FiveHourStateOf(fiveHourRemaining);
         var currentDeliverable = state == FiveHourWindowState.Active
@@ -111,16 +114,17 @@ public static class PacingPlanner
         var waitMs = state is FiveHourWindowState.Active or FiveHourWindowState.Exhausted
             ? Math.Max(0L, (fiveHourResetEpochMs ?? nowMs) - nowMs)
             : 0L;
-        var timeUntilWeekly = weeklyResetEpochMs - nowMs;
-        var slackMs = timeUntilWeekly - waitMs - extraWindows * PacingPolicy.WindowMs;
-        var starts = LatestStarts(weeklyResetEpochMs, extraWindows);
+        // With usable hours on, every duration counts usable time only (blocked hours cut out).
+        var earliestStart = nowMs + waitMs;
+        var usableUntilWeekly = clock.UsableMs(earliestStart, weeklyResetEpochMs);
+        var slackMs = usableUntilWeekly - extraWindows * PacingPolicy.WindowMs;
+        var starts = LatestStarts(weeklyResetEpochMs, extraWindows, clock);
         var nextLatest = starts.Count > 0 ? starts[0] : (long?)null;
         var missed = extraWindows > 0 && nextLatest is { } nl && nowMs > nl && state == FiveHourWindowState.Available;
-        var earliestStart = nowMs + waitMs;
-        var maxFit = (int)Math.Floor(Math.Max(0, weeklyResetEpochMs - earliestStart) / (double)PacingPolicy.WindowMs);
+        var maxFit = (int)Math.Floor(Math.Max(0, usableUntilWeekly) / (double)PacingPolicy.WindowMs);
         var lost = Math.Max(0.0, remainingAfterCurrent - maxFit * p);
         var urgency = UrgencyOf(slackMs, lost);
-        var manualsPace = PlanManuals(manuals ?? Array.Empty<ManualResetCredit>(), nowMs, p);
+        var manualsPace = PlanManuals(manuals ?? Array.Empty<ManualResetCredit>(), nowMs, p, clock);
         var line = FormatFiveLine(state, extraWindows, slackMs, lost);
         return new PacingResult(
             Kind: PaceKind.FiveAndWeekly,
@@ -135,8 +139,8 @@ public static class PacingPlanner
             SlackMs: slackMs,
             LatestStarts: starts,
             NextLatestStartEpochMs: nextLatest,
-            ComfortableStartEpochMs: nextLatest is { } n1 ? n1 - PacingPolicy.ComfortableLeadMs : null,
-            FeasibleStartEpochMs: nextLatest is { } n2 ? n2 - PacingPolicy.FeasibleLeadMs : null,
+            ComfortableStartEpochMs: nextLatest is { } n1 ? clock.StartForUsable(n1, PacingPolicy.ComfortableLeadMs) : null,
+            FeasibleStartEpochMs: nextLatest is { } n2 ? clock.StartForUsable(n2, PacingPolicy.FeasibleLeadMs) : null,
             MissedWindow: missed,
             WeeklyLostPercent: lost,
             Line: line,
@@ -144,11 +148,17 @@ public static class PacingPlanner
             Manuals: manualsPace);
     }
 
-    public static PacingResult PlanWeeklyOnly(double remaining, long resetAtEpochMs, long nowMs, long periodMs, string sectionId)
+    public static PacingResult PlanWeeklyOnly(
+        double remaining, long resetAtEpochMs, long nowMs, long periodMs, string sectionId, UsableHours? hours = null)
     {
+        var clock = hours ?? UsableHours.Always;
         var timeLeft = resetAtEpochMs - nowMs;
         var period = Math.Max(Math.Max(periodMs, timeLeft), 1L);
-        var even = 100.0 * Math.Clamp(timeLeft / (double)period, 0.0, 1.0);
+        var usableLeft = clock.UsableMs(nowMs, resetAtEpochMs);
+        var usablePeriod = clock.UsableMs(resetAtEpochMs - period, resetAtEpochMs);
+        var even = usablePeriod > 0
+            ? 100.0 * Math.Clamp(usableLeft / (double)usablePeriod, 0.0, 1.0)
+            : 100.0 * Math.Clamp(timeLeft / (double)period, 0.0, 1.0);
         var wasteGap = remaining - even;
         var shouldWarn = wasteGap >= PacingPolicy.WeeklyWasteBuffer;
         var urgency = wasteGap >= 25.0 ? PaceUrgency.Critical : shouldWarn ? PaceUrgency.Tight : PaceUrgency.Ok;
@@ -166,7 +176,7 @@ public static class PacingPlanner
             ExtraWindowsNeeded: 0,
             CurrentWindowDeliverable: 0,
             FiveHourState: FiveHourWindowState.Unknown,
-            SlackMs: timeLeft,
+            SlackMs: usableLeft,
             LatestStarts: Array.Empty<long>(),
             NextLatestStartEpochMs: null,
             ComfortableStartEpochMs: null,
@@ -182,8 +192,10 @@ public static class PacingPlanner
     public static IReadOnlyList<ManualResetPace> PlanManuals(
         IReadOnlyList<ManualResetCredit> credits,
         long nowMs,
-        double percentPerWindow = PacingPolicy.DefaultPercentPerWindow)
+        double percentPerWindow = PacingPolicy.DefaultPercentPerWindow,
+        UsableHours? hours = null)
     {
+        var clock = hours ?? UsableHours.Always;
         var p = PacingPolicy.ClampRate(percentPerWindow);
         var windows = WindowsNeeded(PacingPolicy.ManualFullResetPercent, p);
         var timeNeeded = windows * PacingPolicy.WindowMs;
@@ -194,7 +206,7 @@ public static class PacingPlanner
             {
                 return new ManualResetPace(null, windows, timeNeeded, false, 0, null);
             }
-            var timeLeft = expires.Value - nowMs;
+            var timeLeft = clock.UsableMs(nowMs, expires.Value);
             var maxFit = (int)Math.Floor(Math.Max(0, timeLeft) / (double)PacingPolicy.WindowMs);
             var unused = Math.Max(0.0, 100.0 - maxFit * p);
             var willExpire = timeLeft < timeNeeded && unused > PacingPolicy.RemainingEps;
@@ -232,7 +244,8 @@ public static class PacingPlanner
             nowMs,
             rates.RateFor(spec.RateKey),
             section.ManualResets?.CreditList,
-            section.Id.Wire());
+            section.Id.Wire(),
+            rates.Usable);
     }
 
     /// <summary>
@@ -279,7 +292,7 @@ public static class PacingPlanner
                 var meter = section.MeterList.FirstOrDefault(m => m.Id == "cursor.grok_bot") ?? section.MeterList.FirstOrDefault();
                 var remaining = meter?.RemainingAmount();
                 if (remaining is null || meter?.ResetsAtEpochMs is null) return null;
-                return PlanWeeklyOnly(remaining.Value, meter.ResetsAtEpochMs.Value, nowMs, PacingPolicy.GrokPeriodMs, section.Id.Wire());
+                return PlanWeeklyOnly(remaining.Value, meter.ResetsAtEpochMs.Value, nowMs, PacingPolicy.GrokPeriodMs, section.Id.Wire(), rates.Usable);
             }
             case SoftwareSectionId.Cursor:
             {
@@ -288,7 +301,7 @@ public static class PacingPlanner
                 var remaining = models?.RemainingAmount();
                 var resetAt = plan?.ResetsAtEpochMs ?? models?.ResetsAtEpochMs;
                 if (remaining is null || resetAt is null) return null;
-                return PlanWeeklyOnly(remaining.Value, resetAt.Value, nowMs, PacingPolicy.CursorPeriodMs, section.Id.Wire());
+                return PlanWeeklyOnly(remaining.Value, resetAt.Value, nowMs, PacingPolicy.CursorPeriodMs, section.Id.Wire(), rates.Usable);
             }
             default:
                 return null;

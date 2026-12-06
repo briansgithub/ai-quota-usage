@@ -64,7 +64,7 @@ public static class GlanceUsage
                 continue;
 
             var meter = bar.Value;
-            var expected = meter.IsCapBar ? null : PaceWindows.ExpectedUsedPercent(meter, nowMs);
+            var expected = bar.ExpectedUsedPercent;
             lines.Add(new GlanceLine(Label(bar.Section, meter), used, expected, meter.IsCapBar, groupTitle,
                 LimitGrouping.Classify(meter) == LimitKind.Short));
         }

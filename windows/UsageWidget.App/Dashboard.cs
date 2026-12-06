@@ -358,7 +358,8 @@ internal sealed class DisplaySettingsPanel : StackPanel
     private string Key()
     {
         var d = Settings.WidgetDisplayValue();
-        return string.Join("|", d.ShowCursorOnDemand, d.ShowGrokOnDemand, d.OnlyUsageRemaining, d.KeepResetTimes, d.GroupByLimit, Settings.AlwaysOnTop,
+        return string.Join("|", d.ShowCursorOnDemand, d.ShowGrokOnDemand, d.OnlyUsageRemaining, d.KeepResetTimes, d.GroupByLimit, d.ShortLimitsFirst,
+            Settings.ExcludeOvernightHours, Settings.AlwaysOnTop,
             string.Join(",", (d.HiddenWidgetBars ?? new HashSet<string>()).OrderBy(x => x, StringComparer.Ordinal)),
             string.Join(",", d.WidgetSectionOrder ?? Array.Empty<SoftwareSectionId>()));
     }
@@ -388,12 +389,22 @@ internal sealed class DisplaySettingsPanel : StackPanel
 
         Children.Add(SectionHeader(
             "WIDGET LAYOUT",
-            "Show long limits first, then short limits ordered from furthest behind to furthest ahead of even pace.",
+            "Group bars by limit length, each group ordered from furthest behind to furthest ahead of even pace. Long limits come first unless 5-hr limits first is on.",
             top: 10));
         var layout = PillRow();
         layout.Children.Add(TogglePill("Group by limit length", Settings.GroupByLimit, v => Settings.GroupByLimit = v));
+        layout.Children.Add(TogglePill("5-hr limits first", Settings.GroupByLimit && Settings.ShortLimitsFirst,
+            v => Settings.ShortLimitsFirst = v, enabled: Settings.GroupByLimit));
         layout.Children.Add(TogglePill("Keep mini panel on top", Settings.AlwaysOnTop, v => _host.SetAlwaysOnTop(v)));
         Children.Add(layout);
+
+        Children.Add(SectionHeader(
+            "PACING",
+            "Treat 1 AM to 10 AM as unusable. Even-pace markers and slack count only the hours you can use, so slack is shorter and the pace marker holds still overnight.",
+            top: 10));
+        var pacing = PillRow();
+        pacing.Children.Add(TogglePill("Skip 1–10 AM", Settings.ExcludeOvernightHours, v => Settings.ExcludeOvernightHours = v));
+        Children.Add(pacing);
 
         Children.Add(SectionHeader("WIDGET BARS", "Click a bar to show or hide it on the mini panel and tray popup. Use the arrows to reorder software.", top: 10));
         var hidden = Settings.HiddenWidgetBars;

@@ -37,14 +37,17 @@ public static class PaceWindows
     /// On-pace used percent at <paramref name="nowMs"/>, or null when the window
     /// cannot be determined (bar color then stays neutral white).
     /// </summary>
-    public static double? ExpectedUsedPercent(UsageMeter meter, long nowMs)
+    public static double? ExpectedUsedPercent(UsageMeter meter, long nowMs, UsableHours? hours = null)
     {
         var bounds = Bounds(meter);
         if (bounds is null) return null;
         var (start, end) = bounds.Value;
-        var length = end - start;
-        if (length <= 0) return null;
-        var elapsed = Math.Clamp((nowMs - start) / (double)length, 0, 1);
-        return elapsed * 100.0;
+        if (end <= start) return null;
+        // With usable hours on, only those hours count; a window wholly inside blocked hours falls back to wall clock.
+        var clock = hours ?? UsableHours.Always;
+        if (clock.UsableMs(start, end) <= 0) clock = UsableHours.Always;
+        var total = clock.UsableMs(start, end);
+        var elapsed = clock.UsableMs(start, Math.Clamp(nowMs, start, end));
+        return Math.Clamp(elapsed / (double)total, 0, 1) * 100.0;
     }
 }

@@ -39,8 +39,12 @@ public sealed record PaceEstimate(
 /// <summary>Per-model "weekly % per full 5-hour window", falling back to the manual value.</summary>
 public sealed record PaceRates(
     double Manual = PacingPolicy.DefaultPercentPerWindow,
-    IReadOnlyDictionary<string, double>? Learned = null)
+    IReadOnlyDictionary<string, double>? Learned = null,
+    UsableHours? Hours = null)
 {
+    /// <summary>Hours that count toward pacing time (see <see cref="UsableHours"/>); all hours by default.</summary>
+    public UsableHours Usable => Hours ?? UsableHours.Always;
+
     public double RateFor(string pairKey) =>
         Learned is not null && Learned.TryGetValue(pairKey, out var rate) ? rate : Manual;
 

@@ -57,7 +57,15 @@ public sealed class AppSettings
     /// <summary>Rates the planner uses: learned per model when enabled, else the manual value.</summary>
     public PaceRates PaceRatesValue() => new(
         PercentPerFiveHourWindow,
-        LearnPaceRate ? _state.LearnedPaceRates ?? new Dictionary<string, double>() : null);
+        LearnPaceRate ? _state.LearnedPaceRates ?? new Dictionary<string, double>() : null,
+        UsableHours.Of(ExcludeOvernightHours));
+
+    /// <summary>Treat 1–10 AM local time as unusable: even pace and slack count usable hours only (<see cref="UsableHours"/>).</summary>
+    public bool ExcludeOvernightHours
+    {
+        get => _state.ExcludeOvernightHours;
+        set { if (_state.ExcludeOvernightHours != value) Set(s => s with { ExcludeOvernightHours = value }); }
+    }
 
     public bool NotifyUsageRestored { get => _state.NotifyUsageRestored; set => Set(s => s with { NotifyUsageRestored = value }); }
     public bool NotifyGlobalResets { get => _state.NotifyGlobalResets; set => Set(s => s with { NotifyGlobalResets = value }); }
@@ -113,13 +121,21 @@ public sealed class AppSettings
         GroupByLimit,
         HiddenWidgetBars,
         WidgetSectionOrder,
-        KeepResetTimes);
+        KeepResetTimes,
+        ShortLimitsFirst);
 
     /// <summary>Mini panel and tray popup: group bars by limit length, then by software (see <see cref="LimitGrouping"/>).</summary>
     public bool GroupByLimit
     {
         get => _state.GroupByLimit;
         set { if (_state.GroupByLimit != value) Set(s => s with { GroupByLimit = value }); }
+    }
+
+    /// <summary>With <see cref="GroupByLimit"/>: list short (5-hr) limits above long ones.</summary>
+    public bool ShortLimitsFirst
+    {
+        get => _state.ShortLimitsFirst;
+        set { if (_state.ShortLimitsFirst != value) Set(s => s with { ShortLimitsFirst = value }); }
     }
 
     /// <summary>Mini panel and tray popup: hide bars whose quota is spent (see <see cref="UsageRemaining"/>).</summary>
@@ -179,7 +195,8 @@ public sealed class AppSettings
         QuietHoursEndHour,
         NotifyGlobalResets,
         NotifyNewManualResets,
-        PaceRatesValue().Learned);
+        PaceRatesValue().Learned,
+        ExcludeOvernightHours);
 
     public QuotaThresholdPreferences QuotaPreferences()
     {
@@ -281,7 +298,9 @@ public sealed record SettingsState(
     List<PaceSample>? PaceSamples = null,
     Dictionary<string, double>? LearnedPaceRates = null,
     bool ShowRecentPaceRate = false,
-    string? DispatchHubUrl = null);
+    string? DispatchHubUrl = null,
+    bool ShortLimitsFirst = false,
+    bool ExcludeOvernightHours = false);
 
 public interface ISettingsStore
 {

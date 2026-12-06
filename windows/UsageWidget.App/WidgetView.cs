@@ -74,7 +74,7 @@ internal static class WidgetView
         col.Children.Add(line);
 
         var used = meter.UsedPercent ?? meter.DisplayUsedPercent ?? 0.0;
-        var expected = meter.IsCapBar ? null : PaceWindows.ExpectedUsedPercent(meter, nowMs);
+        var expected = row.ExpectedUsedPercent;
         var bar = Ui.UsageBar(used, height: 7, expectedUsedPercent: expected, capBar: meter.IsCapBar,
             shortWindow: !meter.IsCapBar && LimitGrouping.Classify(meter) == LimitKind.Short);
         bar.Margin = new Thickness(0, 2, 0, 0);
