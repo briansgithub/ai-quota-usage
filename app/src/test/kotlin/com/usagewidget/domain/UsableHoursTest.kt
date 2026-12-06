@@ -9,7 +9,7 @@ import kotlin.random.Random
 class UsableHoursTest {
     private val hour = 3_600_000L
     private val zone = ZoneId.of(NyZone.ID)
-    private val overnight = UsableHours(enabled = true)
+    private val overnight = UsableHours(enabled = true, zone = zone)
 
     private fun ny(month: Int, day: Int, h: Int, min: Int = 0, year: Int = 2026): Long =
         LocalDateTime.of(year, month, day, h, min).atZone(zone).toInstant().toEpochMilli()
@@ -121,6 +121,16 @@ class UsableHoursTest {
     @Test
     fun alertPreferencesCarryUsableHoursIntoPaceRates() {
         assertEquals(UsableHours.ALWAYS, AlertPreferences().paceRates().usableHours)
-        assertEquals(overnight, AlertPreferences(excludeOvernightHours = true).paceRates().usableHours)
+        val fromPrefs = AlertPreferences(excludeOvernightHours = true).paceRates().usableHours
+        assertEquals(true, fromPrefs.enabled)
+        assertEquals(ZoneId.systemDefault(), fromPrefs.zone)
+    }
+
+    @Test
+    fun blockedHoursFollowTheGivenZone() {
+        val tokyo = UsableHours.of(true, ZoneId.of("Asia/Tokyo"))
+        val start = LocalDateTime.of(2026, 12, 7, 0, 0).atZone(ZoneId.of("Asia/Tokyo")).toInstant().toEpochMilli()
+        // 00:00–03:00 Tokyo: only midnight to 1 AM is usable.
+        assertEquals(hour, tokyo.usableMs(start, start + 3 * hour))
     }
 }

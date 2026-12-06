@@ -16,8 +16,9 @@ public abstract record WidgetRow
         public string Title => Label is null ? NyTime.FormatResetTime(At) : $"{Label} {NyTime.FormatResetTime(At)}";
     }
 
+    /// <summary><paramref name="ExpectedUsedPercent"/> is the even-pace marker; null for spending caps and unknown windows.</summary>
     public sealed record Meter(SoftwareSectionId Section, UsageMeter Value, string Title, bool Stale, bool Indented,
-        long? SlackMs = null, int? WindowsNeeded = null) : WidgetRow;
+        long? SlackMs = null, int? WindowsNeeded = null, double? ExpectedUsedPercent = null) : WidgetRow;
 
     /// <summary>Tappable warn row. <paramref name="WithSuffix"/> adds <c>· Sign in</c>; a section notice shows as is.</summary>
     public sealed record SignIn(string Title, ProviderId Provider, bool WithSuffix = true) : WidgetRow
@@ -36,7 +37,8 @@ public sealed record WidgetDisplay(
     bool GroupByLimit = false,
     IReadOnlySet<string>? HiddenWidgetBars = null,
     IReadOnlyList<SoftwareSectionId>? WidgetSectionOrder = null,
-    bool KeepResetTimes = false);
+    bool KeepResetTimes = false,
+    bool ShortLimitsFirst = false);
 
 /// <summary>
 /// Everything the mini panel lists, built the same way as the Android home-screen widget
@@ -59,7 +61,8 @@ public static class WidgetRows
             enabled: display.OnlyUsageRemaining,
             dropSpentCards: true,
             keepResetTimes: display.KeepResetTimes);
-        return Build(sections, nowMs, display.GroupByLimit, pacingSections: usage, rates: rates);
+        return Build(sections, nowMs, display.GroupByLimit, pacingSections: usage, rates: rates,
+            shortLimitsFirst: display.ShortLimitsFirst);
     }
 
     public static IReadOnlyList<WidgetRow> Build(
@@ -67,7 +70,8 @@ public static class WidgetRows
         long nowMs,
         bool groupByLimit = false,
         IReadOnlyList<SoftwareSection>? pacingSections = null,
-        PaceRates? rates = null)
+        PaceRates? rates = null,
+        bool shortLimitsFirst = false)
     {
         var rows = new List<WidgetRow>();
         var paceRates = rates ?? new PaceRates();
@@ -90,7 +94,7 @@ public static class WidgetRows
         {
             var creditMeterBySection = visible.ToDictionary(s => s.Id, CreditMeterId);
             var sectionsById = sections.ToDictionary(s => s.Id);
-            foreach (var group in LimitGrouping.Group(visible, nowMs))
+            foreach (var group in LimitGrouping.Group(visible, nowMs, shortLimitsFirst, paceRates.Usable))
             {
                 var lengths = group.Entries.SelectMany(e => e.Meters).Select(LimitGrouping.WindowLengthMs).Distinct().ToList();
                 var window = lengths.Count == 1 ? lengths[0] switch
@@ -105,7 +109,7 @@ public static class WidgetRows
                 {
                     var section = sectionsById[entry.Section.Id];
                     var creditMeter = creditMeterBySection[section.Id];
-                    AddSection(rows, section, entry.Meters, window, entry.Primary, pacingByMeter, creditMeter,
+                    AddSection(rows, section, entry.Meters, window, entry.Primary, pacingByMeter, nowMs, paceRates.Usable, creditMeter,
                         showCredits: creditMeter is null ? entry.Primary : entry.Meters.Any(m => m.Id == creditMeter));
                 }
             }
@@ -113,7 +117,8 @@ public static class WidgetRows
         else
         {
             for (var i = 0; i < sections.Count; i++)
-                AddSection(rows, sections[i], visible[i].MeterList, null, primary: true, pacingByMeter, CreditMeterId(visible[i]));
+                AddSection(rows, sections[i], visible[i].MeterList, null, primary: true, pacingByMeter, nowMs, paceRates.Usable,
+                    CreditMeterId(visible[i]));
         }
 
         var signInProviders = new HashSet<ProviderId>();
@@ -149,6 +154,8 @@ public static class WidgetRows
         string? window,
         bool primary,
         IReadOnlyDictionary<string, PacingResult> pacingByMeter,
+        long nowMs,
+        UsableHours hours,
         string? creditMeterId,
         bool showCredits = true)
     {
@@ -186,7 +193,8 @@ public static class WidgetRows
                 : name.Length == 0 ? provider : $"{provider} {name}";
             pacingByMeter.TryGetValue(meter.Id, out var pace);
             rows.Add(new WidgetRow.Meter(section.Id, meter, title, section.StaleValue.IsStale, softwareHeading,
-                SlackMs: pace?.SlackMs, WindowsNeeded: pace?.WindowsNeeded));
+                SlackMs: pace?.SlackMs, WindowsNeeded: pace?.WindowsNeeded,
+                ExpectedUsedPercent: meter.IsCapBar ? null : PaceWindows.ExpectedUsedPercent(meter, nowMs, hours)));
             // One caption beneath a run of bars with the same reset, in pace order.
             var next = index + 1 < meters.Count && !meters[index + 1].SpentShortWindow ? meters[index + 1].ResetsAtEpochMs : null;
             if (meter.ResetsAtEpochMs is { } reset && reset != next)

@@ -304,10 +304,14 @@ public sealed record AlertPreferences(
     int QuietHoursEndHour = QuietHours.DefaultEndHour,
     bool NotifyGlobalResets = true,
     bool NotifyNewManualResets = true,
-    IReadOnlyDictionary<string, double>? LearnedRates = null)
+    IReadOnlyDictionary<string, double>? LearnedRates = null,
+    bool ExcludeOvernightHours = false)
 {
-    /// <summary>Per-model rates: learned (<see cref="RatioLearner"/>) where known, else <see cref="PercentPerWindow"/>.</summary>
-    public PaceRates Rates => new(PercentPerWindow, LearnedRates);
+    /// <summary>
+    /// Per-model rates: learned (<see cref="RatioLearner"/>) where known, else <see cref="PercentPerWindow"/>,
+    /// plus the 1–10 AM exclusion (<see cref="UsableHours"/>) when <see cref="ExcludeOvernightHours"/> is on.
+    /// </summary>
+    public PaceRates Rates => new(PercentPerWindow, LearnedRates, UsableHours.Of(ExcludeOvernightHours));
 }
 
 public enum AlertChannel { Restored, Pacing, Quota }

@@ -5,7 +5,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * Daily hours treated as unusable for pacing: by default 01:00–10:00 America/New_York, when the
+ * Daily hours treated as unusable for pacing: by default 01:00–10:00 in the phone's time zone, when the
  * user is asleep. When [enabled], those hours are cut out of every quota window, so even pace
  * only advances during usable hours and slack only counts time that can actually be used.
  * Disabled, every hour counts and all results match plain wall-clock math.
@@ -17,7 +17,7 @@ data class UsableHours(
     val enabled: Boolean = false,
     val blockStartHour: Int = DEFAULT_BLOCK_START_HOUR,
     val blockEndHour: Int = DEFAULT_BLOCK_END_HOUR,
-    val zone: ZoneId = ZoneId.of(NyZone.ID)
+    val zone: ZoneId = ZoneId.systemDefault()
 ) {
     init {
         require(blockStartHour in 0..23 && blockEndHour in 1..24 && blockStartHour < blockEndHour) {
@@ -84,6 +84,8 @@ data class UsableHours(
         /** Every hour usable: plain wall-clock pacing. */
         val ALWAYS = UsableHours(enabled = false)
 
-        fun of(excludeOvernight: Boolean): UsableHours = if (excludeOvernight) UsableHours(enabled = true) else ALWAYS
+        /** Overnight hours follow the phone's current time zone, read on each call so travel is picked up. */
+        fun of(excludeOvernight: Boolean, zone: ZoneId = ZoneId.systemDefault()): UsableHours =
+            if (excludeOvernight) UsableHours(enabled = true, zone = zone) else ALWAYS
     }
 }

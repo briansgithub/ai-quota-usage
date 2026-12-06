@@ -305,6 +305,23 @@ public class LimitGroupingTest
     }
 
     [Fact]
+    public void ShortFirstSwapsGroupsAndMovesPrimaryToTheShortEntry()
+    {
+        var now = 10 * DayMs;
+        var sections = new[]
+        {
+            Section(SoftwareSectionId.Claude,
+                Meter(ClaudeMeterIds.Weekly, resetsAtMs: now + WeekMs / 2, usedPercent: 90.0),
+                Meter(ClaudeMeterIds.FiveHour, resetsAtMs: now + 5 * HourMs / 2, usedPercent: 10.0)),
+            Section(SoftwareSectionId.Cursor)
+        };
+        var groups = LimitGrouping.Group(sections, now, shortFirst: true);
+        Assert.Equal(new[] { LimitKind.Short, LimitKind.Long, LimitKind.NoData }, groups.Select(g => g.Kind));
+        Assert.True(groups[0].Entries.Single().Primary);
+        Assert.False(groups[1].Entries.Single().Primary);
+    }
+
+    [Fact]
     public void PrimaryFollowsDisplayOrderNotSoftwareSortOrder()
     {
         var now = 10 * DayMs;
