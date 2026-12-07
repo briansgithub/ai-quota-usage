@@ -87,4 +87,18 @@ public class TrayGlancePlacementTest
         var tall = TrayGlancePlacement.PlaceOutside(210, 900, work, flyout, 1776, 976, TrayTaskbarEdge.Bottom);
         Assert.Equal(flyout.Left - TrayGlancePlacement.EdgePaddingDip, tall.Right, 6);
     }
+
+    [Fact]
+    public void BridgeConnectsIconToPopupWithoutKeepingAdjacentIconsOpen()
+    {
+        var icon = new MiniRect(1760, 1040, 32, 40);
+        var popup = new MiniRect(1670, 860, 210, 160); // Bottom = 1020, 20px gap above icon
+        Assert.True(TrayGlancePlacement.PointerOverPopup(popup, 1750, 940));
+        Assert.True(TrayGlancePlacement.PointerInBridge(icon, popup, 1776, 1030));
+        // Moving sideways onto an adjacent taskbar icon is NOT in the bridge.
+        Assert.False(TrayGlancePlacement.PointerInBridge(icon, popup, 1720, 1055));
+        // Moving outside the popup horizontally is NOT in the bridge or popup.
+        Assert.False(TrayGlancePlacement.PointerOverPopup(popup, 1600, 940));
+        Assert.False(TrayGlancePlacement.PointerInBridge(icon, popup, 1600, 1030));
+    }
 }

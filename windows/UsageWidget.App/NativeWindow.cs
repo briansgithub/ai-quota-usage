@@ -31,7 +31,6 @@ internal static class NativeWindow
     private const int GwlExStyle = -20;
     private const int WsThickFrame = 0x00040000;
     private const int WsExNoActivate = 0x08000000;
-    private const int WsExTransparent = 0x00000020;
     private const int WsExToolWindow = 0x00000080;
     private const uint GaRoot = 2;
     private const uint MonitorDefaultToNearest = 2;
@@ -66,7 +65,7 @@ internal static class NativeWindow
     public static void EnableToolPopup(IntPtr hwnd)
     {
         var ex = GetWindowLongPtr(hwnd, GwlExStyle);
-        SetWindowLongPtr(hwnd, GwlExStyle, ex | (IntPtr)(WsExNoActivate | WsExToolWindow | WsExTransparent));
+        SetWindowLongPtr(hwnd, GwlExStyle, ex | (IntPtr)(WsExNoActivate | WsExToolWindow));
     }
 
     public static MiniRect WorkAreaDip(Window window)

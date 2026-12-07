@@ -40,6 +40,7 @@ internal sealed class AppHost : IDisposable
     private bool _haveHoverPoint;
     private int _hoverX;
     private int _hoverY;
+    private long _glanceBridgeSince;
     private readonly HashSet<SoftwareSectionId> _activeSectionsOnLastSettings = new();
     private long _nextRefreshAt;
     /// <summary>When the running refresh started (0 when idle), for <see cref="RefreshSpinner"/>.</summary>
@@ -575,7 +576,7 @@ internal sealed class AppHost : IDisposable
         ShowGlance();
     });
 
-    private void OnTrayPopupClose() => Dispatcher.CurrentDispatcher.BeginInvoke(HideGlance);
+    private void OnTrayPopupClose() => Dispatcher.CurrentDispatcher.BeginInvoke(HideGlanceIfPointerLeft);
 
     private void OnTrayMouseMove()
     {
@@ -634,13 +635,56 @@ internal sealed class AppHost : IDisposable
 
     private void PollGlanceHover()
     {
-        if (_glance is not { IsVisible: true } && !_glanceOpenTimer.IsEnabled)
+        if (_glance is { IsVisible: true })
+        {
+            if (!PointerStillOnTrayOrGlance(Now()))
+                HideGlance();
+            return;
+        }
+        if (!_glanceOpenTimer.IsEnabled)
         {
             _glancePoll.Stop();
             return;
         }
         if (!PointerStillOnTrayIcon())
             HideGlance();
+    }
+
+    private void HideGlanceIfPointerLeft()
+    {
+        if (_glance is not { IsVisible: true })
+        {
+            _glanceOpenTimer.Stop();
+            return;
+        }
+        if (!PointerStillOnTrayOrGlance(Now()))
+            HideGlance();
+    }
+
+    private bool PointerStillOnTrayOrGlance(long nowMs)
+    {
+        if (!NativeWindow.TryCursorScreenPx(out var x, out var y)) return false;
+        var haveIcon = TrayNotify.TryGetIconRect(out var px);
+        var icon = haveIcon ? new MiniRect(px.Left, px.Top, px.Right - px.Left, px.Bottom - px.Top) : default;
+        if (haveIcon && TrayGlancePlacement.PointerOverIcon(icon, x, y))
+        {
+            _glanceBridgeSince = 0;
+            return true;
+        }
+        if (_glance is { IsVisible: true } glance && TrayGlancePlacement.PointerOverPopup(glance.BoundsPx(), x, y))
+        {
+            _glanceBridgeSince = 0;
+            return true;
+        }
+        if (_glance is { IsVisible: true } g2 && haveIcon && TrayGlancePlacement.PointerInBridge(icon, g2.BoundsPx(), x, y))
+        {
+            if (_glanceBridgeSince == 0) _glanceBridgeSince = nowMs;
+            return nowMs - _glanceBridgeSince <= 250;
+        }
+        _glanceBridgeSince = 0;
+        if (!haveIcon && _haveHoverPoint)
+            return TrayGlancePlacement.PointerStillOnIcon(x, y, _hoverX, _hoverY);
+        return false;
     }
 
     /// <summary>
@@ -669,7 +713,7 @@ internal sealed class AppHost : IDisposable
             var a = shown.Lines[i];
             var b = next.Lines[i];
             if (a.Label != b.Label || a.UsedPercent != b.UsedPercent || a.IsCapBar != b.IsCapBar ||
-                a.ShortWindow != b.ShortWindow || a.GroupTitle != b.GroupTitle)
+                a.ShortWindow != b.ShortWindow || a.GroupTitle != b.GroupTitle || a.ResetHint != b.ResetHint)
                 return false;
             if (a.ExpectedUsedPercent is null != b.ExpectedUsedPercent is null)
                 return false;
@@ -684,6 +728,7 @@ internal sealed class AppHost : IDisposable
         _glanceOpenTimer.Stop();
         _glancePoll.Stop();
         _haveHoverPoint = false;
+        _glanceBridgeSince = 0;
         if (_glance is { IsVisible: true }) _glance.Hide();
     }
 

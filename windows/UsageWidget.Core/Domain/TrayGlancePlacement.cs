@@ -175,6 +175,36 @@ public static class TrayGlancePlacement
             && y >= icon.Top - slop && y < icon.Bottom + slop;
     }
 
+    /// <summary>True while the pointer is over the glance popup window (plus small rounding slop).</summary>
+    public static bool PointerOverPopup(MiniRect popup, double x, double y, double slop = IconSlopPx) =>
+        PointerOverIcon(popup, x, y, slop);
+
+    /// <summary>
+    /// True while the pointer is in the direct gap/corridor between <paramref name="icon"/>
+    /// and <paramref name="popup"/> so moving straight from the icon onto the popup keeps it open.
+    /// </summary>
+    public static bool PointerInBridge(MiniRect icon, MiniRect popup, double x, double y, double slop = 4)
+    {
+        if (icon.Width <= 0 || icon.Height <= 0 || popup.Width <= 0 || popup.Height <= 0) return false;
+        slop = Math.Max(0, slop);
+        var minX = Math.Min(icon.Left, popup.Left) - slop;
+        var maxX = Math.Max(icon.Right, popup.Right) + slop;
+        var minY = Math.Min(icon.Top, popup.Top) - slop;
+        var maxY = Math.Max(icon.Bottom, popup.Bottom) + slop;
+
+        // Vertical corridor (popup above or below icon).
+        if (popup.Bottom <= icon.Top && x >= minX && x < maxX && y >= popup.Bottom - slop && y <= icon.Top + slop)
+            return true;
+        if (popup.Top >= icon.Bottom && x >= minX && x < maxX && y >= icon.Bottom - slop && y <= popup.Top + slop)
+            return true;
+        // Horizontal corridor (popup left or right of icon).
+        if (popup.Right <= icon.Left && y >= minY && y < maxY && x >= popup.Right - slop && x <= icon.Left + slop)
+            return true;
+        if (popup.Left >= icon.Right && y >= minY && y < maxY && x >= icon.Right - slop && x <= popup.Left + slop)
+            return true;
+        return false;
+    }
+
     /// <summary>
     /// True while the pointer is still on the tray icon that produced <paramref name="anchorX"/> and <paramref name="anchorY"/>.
     /// Those coordinates come from a hover message, so they are on the icon. Leaving the icon moves farther than <paramref name="slop"/>.

@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
 using UsageWidget;
 using Forms = System.Windows.Forms;
 
@@ -9,6 +10,7 @@ namespace UsageWidget.App;
 
 internal sealed class TrayGlanceWindow : Window
 {
+    private static readonly Brush RowHoverBrush = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255));
     private readonly StackPanel _body = new();
 
     public TrayGlanceWindow()
@@ -23,7 +25,6 @@ internal sealed class TrayGlanceWindow : Window
         ResizeMode = ResizeMode.NoResize;
         SizeToContent = SizeToContent.WidthAndHeight;
         Focusable = false;
-        IsHitTestVisible = false;
         var chrome = new Border
         {
             Background = Theme.ChromeBrush,
@@ -63,7 +64,33 @@ internal sealed class TrayGlanceWindow : Window
                 _body.Children.Add(heading);
                 currentGroup = line.GroupTitle;
             }
-            var row = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 0, 0, 3), MinWidth = 168 };
+            var row = new DockPanel
+            {
+                LastChildFill = true,
+                Margin = new Thickness(0, 0, 0, 3),
+                MinWidth = 168,
+                Background = Brushes.Transparent
+            };
+            row.MouseEnter += (_, _) => row.Background = RowHoverBrush;
+            row.MouseLeave += (_, _) => row.Background = Brushes.Transparent;
+            if (line.ResetHint is { } hint)
+            {
+                row.ToolTip = new ToolTip
+                {
+                    Content = hint,
+                    Background = Theme.ChromeBrush,
+                    BorderBrush = Theme.OutlineBrush,
+                    BorderThickness = new Thickness(1),
+                    Foreground = Theme.TextBrush,
+                    FontFamily = new FontFamily("Segoe UI"),
+                    FontSize = 11,
+                    Padding = new Thickness(6, 3, 6, 3),
+                    IsHitTestVisible = false
+                };
+                ToolTipService.SetInitialShowDelay(row, 100);
+                ToolTipService.SetBetweenShowDelay(row, 0);
+                ToolTipService.SetShowDuration(row, 30_000);
+            }
             var pct = Ui.T(line.UsedLabel, Theme.TextBrush, 11, FontWeights.SemiBold);
             DockPanel.SetDock(pct, Dock.Right);
             pct.Margin = new Thickness(8, 0, 0, 0);

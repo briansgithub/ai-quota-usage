@@ -67,6 +67,17 @@ public static class NyTime
         return $"{day} {clock} ET";
     }
 
+    /// <summary>Date, clock, and relative countdown for bar hover tooltips, e.g. <c>Resets Mon 12/14 · 3 PM · 2d 5h</c>.</summary>
+    public static string FormatResetDateTime(long epochMs, long nowMs)
+    {
+        var zoned = AtZone(epochMs);
+        var day = zoned.ToString("ddd", CultureInfo.InvariantCulture);
+        var date = zoned.ToString("M/d", CultureInfo.InvariantCulture);
+        var clock = FormatResetClock(zoned);
+        var rel = FormatResetRelative(epochMs, nowMs);
+        return $"Resets {day} {date} {WidgetRows.Delimiter} {clock} {WidgetRows.Delimiter} {rel}";
+    }
+
     public static bool IsUtcMidnight(long epochMs)
     {
         var utc = DateTimeOffset.FromUnixTimeMilliseconds(epochMs).UtcDateTime;
