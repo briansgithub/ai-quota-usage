@@ -23,6 +23,7 @@ internal sealed class TrayGlanceWindow : Window
         ResizeMode = ResizeMode.NoResize;
         SizeToContent = SizeToContent.WidthAndHeight;
         Focusable = false;
+        IsHitTestVisible = false;
         var chrome = new Border
         {
             Background = Theme.ChromeBrush,
@@ -137,10 +138,18 @@ internal sealed class TrayGlanceWindow : Window
         {
             var icon = NativeWindow.DeviceRectToDip(iconPx.Left, iconPx.Top, iconPx.Right, iconPx.Bottom, iconMon.DpiX, iconMon.DpiY);
             var edge = TrayGlancePlacement.EdgeOfIcon(iconMon.Work, icon);
-            var along = edge is TrayTaskbarEdge.Left or TrayTaskbarEdge.Right
-                ? icon.Top + icon.Height / 2
-                : icon.Left + icon.Width / 2;
-            placed = TrayGlancePlacement.Place(width, height, iconMon.Work, edge, along);
+            var anchorX = icon.Left + icon.Width / 2;
+            var anchorY = icon.Top + icon.Height / 2;
+            if (TrayGlancePlacement.IsInsideWork(iconMon.Work, icon))
+            {
+                var avoid = TryOverflowFlyoutDip(iconPx, iconMon) ?? icon;
+                placed = TrayGlancePlacement.PlaceOutside(width, height, iconMon.Work, avoid, anchorX, anchorY, edge);
+            }
+            else
+            {
+                var along = edge is TrayTaskbarEdge.Left or TrayTaskbarEdge.Right ? anchorY : anchorX;
+                placed = TrayGlancePlacement.Place(width, height, iconMon.Work, edge, along);
+            }
             anchored = true;
             return true;
         }
@@ -155,5 +164,21 @@ internal sealed class TrayGlanceWindow : Window
             : mouse.X * scaleX;
         placed = TrayGlancePlacement.Place(width, height, cursorMon.Work, edgeFromWork, alongCursor);
         return true;
+    }
+
+    private static MiniRect? TryOverflowFlyoutDip(TrayNotify.TrayIconRect iconPx, NativeWindow.MonitorDip mon)
+    {
+        var cx = iconPx.Left + (iconPx.Right - iconPx.Left) / 2;
+        var cy = iconPx.Top + (iconPx.Bottom - iconPx.Top) / 2;
+        if (!NativeWindow.TryRootWindowRectAtPointPx(cx, cy, out var hostPx)) return null;
+        var host = NativeWindow.DeviceRectToDip(
+            (int)hostPx.Left,
+            (int)hostPx.Top,
+            (int)(hostPx.Left + hostPx.Width),
+            (int)(hostPx.Top + hostPx.Height),
+            mon.DpiX,
+            mon.DpiY);
+        if (host.Width >= mon.Work.Width * 0.8 || host.Height >= mon.Work.Height * 0.8) return null;
+        return host;
     }
 }

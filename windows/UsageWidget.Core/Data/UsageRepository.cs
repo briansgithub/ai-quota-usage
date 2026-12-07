@@ -63,7 +63,12 @@ public sealed class UsageRepository
         {
             previous = Snapshot;
             now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            bool Wanted(ProviderId p) => only is null || only.Contains(p);
+            bool Wanted(ProviderId p)
+            {
+                if (_settings is not null && WidgetBars.IsProviderHidden(p, _settings.HiddenWidgetBars, _settings.ShowCursorOnDemand, _settings.ShowGrokOnDemand))
+                    return false;
+                return only is null || only.Contains(p);
+            }
             var rounds = new List<SnapshotMerger.ProviderRound>();
             foreach (var p in new[] { ProviderId.Cursor, ProviderId.OpenAi, ProviderId.Gemini, ProviderId.Claude })
             {
@@ -119,7 +124,10 @@ public sealed class UsageRepository
     {
         var result = provider switch
         {
-            ProviderId.Cursor => _cursor.Fetch(now),
+            ProviderId.Cursor => _cursor.Fetch(
+                now,
+                fetchPlan: _settings is null || !WidgetBars.IsSectionHidden(SoftwareSectionId.Cursor, _settings.HiddenWidgetBars, _settings.ShowCursorOnDemand, _settings.ShowGrokOnDemand),
+                fetchGrok: _settings is null || !WidgetBars.IsSectionHidden(SoftwareSectionId.GrokBot, _settings.HiddenWidgetBars, _settings.ShowCursorOnDemand, _settings.ShowGrokOnDemand)),
             ProviderId.Claude => _claude.Fetch(now),
             _ => _openai.Fetch(now)
         };

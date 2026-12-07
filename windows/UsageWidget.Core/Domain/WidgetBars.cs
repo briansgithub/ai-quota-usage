@@ -86,6 +86,95 @@ public static class WidgetBars
         return normalized;
     }
 
+    private static bool IsBarHidden(
+        string? meterId,
+        IReadOnlySet<string>? hidden,
+        bool showCursorOnDemand,
+        bool showGrokOnDemand)
+    {
+        if (string.IsNullOrWhiteSpace(meterId)) return false;
+        if (!showCursorOnDemand && string.Equals(meterId, OnDemandDisplay.CursorMeter, StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (!showGrokOnDemand && string.Equals(meterId, OnDemandDisplay.GrokMeter, StringComparison.OrdinalIgnoreCase))
+            return true;
+        return hidden is not null && hidden.Contains(meterId);
+    }
+
+    /// <summary>
+    /// True when every catalogued bar for <paramref name="section"/> is hidden (including
+    /// on-demand bars disabled via the global toggles).
+    /// </summary>
+    public static bool IsSectionHidden(
+        SoftwareSectionId? section,
+        IReadOnlySet<string>? hidden,
+        bool showCursorOnDemand = true,
+        bool showGrokOnDemand = true)
+    {
+        if (section is not { } id) return false;
+        var hasCatalogBars = false;
+        foreach (var option in Catalog)
+        {
+            if (option.Section != id) continue;
+            hasCatalogBars = true;
+            if (!IsBarHidden(option.MeterId, hidden, showCursorOnDemand, showGrokOnDemand)) return false;
+        }
+        return hasCatalogBars;
+    }
+
+    /// <summary>True when a specific bar is hidden on the widget.</summary>
+    public static bool IsMeterHidden(
+        string? meterId,
+        IReadOnlySet<string>? hidden,
+        bool showCursorOnDemand = true,
+        bool showGrokOnDemand = true) =>
+        IsBarHidden(meterId, hidden, showCursorOnDemand, showGrokOnDemand);
+
+    /// <summary>True when every section belonging to <paramref name="provider"/> is hidden.</summary>
+    public static bool IsProviderHidden(
+        ProviderId provider,
+        IReadOnlySet<string>? hidden,
+        bool showCursorOnDemand = true,
+        bool showGrokOnDemand = true) =>
+        SnapshotMerger.SectionsOf(provider).All(s => IsSectionHidden(s, hidden, showCursorOnDemand, showGrokOnDemand));
+
+    /// <summary>Providers that have at least one displayed section/bar.</summary>
+    public static IReadOnlyList<ProviderId> DisplayedProviders(
+        IReadOnlySet<string>? hidden,
+        bool showCursorOnDemand = true,
+        bool showGrokOnDemand = true) =>
+        new[] { ProviderId.Cursor, ProviderId.OpenAi, ProviderId.Gemini, ProviderId.Claude }
+            .Where(p => !IsProviderHidden(p, hidden, showCursorOnDemand, showGrokOnDemand))
+            .ToList();
+
+    /// <summary>
+    /// Suppresses notifications for hidden providers/bars, except reset notifications
+    /// (<see cref="AlertChannel.Restored"/>) on displayed providers so resets always notify.
+    /// </summary>
+    public static bool ShouldNotify(
+        AlertToPost alert,
+        IReadOnlySet<string>? hidden,
+        bool showCursorOnDemand = true,
+        bool showGrokOnDemand = true)
+    {
+        if (IsSectionHidden(alert.Section, hidden, showCursorOnDemand, showGrokOnDemand))
+            return false;
+        if (alert.Channel == AlertChannel.Restored)
+            return true;
+        return !IsMeterHidden(alert.MeterId, hidden, showCursorOnDemand, showGrokOnDemand);
+    }
+
+    /// <summary>Skips scheduled wakes for hidden providers/bars (reset wakes stay active for displayed providers).</summary>
+    public static bool ShouldScheduleWake(
+        ScheduledWake wake,
+        IReadOnlySet<string>? hidden,
+        bool showCursorOnDemand = true,
+        bool showGrokOnDemand = true)
+    {
+        if (IsSectionHidden(wake.Section, hidden, showCursorOnDemand, showGrokOnDemand))
+            return false;
+        return wake.MeterId is null || !IsMeterHidden(wake.MeterId, hidden, showCursorOnDemand, showGrokOnDemand);
+    }
+
     /// <summary>
     /// Drops hidden bars and applies custom software ordering. A card whose bars were all
     /// hidden is dropped too, so a service you switched off entirely leaves no empty card;

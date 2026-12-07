@@ -241,57 +241,65 @@ public sealed class CursorUsageClient
         _cookies = cookies;
     }
 
-    public ProviderResult Fetch(long fetchedAtMs)
+    public ProviderResult Fetch(long fetchedAtMs, bool fetchPlan = true, bool fetchGrok = true)
     {
+        if (!fetchPlan && !fetchGrok)
+            return new ProviderResult.Success(new ProviderSnapshot("cursor", "Cursor", "OK"), Array.Empty<FetchAttempt>());
         if (!_cookies.HasSession(ProviderId.Cursor))
             return new ProviderResult.NeedsSignIn("Sign in to Cursor to load plan usage.");
         CursorPlanUsage? plan = null;
         CursorGrokUsage? grok = null;
         var attempts = new List<FetchAttempt>();
         string? planError = null, grokError = null, summaryRaw = null, sandRaw = null;
-        try
+        if (fetchPlan)
         {
-            var summary = _http.GetJson(CursorEndpoints.UsageSummary, "cursor.com", new Dictionary<string, string> { ["Referer"] = CursorEndpoints.SpendingPage });
-            summaryRaw = summary.Body;
-            plan = CursorUsageParser.ParseUsageSummary(summary.Body, fetchedAtMs);
-            attempts.Add(FetchAttempt.Of(fetchedAtMs, SoftwareSectionId.Cursor, FetchOutcome.Success, endpoint: CursorEndpoints.UsageSummary, source: "json"));
-        }
-        catch (SessionExpiredException ex)
-        {
-            var auth = FetchErrorClassifier.Attempt(ex, SoftwareSectionId.Cursor, CursorEndpoints.UsageSummary, fetchedAtMs);
-            return new ProviderResult.NeedsSignIn("Cursor session expired. Sign in again.", new[] { auth, auth with { SectionId = SoftwareSectionId.GrokBot.Wire() } });
-        }
-        catch (Exception ex)
-        {
-            var attempt = FetchErrorClassifier.Attempt(ex, SoftwareSectionId.Cursor, CursorEndpoints.UsageSummary, fetchedAtMs);
-            attempts.Add(attempt);
-            planError = attempt.ShortReason;
+            try
+            {
+                var summary = _http.GetJson(CursorEndpoints.UsageSummary, "cursor.com", new Dictionary<string, string> { ["Referer"] = CursorEndpoints.SpendingPage });
+                summaryRaw = summary.Body;
+                plan = CursorUsageParser.ParseUsageSummary(summary.Body, fetchedAtMs);
+                attempts.Add(FetchAttempt.Of(fetchedAtMs, SoftwareSectionId.Cursor, FetchOutcome.Success, endpoint: CursorEndpoints.UsageSummary, source: "json"));
+            }
+            catch (SessionExpiredException ex)
+            {
+                var auth = FetchErrorClassifier.Attempt(ex, SoftwareSectionId.Cursor, CursorEndpoints.UsageSummary, fetchedAtMs);
+                return new ProviderResult.NeedsSignIn("Cursor session expired. Sign in again.", new[] { auth, auth with { SectionId = SoftwareSectionId.GrokBot.Wire() } });
+            }
+            catch (Exception ex)
+            {
+                var attempt = FetchErrorClassifier.Attempt(ex, SoftwareSectionId.Cursor, CursorEndpoints.UsageSummary, fetchedAtMs);
+                attempts.Add(attempt);
+                planError = attempt.ShortReason;
+            }
         }
 
-        try
+        if (fetchGrok)
         {
-            var sand = _http.PostJson(CursorEndpoints.SandUsage, "cursor.com", "{}", new Dictionary<string, string>
+            try
             {
-                ["Origin"] = CursorEndpoints.Origin,
-                ["Referer"] = CursorEndpoints.SpendingPage
-            });
-            sandRaw = sand.Body;
-            grok = CursorUsageParser.ParseSandUsage(sand.Body, fetchedAtMs);
-            attempts.Add(FetchAttempt.Of(fetchedAtMs, SoftwareSectionId.GrokBot, FetchOutcome.Success, endpoint: CursorEndpoints.SandUsage, source: "json"));
-        }
-        catch (SessionExpiredException ex)
-        {
-            var attempt = FetchErrorClassifier.Attempt(ex, SoftwareSectionId.GrokBot, CursorEndpoints.SandUsage, fetchedAtMs);
-            attempts.Add(attempt);
-            grokError = attempt.ShortReason;
-            if (plan is null)
-                return new ProviderResult.NeedsSignIn("Cursor session expired. Sign in again.", attempts);
-        }
-        catch (Exception ex)
-        {
-            var attempt = FetchErrorClassifier.Attempt(ex, SoftwareSectionId.GrokBot, CursorEndpoints.SandUsage, fetchedAtMs);
-            attempts.Add(attempt);
-            grokError = attempt.ShortReason;
+                var sand = _http.PostJson(CursorEndpoints.SandUsage, "cursor.com", "{}", new Dictionary<string, string>
+                {
+                    ["Origin"] = CursorEndpoints.Origin,
+                    ["Referer"] = CursorEndpoints.SpendingPage
+                });
+                sandRaw = sand.Body;
+                grok = CursorUsageParser.ParseSandUsage(sand.Body, fetchedAtMs);
+                attempts.Add(FetchAttempt.Of(fetchedAtMs, SoftwareSectionId.GrokBot, FetchOutcome.Success, endpoint: CursorEndpoints.SandUsage, source: "json"));
+            }
+            catch (SessionExpiredException ex)
+            {
+                var attempt = FetchErrorClassifier.Attempt(ex, SoftwareSectionId.GrokBot, CursorEndpoints.SandUsage, fetchedAtMs);
+                attempts.Add(attempt);
+                grokError = attempt.ShortReason;
+                if (plan is null)
+                    return new ProviderResult.NeedsSignIn("Cursor session expired. Sign in again.", attempts);
+            }
+            catch (Exception ex)
+            {
+                var attempt = FetchErrorClassifier.Attempt(ex, SoftwareSectionId.GrokBot, CursorEndpoints.SandUsage, fetchedAtMs);
+                attempts.Add(attempt);
+                grokError = attempt.ShortReason;
+            }
         }
 
         if (plan is null && grok is null)

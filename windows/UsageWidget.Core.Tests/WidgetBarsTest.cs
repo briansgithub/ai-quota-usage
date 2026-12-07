@@ -45,6 +45,75 @@ public class WidgetBarsTest
     }
 
     [Fact]
+    public void IsSectionHidden_TrueOnlyWhenAllCatalogBarsHidden()
+    {
+        var allCodex = WidgetBars.Catalog.Where(o => o.Section == SoftwareSectionId.Codex).Select(o => o.MeterId).ToHashSet();
+        Assert.True(WidgetBars.IsSectionHidden(SoftwareSectionId.Codex, allCodex));
+        Assert.False(WidgetBars.IsSectionHidden(SoftwareSectionId.Claude, allCodex));
+        Assert.False(WidgetBars.IsSectionHidden(SoftwareSectionId.Codex, new HashSet<string> { allCodex.First() }));
+        Assert.False(WidgetBars.IsSectionHidden(SoftwareSectionId.Codex, new HashSet<string>()));
+        Assert.False(WidgetBars.IsSectionHidden(SoftwareSectionId.Codex, null));
+    }
+
+    [Fact]
+    public void DisplayedProvidersAndOnDemandVisibility()
+    {
+        var allCodex = WidgetBars.Catalog.Where(o => o.Section == SoftwareSectionId.Codex).Select(o => o.MeterId).ToHashSet();
+        Assert.DoesNotContain(ProviderId.OpenAi, WidgetBars.DisplayedProviders(allCodex));
+        Assert.Contains(ProviderId.Claude, WidgetBars.DisplayedProviders(allCodex));
+
+        var cursorWithoutOnDemand = new HashSet<string> { "cursor.models", "cursor.other" };
+        Assert.True(WidgetBars.IsSectionHidden(SoftwareSectionId.Cursor, cursorWithoutOnDemand, showCursorOnDemand: false));
+        Assert.False(WidgetBars.IsProviderHidden(ProviderId.Cursor, cursorWithoutOnDemand, showCursorOnDemand: false));
+
+        var bothCursorAndGrok = new HashSet<string>(cursorWithoutOnDemand) { MeterIds.Grok };
+        Assert.True(WidgetBars.IsProviderHidden(ProviderId.Cursor, bothCursorAndGrok, showCursorOnDemand: false, showGrokOnDemand: false));
+        Assert.DoesNotContain(ProviderId.Cursor, WidgetBars.DisplayedProviders(bothCursorAndGrok, showCursorOnDemand: false, showGrokOnDemand: false));
+    }
+
+    [Fact]
+    public void ShouldNotifyRespectsHiddenBarsButPreservesResetsOnDisplayedProviders()
+    {
+        var hidden = WidgetBars.Catalog.Where(o => o.Section == SoftwareSectionId.Codex).Select(o => o.MeterId).ToHashSet();
+        hidden.Add(ClaudeMeterIds.Weekly);
+
+        var codexRestored = new AlertToPost(AlertChannel.Restored, "Codex", "reset", "k1", 1, SoftwareSectionId.Codex, "openai.five_hour");
+        var codexQuota = new AlertToPost(AlertChannel.Quota, "Codex", "quota", "k2", 2, SoftwareSectionId.Codex, "openai.five_hour");
+        Assert.False(WidgetBars.ShouldNotify(codexRestored, hidden));
+        Assert.False(WidgetBars.ShouldNotify(codexQuota, hidden));
+
+        var claudeWeeklyReset = new AlertToPost(AlertChannel.Restored, "Claude", "reset", "k3", 3, SoftwareSectionId.Claude, ClaudeMeterIds.Weekly);
+        var claudeWeeklyQuota = new AlertToPost(AlertChannel.Quota, "Claude", "quota", "k4", 4, SoftwareSectionId.Claude, ClaudeMeterIds.Weekly);
+        var claudeWeeklyPace = new AlertToPost(AlertChannel.Pacing, "Claude", "pace", "k5", 5, SoftwareSectionId.Claude, ClaudeMeterIds.Weekly);
+        var claudeFiveHourQuota = new AlertToPost(AlertChannel.Quota, "Claude", "quota", "k6", 6, SoftwareSectionId.Claude, ClaudeMeterIds.FiveHour);
+
+        Assert.True(WidgetBars.ShouldNotify(claudeWeeklyReset, hidden));
+        Assert.False(WidgetBars.ShouldNotify(claudeWeeklyQuota, hidden));
+        Assert.False(WidgetBars.ShouldNotify(claudeWeeklyPace, hidden));
+        Assert.True(WidgetBars.ShouldNotify(claudeFiveHourQuota, hidden));
+    }
+
+    [Fact]
+    public void TrayCueIgnoresHiddenSections()
+    {
+        var allCodex = WidgetBars.Catalog.Where(o => o.Section == SoftwareSectionId.Codex).Select(o => o.MeterId).ToHashSet();
+        var snap = new UsageSnapshot(
+            1000L,
+            Providers: new[]
+            {
+                new ProviderSnapshot("openai", "OpenAI", "NEEDS_SIGN_IN", "Sign-in expired"),
+                new ProviderSnapshot("claude", "Claude", "OK", Meters: new[] { new UsageMeter(ClaudeMeterIds.FiveHour, "Session", UsedPercent: 10, RemainingPercent: 90) })
+            },
+            SectionHealth: new[]
+            {
+                new SectionHealth("codex", LastOutcome: nameof(FetchOutcome.AuthExpired), SignedIn: true),
+                new SectionHealth("claude", LastAttemptEpochMs: 1000L, LastSuccessEpochMs: 1000L, LastOutcome: nameof(FetchOutcome.Success), SignedIn: true)
+            });
+        Assert.Equal(TrayCue.Error, TrayCues.Of(snap, 1000L));
+        Assert.Equal(TrayCue.Ok, TrayCues.Of(snap, 1000L, allCodex));
+    }
+
+    [Fact]
     public void GlancePopupRespectsHiddenBars()
     {
         var model = GlanceUsage.From(Snapshot(), 1L, hiddenBars: new HashSet<string> { ClaudeMeterIds.Weekly });

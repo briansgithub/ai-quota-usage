@@ -60,7 +60,8 @@ public sealed record PacingResult(
     PaceUrgency Urgency,
     IReadOnlyList<ManualResetPace>? Manuals = null,
     double WasteGap = 0,
-    bool ShouldWarnUnused = false)
+    bool ShouldWarnUnused = false,
+    string? WeeklyMeterId = null)
 {
     public IReadOnlyList<ManualResetPace> ManualList => Manuals ?? Array.Empty<ManualResetPace>();
 }
@@ -245,7 +246,7 @@ public static class PacingPlanner
             rates.RateFor(spec.RateKey),
             section.ManualResets?.CreditList,
             section.Id.Wire(),
-            rates.Usable);
+            rates.Usable) with { WeeklyMeterId = spec.LongId };
     }
 
     /// <summary>
@@ -292,7 +293,8 @@ public static class PacingPlanner
                 var meter = section.MeterList.FirstOrDefault(m => m.Id == "cursor.grok_bot") ?? section.MeterList.FirstOrDefault();
                 var remaining = meter?.RemainingAmount();
                 if (remaining is null || meter?.ResetsAtEpochMs is null) return null;
-                return PlanWeeklyOnly(remaining.Value, meter.ResetsAtEpochMs.Value, nowMs, PacingPolicy.GrokPeriodMs, section.Id.Wire(), rates.Usable);
+                return PlanWeeklyOnly(remaining.Value, meter.ResetsAtEpochMs.Value, nowMs, PacingPolicy.GrokPeriodMs, section.Id.Wire(), rates.Usable)
+                    with { WeeklyMeterId = "cursor.grok_bot" };
             }
             case SoftwareSectionId.Cursor:
             {
@@ -301,7 +303,8 @@ public static class PacingPlanner
                 var remaining = models?.RemainingAmount();
                 var resetAt = plan?.ResetsAtEpochMs ?? models?.ResetsAtEpochMs;
                 if (remaining is null || resetAt is null) return null;
-                return PlanWeeklyOnly(remaining.Value, resetAt.Value, nowMs, PacingPolicy.CursorPeriodMs, section.Id.Wire(), rates.Usable);
+                return PlanWeeklyOnly(remaining.Value, resetAt.Value, nowMs, PacingPolicy.CursorPeriodMs, section.Id.Wire(), rates.Usable)
+                    with { WeeklyMeterId = "cursor.models" };
             }
             default:
                 return null;

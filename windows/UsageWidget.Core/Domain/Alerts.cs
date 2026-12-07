@@ -322,8 +322,13 @@ public sealed record AlertToPost(
     string Body,
     string DedupeKey,
     int NotificationId,
-    SoftwareSectionId? Section = null);
-public sealed record ScheduledWake(string UniqueName, long AtEpochMs);
+    SoftwareSectionId? Section = null,
+    string? MeterId = null);
+public sealed record ScheduledWake(
+    string UniqueName,
+    long AtEpochMs,
+    SoftwareSectionId? Section = null,
+    string? MeterId = null);
 public sealed record UsageAlertPlan(IReadOnlyList<AlertToPost> Alerts, IReadOnlyList<ScheduledWake> Wakes, IReadOnlyCollection<string> NewSeenKeys);
 
 public static class UsageAlertEngine
@@ -352,7 +357,8 @@ public static class UsageAlertEngine
         foreach (var result in pacing)
         {
             var section = SectionFromWire(result.SectionId);
-            candidates.AddRange(PacingAlerts(result, nowMs, prefs).Select(a => a with { Section = section }));
+            candidates.AddRange(PacingAlerts(result, nowMs, prefs).Select(a =>
+                a.Section is not null ? a : a with { Section = section, MeterId = result.WeeklyMeterId }));
         }
 
         var quiet = QuietHours.IsQuiet(nowMs, prefs.QuietHoursEnabled, prefs.QuietHoursStartHour, prefs.QuietHoursEndHour);
@@ -498,21 +504,24 @@ public static class UsageAlertEngine
         {
             foreach (var manual in result.ManualList.Where(m => m.WillExpireUnused && m.Warning is not null))
             {
-                yield return Alert(AlertChannel.Pacing, "Codex manual reset expiring unused", manual.Warning!,
-                    $"pace-expire:{manual.ExpiresAtEpochMs}");
+                yield return new AlertToPost(AlertChannel.Pacing, "Codex manual reset expiring unused", manual.Warning!,
+                    $"pace-expire:{manual.ExpiresAtEpochMs}", NotificationId(AlertChannel.Pacing, $"pace-expire:{manual.ExpiresAtEpochMs}"),
+                    SectionFromWire(result.SectionId));
             }
         }
     }
 
     private static IEnumerable<ScheduledWake> ResetWakes(UsageSnapshot current, long nowMs)
     {
-        foreach (var meter in current.ProviderList.SelectMany(p => p.MeterList))
+        foreach (var provider in current.ProviderList)
+        foreach (var meter in provider.MeterList)
         {
             var group = ResetDetector.NotifyGroup(meter.Id) ?? (meter.Id.StartsWith("gemini.", StringComparison.Ordinal) ? meter.Id : null);
             if (group is null || meter.ResetsAtEpochMs is null) continue;
             var at = meter.ResetsAtEpochMs.Value + ResetWakePaddingMs;
             if (at <= nowMs || at - nowMs > MaxWakeAheadMs) continue;
-            yield return new ScheduledWake($"timed-reset-{group}", at);
+            var section = SectionForGroup(group) ?? SectionForMeter(provider.Id, meter.Id);
+            yield return new ScheduledWake($"timed-reset-{group}", at, section);
         }
     }
 
@@ -521,13 +530,14 @@ public static class UsageAlertEngine
         foreach (var result in results)
         {
             if (result.Kind != PaceKind.FiveAndWeekly || result.NextLatestStartEpochMs is not { } latest) continue;
+            var section = SectionFromWire(result.SectionId);
             if (result.ComfortableStartEpochMs is { } c && c > nowMs && c - nowMs <= MaxWakeAheadMs)
-                yield return new ScheduledWake($"timed-pace-{result.SectionId}-comfortable", c);
+                yield return new ScheduledWake($"timed-pace-{result.SectionId}-comfortable", c, section, result.WeeklyMeterId);
             if (result.FeasibleStartEpochMs is { } f && f > nowMs && f - nowMs <= MaxWakeAheadMs)
-                yield return new ScheduledWake($"timed-pace-{result.SectionId}-feasible", f);
+                yield return new ScheduledWake($"timed-pace-{result.SectionId}-feasible", f, section, result.WeeklyMeterId);
             var missedAt = latest + ResetWakePaddingMs;
             if (missedAt > nowMs && missedAt - nowMs <= MaxWakeAheadMs)
-                yield return new ScheduledWake($"timed-pace-{result.SectionId}-missed", missedAt);
+                yield return new ScheduledWake($"timed-pace-{result.SectionId}-missed", missedAt, section, result.WeeklyMeterId);
         }
     }
 

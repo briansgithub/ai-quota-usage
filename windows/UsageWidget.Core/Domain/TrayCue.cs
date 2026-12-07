@@ -14,9 +14,16 @@ public enum TrayCue
 
 public static class TrayCues
 {
-    public static TrayCue Of(UsageSnapshot snapshot, long nowMs)
+    public static TrayCue Of(
+        UsageSnapshot snapshot,
+        long nowMs,
+        IReadOnlySet<string>? hiddenBars = null,
+        bool showCursorOnDemand = true,
+        bool showGrokOnDemand = true)
     {
-        var sections = UsageSections.From(snapshot, nowMs);
+        var sections = UsageSections.From(snapshot, nowMs)
+            .Where(s => !WidgetBars.IsSectionHidden(s.Id, hiddenBars, showCursorOnDemand, showGrokOnDemand))
+            .ToList();
         if (sections.Any(s => s.Status == ProviderStatus.NeedsSignIn || s.StaleValue.Severity == StaleSeverity.Red))
             return TrayCue.Error;
         if (sections.Any(s => s.Status == ProviderStatus.Error || s.StaleValue.IsStale))

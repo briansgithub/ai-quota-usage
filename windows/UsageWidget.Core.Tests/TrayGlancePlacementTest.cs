@@ -70,4 +70,21 @@ public class TrayGlancePlacementTest
         Assert.True(TrayGlancePlacement.PointerStillOnIcon(200, 910, 190, 910));
         Assert.False(TrayGlancePlacement.PointerStillOnIcon(190, 910 - TrayGlancePlacement.IconLeaveSlopPx - 1, 190, 910));
     }
+
+    [Fact]
+    public void OverflowFlyoutPlacesOutsideWithoutOverlappingIconOrFlyout()
+    {
+        var work = new MiniRect(0, 0, 1920, 1032);
+        var flyout = new MiniRect(1650, 880, 180, 140);
+        var icon = new MiniRect(1760, 960, 32, 32);
+        Assert.True(TrayGlancePlacement.IsInsideWork(work, icon));
+        Assert.False(TrayGlancePlacement.IsInsideWork(work, new MiniRect(1760, 1040, 32, 40)));
+
+        var placed = TrayGlancePlacement.PlaceOutside(210, 160, work, flyout, 1776, 976, TrayTaskbarEdge.Bottom);
+        Assert.Equal(flyout.Top - TrayGlancePlacement.EdgePaddingDip, placed.Bottom, 6);
+        Assert.True(placed.Right <= work.Right - TrayGlancePlacement.EdgePaddingDip + 1e-6);
+
+        var tall = TrayGlancePlacement.PlaceOutside(210, 900, work, flyout, 1776, 976, TrayTaskbarEdge.Bottom);
+        Assert.Equal(flyout.Left - TrayGlancePlacement.EdgePaddingDip, tall.Right, 6);
+    }
 }

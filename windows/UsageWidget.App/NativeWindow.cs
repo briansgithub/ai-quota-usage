@@ -31,7 +31,9 @@ internal static class NativeWindow
     private const int GwlExStyle = -20;
     private const int WsThickFrame = 0x00040000;
     private const int WsExNoActivate = 0x08000000;
+    private const int WsExTransparent = 0x00000020;
     private const int WsExToolWindow = 0x00000080;
+    private const uint GaRoot = 2;
     private const uint MonitorDefaultToNearest = 2;
     private const int MdEffectiveDpi = 0;
 
@@ -64,7 +66,7 @@ internal static class NativeWindow
     public static void EnableToolPopup(IntPtr hwnd)
     {
         var ex = GetWindowLongPtr(hwnd, GwlExStyle);
-        SetWindowLongPtr(hwnd, GwlExStyle, ex | (IntPtr)(WsExNoActivate | WsExToolWindow));
+        SetWindowLongPtr(hwnd, GwlExStyle, ex | (IntPtr)(WsExNoActivate | WsExToolWindow | WsExTransparent));
     }
 
     public static MiniRect WorkAreaDip(Window window)
@@ -121,6 +123,20 @@ internal static class NativeWindow
         if (width <= 0 || height <= 0) return false;
         rect = new MiniRect(raw.Left, raw.Top, width, height);
         return true;
+    }
+
+    /// <summary>
+    /// Returns the root window rectangle (in physical pixels) at the given screen point,
+    /// used to find the taskbar overflow flyout bounds around an expanded tray icon.
+    /// </summary>
+    public static bool TryRootWindowRectAtPointPx(int x, int y, out MiniRect rect)
+    {
+        rect = default;
+        var hwnd = WindowFromPoint(new NativePoint(x, y));
+        if (hwnd == IntPtr.Zero) return false;
+        var root = GetAncestor(hwnd, GaRoot);
+        if (root != IntPtr.Zero) hwnd = root;
+        return TryWindowRectPx(hwnd, out rect);
     }
 
     private static bool TryMonitor(IntPtr hmon, out MonitorDip monitor)
@@ -180,6 +196,12 @@ internal static class NativeWindow
 
     [DllImport("user32.dll")]
     private static extern bool GetWindowRect(IntPtr hWnd, out NativeRect lpRect);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(NativePoint point);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetAncestor(IntPtr hwnd, uint gaFlags);
 
     [DllImport("user32.dll")]
     private static extern IntPtr MonitorFromRect(ref NativeRect lprc, uint dwFlags);

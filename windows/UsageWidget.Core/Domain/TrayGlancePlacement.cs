@@ -89,18 +89,79 @@ public static class TrayGlancePlacement
         return TrayTaskbarEdge.Bottom;
     }
 
-    /// <summary>
-    /// Extra pixels around the tray icon. Small enough that the popup and the gap
-    /// above the taskbar do not count as still hovering the icon.
-    /// </summary>
-    public const double IconSlopPx = 8;
+    public static bool IsInsideWork(MiniRect work, MiniRect icon) =>
+        icon.Width > 0 && icon.Height > 0
+        && icon.Left >= work.Left && icon.Right <= work.Right
+        && icon.Top >= work.Top && icon.Bottom <= work.Bottom;
 
     /// <summary>
-    /// How far the pointer may move from the last point Windows reported as icon hover
-    /// before it counts as having left the tray icon. Larger than the glyph, smaller
-    /// than the gap up to the popup.
+    /// Places the popup inside <paramref name="work"/> without overlapping <paramref name="avoid"/>
+    /// (such as the expanded taskbar overflow flyout when the icon is inside the work area).
+    /// Tries the side away from the nearest taskbar edge first, then the other sides.
     /// </summary>
-    public const double IconLeaveSlopPx = 24;
+    public static MiniRect PlaceOutside(
+        double width,
+        double height,
+        MiniRect work,
+        MiniRect avoid,
+        double anchorX,
+        double anchorY,
+        TrayTaskbarEdge preferredEdge,
+        double padding = EdgePaddingDip)
+    {
+        width = Math.Max(1, width);
+        height = Math.Max(1, height);
+        padding = Math.Max(0, padding);
+        var minLeft = work.Left + padding;
+        var maxLeft = Math.Max(minLeft, work.Right - padding - width);
+        var minTop = work.Top + padding;
+        var maxTop = Math.Max(minTop, work.Bottom - padding - height);
+
+        double clampedX = Math.Clamp(anchorX - width / 2, minLeft, maxLeft);
+        double clampedY = Math.Clamp(anchorY - height / 2, minTop, maxTop);
+
+        var aboveTop = avoid.Top - padding - height;
+        var belowTop = avoid.Bottom + padding;
+        var leftLeft = avoid.Left - padding - width;
+        var rightLeft = avoid.Right + padding;
+
+        var order = preferredEdge switch
+        {
+            TrayTaskbarEdge.Top => new[] { 1, 2, 3, 0 },
+            TrayTaskbarEdge.Left => new[] { 3, 0, 1, 2 },
+            TrayTaskbarEdge.Right => new[] { 2, 0, 1, 3 },
+            _ => new[] { 0, 2, 3, 1 }
+        };
+
+        foreach (var dir in order)
+        {
+            switch (dir)
+            {
+                case 0 when aboveTop >= minTop:
+                    return new MiniRect(clampedX, aboveTop, width, height);
+                case 1 when belowTop <= maxTop:
+                    return new MiniRect(clampedX, belowTop, width, height);
+                case 2 when leftLeft >= minLeft:
+                    return new MiniRect(leftLeft, clampedY, width, height);
+                case 3 when rightLeft <= maxLeft:
+                    return new MiniRect(rightLeft, clampedY, width, height);
+            }
+        }
+
+        var fallbackAnchor = preferredEdge is TrayTaskbarEdge.Left or TrayTaskbarEdge.Right ? anchorY : anchorX;
+        return Place(width, height, work, preferredEdge, fallbackAnchor, padding);
+    }
+
+    /// <summary>
+    /// Extra pixels around the tray icon for subpixel rounding. Small enough that adjacent
+    /// taskbar or overflow-flyout icons do not keep the popup open.
+    /// </summary>
+    public const double IconSlopPx = 2;
+
+    /// <summary>
+    /// Fallback radius when the icon rectangle cannot be queried from Shell.
+    /// </summary>
+    public const double IconLeaveSlopPx = 16;
 
     /// <summary>
     /// True only while the pointer is over the tray icon (plus <see cref="IconSlopPx"/>).

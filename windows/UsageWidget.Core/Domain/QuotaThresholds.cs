@@ -291,5 +291,6 @@ public static class QuotaThresholdEngine
             BodyFor(rule, threshold, resetsAtEpochMs),
             $"quota:{rule.Wire()}:{windowKey}:{threshold}",
             rule.NotificationId(),
-            rule.Section());
+            rule.Section(),
+            rule.MeterId());
 }

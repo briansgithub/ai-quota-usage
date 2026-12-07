@@ -32,10 +32,15 @@ internal sealed class AppHost : IDisposable
     private TrayCue? _trayCue;
     private TrayGlanceWindow? _glance;
     private readonly DispatcherTimer _glancePoll = new() { Interval = TimeSpan.FromMilliseconds(32) };
+    private readonly DispatcherTimer _glanceOpenTimer = new()
+    {
+        Interval = TimeSpan.FromMilliseconds(Math.Clamp(Forms.SystemInformation.MouseHoverTime, 250, 500))
+    };
     private GlanceModel? _shownGlance;
     private bool _haveHoverPoint;
     private int _hoverX;
     private int _hoverY;
+    private readonly HashSet<SoftwareSectionId> _activeSectionsOnLastSettings = new();
     private long _nextRefreshAt;
     /// <summary>When the running refresh started (0 when idle), for <see cref="RefreshSpinner"/>.</summary>
     private long _refreshingSince;
@@ -57,7 +62,7 @@ internal sealed class AppHost : IDisposable
         _cookies = new DpapiCookieStore();
         var html = new WebViewHtmlExtractor(Dispatcher.CurrentDispatcher);
         _repo = new UsageRepository(_cookies, html, settings: Settings);
-        Settings.Changed += () => Dispatcher.CurrentDispatcher.BeginInvoke(Render);
+        Settings.Changed += () => Dispatcher.CurrentDispatcher.BeginInvoke(OnSettingsChanged);
         _repo.SnapshotChanged += _ => Dispatcher.CurrentDispatcher.BeginInvoke(Render);
         _repo.RefreshingChanged += _ => Dispatcher.CurrentDispatcher.BeginInvoke(Render);
         _repo.Refreshed += OnRefreshed;
@@ -70,6 +75,7 @@ internal sealed class AppHost : IDisposable
         WidgetLog.Write($"start alwaysOnTop={Settings.AlwaysOnTop} debug={Settings.DebugLogging}");
         StartupManager.SetEnabled(Settings.StartWithWindows);
         foreach (var p in AllProviders) _cadence[p] = new ProviderCadence();
+        _activeSectionsOnLastSettings.UnionWith(ActiveSections());
         try { _activity = new AgentActivityWatcher(); }
         catch (Exception ex) { WidgetLog.Write("activity watcher failed: " + ex.Message); }
         CreateTray();
@@ -81,12 +87,55 @@ internal sealed class AppHost : IDisposable
         _ = RefreshNow();
     }
 
-    /// <summary>Fetches every provider now (refresh button, sign-in, reset instants).</summary>
-    public Task RefreshNow() => RefreshProviders(null, background: false);
+    /// <summary>Fetches every displayed provider now (refresh button, sign-in, reset instants).</summary>
+    public Task RefreshNow() => RefreshProviders(ActiveProviders(), background: false);
+
+    private IReadOnlyList<ProviderId> ActiveProviders() =>
+        WidgetBars.DisplayedProviders(Settings.HiddenWidgetBars, Settings.ShowCursorOnDemand, Settings.ShowGrokOnDemand);
+
+    private IReadOnlyList<SoftwareSectionId> ActiveSections() =>
+        SoftwareSectionIds.All
+            .Where(s => !WidgetBars.IsSectionHidden(s, Settings.HiddenWidgetBars, Settings.ShowCursorOnDemand, Settings.ShowGrokOnDemand))
+            .ToList();
+
+    private void OnSettingsChanged()
+    {
+        var currentSections = ActiveSections();
+        var newlyVisibleProviders = currentSections
+            .Where(s => !_activeSectionsOnLastSettings.Contains(s))
+            .Select(s => s switch
+            {
+                SoftwareSectionId.Codex => ProviderId.OpenAi,
+                SoftwareSectionId.Claude => ProviderId.Claude,
+                SoftwareSectionId.Gemini => ProviderId.Gemini,
+                _ => ProviderId.Cursor
+            })
+            .Distinct()
+            .ToList();
+        _activeSectionsOnLastSettings.Clear();
+        _activeSectionsOnLastSettings.UnionWith(currentSections);
+        foreach (var p in newlyVisibleProviders)
+            _cadence[p] = new ProviderCadence();
+        _nextRefreshAt = NextDue();
+        Render();
+        if (newlyVisibleProviders.Count > 0)
+        {
+            if (_busy) _pendingWakeRefresh = true;
+            else _ = RefreshProviders(newlyVisibleProviders, background: false);
+        }
+    }
 
     private async Task RefreshProviders(IReadOnlyCollection<ProviderId>? only, bool background)
     {
         if (_busy || IsExiting) return;
+        var active = ActiveProviders().ToHashSet();
+        var targets = (only ?? AllProviders).Where(active.Contains).Distinct().ToList();
+        if (targets.Count == 0)
+        {
+            _nextRefreshAt = NextDue();
+            Render();
+            return;
+        }
         _busy = true;
         _backgroundRound = background;
         var runPending = false;
@@ -96,7 +145,7 @@ internal sealed class AppHost : IDisposable
         Render();
         try
         {
-            await _repo.RefreshAsync(allowHtmlFallback: true, only: only);
+            await _repo.RefreshAsync(allowHtmlFallback: true, only: targets);
         }
         catch (Exception ex)
         {
@@ -106,11 +155,12 @@ internal sealed class AppHost : IDisposable
         finally
         {
             var now = Now();
-            AdaptiveRefresh.AfterRound(_cadence, before, _repo.Snapshot, only ?? AllProviders, started, now, _jitter);
+            AdaptiveRefresh.AfterRound(_cadence, before, _repo.Snapshot, targets, started, now, _jitter);
             _nextRefreshAt = NextDue();
             if (Settings.DebugLogging)
-                WidgetLog.Write($"checked {string.Join(",", only ?? AllProviders)}; " + string.Join(" ", _cadence.Select(kv =>
-                    $"{kv.Key}={AdaptiveRefresh.ModeOf(kv.Value, now)}@{(kv.Value.NextDueMs - now) / 1000}s")));
+                WidgetLog.Write($"checked {string.Join(",", targets)}; " + string.Join(" ", _cadence
+                    .Where(kv => active.Contains(kv.Key))
+                    .Select(kv => $"{kv.Key}={AdaptiveRefresh.ModeOf(kv.Value, now)}@{(kv.Value.NextDueMs - now) / 1000}s")));
             _busy = false;
             _backgroundRound = false;
             runPending = _pendingWakeRefresh && !IsExiting;
@@ -329,14 +379,19 @@ internal sealed class AppHost : IDisposable
         if (_mini is not null) _mini.Topmost = Settings.AlwaysOnTop;
     }
 
-    private long NextDue() => _cadence.Count == 0 ? 0 : _cadence.Values.Min(c => c.NextDueMs);
+    private long NextDue()
+    {
+        var active = ActiveProviders().ToHashSet();
+        return _cadence.Where(kv => active.Contains(kv.Key)).Select(kv => kv.Value.NextDueMs).DefaultIfEmpty(0).Min();
+    }
 
-    /// <summary>Moves idle providers up when their agent starts working, then checks whichever are due.</summary>
+    /// <summary>Moves idle displayed providers up when their agent starts working, then checks whichever are due.</summary>
     private void RunScheduledChecks(long now)
     {
+        var active = ActiveProviders();
         if (_activity is not null)
         {
-            foreach (var p in AllProviders)
+            foreach (var p in active)
             {
                 var at = _activity.LastActivityMs(p);
                 if (at > 0 && _cadence.TryGetValue(p, out var c) && at > c.LastActivityMs)
@@ -345,7 +400,7 @@ internal sealed class AppHost : IDisposable
         }
         _nextRefreshAt = NextDue();
         if (_busy) return;
-        var due = AllProviders.Where(p => _cadence.TryGetValue(p, out var c) && c.NextDueMs <= now).ToList();
+        var due = active.Where(p => _cadence.TryGetValue(p, out var c) && c.NextDueMs <= now).ToList();
         if (due.Count > 0) _ = RefreshProviders(due, background: true);
     }
 
@@ -353,12 +408,18 @@ internal sealed class AppHost : IDisposable
     {
         var plan = UsageAlertEngine.Evaluate(previous, current, nowMs, Settings.AlertPreferencesValue(), Settings.SeenAlertKeys());
         Settings.ReplaceSeenAlertKeys(plan.NewSeenKeys);
+        var hiddenBars = Settings.HiddenWidgetBars;
+        var showCursorOnDemand = Settings.ShowCursorOnDemand;
+        var showGrokOnDemand = Settings.ShowGrokOnDemand;
         foreach (var alert in plan.Alerts)
-            ToastService.Show(alert);
+        {
+            if (WidgetBars.ShouldNotify(alert, hiddenBars, showCursorOnDemand, showGrokOnDemand))
+                ToastService.Show(alert);
+        }
         lock (_wakes)
         {
             _wakes.Clear();
-            _wakes.AddRange(plan.Wakes);
+            _wakes.AddRange(plan.Wakes.Where(w => WidgetBars.ShouldScheduleWake(w, hiddenBars, showCursorOnDemand, showGrokOnDemand)));
             _firedWakes.Clear();
         }
         var quiet = QuietHours.IsQuiet(
@@ -374,7 +435,10 @@ internal sealed class AppHost : IDisposable
             quiet);
         Settings.ReplaceQuotaFiredStates(quota.States);
         foreach (var alert in quota.Alerts)
-            ToastService.Show(alert);
+        {
+            if (WidgetBars.ShouldNotify(alert, hiddenBars, showCursorOnDemand, showGrokOnDemand))
+                ToastService.Show(alert);
+        }
         MaybeNotifyStale(current, nowMs);
         Dispatcher.CurrentDispatcher.BeginInvoke(Render);
     }
@@ -385,11 +449,15 @@ internal sealed class AppHost : IDisposable
     private void MaybeNotifyStale(UsageSnapshot snapshot, long nowMs)
     {
         if (!Settings.FailureNotificationsEnabled) return;
+        var hiddenBars = Settings.HiddenWidgetBars;
+        var showCursorOnDemand = Settings.ShowCursorOnDemand;
+        var showGrokOnDemand = Settings.ShowGrokOnDemand;
         foreach (var health in snapshot.HealthList)
         {
+            var section = SoftwareSectionIds.FromWire(health.SectionId);
+            if (WidgetBars.IsSectionHidden(section, hiddenBars, showCursorOnDemand, showGrokOnDemand)) continue;
             var view = health.StaleView(nowMs);
             if (!view.ShouldNotify) continue;
-            var section = SoftwareSectionIds.FromWire(health.SectionId);
             ToastService.Show($"{section.Title()} is stale", view.ShortReason ?? "Refresh overdue", section);
         }
     }
@@ -441,9 +509,11 @@ internal sealed class AppHost : IDisposable
         var refreshing = RefreshingState(now);
         _mini?.Bind(snap, now, refreshing);
         _mini?.SetExpanded(_dashboard is { IsVisible: true });
-        _dashboard?.Bind(snap, _nextRefreshAt, now, refreshing, AdaptiveRefresh.Describe(_cadence, now));
+        var active = ActiveProviders().ToHashSet();
+        var activeCadence = _cadence.Where(kv => active.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
+        _dashboard?.Bind(snap, _nextRefreshAt, now, refreshing, AdaptiveRefresh.Describe(activeCadence, now));
         if (_tray is not null)
-            ApplyTrayCue(TrayCues.Of(snap, now));
+            ApplyTrayCue(TrayCues.Of(snap, now, Settings.HiddenWidgetBars, Settings.ShowCursorOnDemand, Settings.ShowGrokOnDemand));
         if (_glance is { IsVisible: true } glance)
             BindGlance(glance, snap, now);
     }
@@ -477,20 +547,52 @@ internal sealed class AppHost : IDisposable
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => ExitApp());
         _tray.ContextMenuStrip = menu;
+        menu.Opening += (_, _) => HideGlance();
         _glancePoll.Tick += (_, _) => PollGlanceHover();
+        _glanceOpenTimer.Tick += (_, _) =>
+        {
+            _glanceOpenTimer.Stop();
+            if (PointerStillOnTrayIcon()) ShowGlance();
+            else HideGlance();
+        };
         TrayNotify.Attach(_tray, OnTrayPopupOpen, OnTrayPopupClose);
-        _tray.MouseMove += (_, _) => ShowGlance();
+        _tray.MouseMove += (_, _) => OnTrayMouseMove();
         _tray.MouseClick += (_, e) =>
         {
             HideGlance();
             if (e.Button == Forms.MouseButtons.Left) RestoreFromTray();
         };
-        _tray.DoubleClick += (_, _) => OpenDashboard();
+        _tray.DoubleClick += (_, _) =>
+        {
+            HideGlance();
+            OpenDashboard();
+        };
     }
 
-    private void OnTrayPopupOpen() => Dispatcher.CurrentDispatcher.BeginInvoke(ShowGlance);
+    private void OnTrayPopupOpen() => Dispatcher.CurrentDispatcher.BeginInvoke(() =>
+    {
+        _glanceOpenTimer.Stop();
+        ShowGlance();
+    });
 
-    private void OnTrayPopupClose() => Dispatcher.CurrentDispatcher.BeginInvoke(HideGlanceIfPointerLeftIcon);
+    private void OnTrayPopupClose() => Dispatcher.CurrentDispatcher.BeginInvoke(HideGlance);
+
+    private void OnTrayMouseMove()
+    {
+        if (IsExiting || _tray is null) return;
+        if (NativeWindow.TryCursorScreenPx(out var x, out var y))
+        {
+            _hoverX = x;
+            _hoverY = y;
+            _haveHoverPoint = true;
+        }
+        if (_glance is { IsVisible: true }) return;
+        if (!_glanceOpenTimer.IsEnabled)
+        {
+            _glanceOpenTimer.Start();
+            _glancePoll.Start();
+        }
+    }
 
     private void ShowGlance()
     {
@@ -532,34 +634,30 @@ internal sealed class AppHost : IDisposable
 
     private void PollGlanceHover()
     {
-        if (_glance is not { IsVisible: true })
+        if (_glance is not { IsVisible: true } && !_glanceOpenTimer.IsEnabled)
         {
             _glancePoll.Stop();
             return;
         }
-        HideGlanceIfPointerLeftIcon();
-    }
-
-    private void HideGlanceIfPointerLeftIcon()
-    {
-        if (_glance is not { IsVisible: true }) return;
-        if (PointerStillOnTrayIcon()) return;
-        HideGlance();
+        if (!PointerStillOnTrayIcon())
+            HideGlance();
     }
 
     /// <summary>
-    /// MouseMove and NIN_POPUPOPEN only arrive while Windows says the pointer is on the tray icon.
-    /// The latest of those points is the icon. A failed icon-rectangle query must not count as leaving,
-    /// or Windows opens the popup again and it flickers.
+    /// Uses the Shell icon rectangle when available so moving onto an adjacent taskbar or
+    /// overflow-flyout icon closes the popup immediately; falls back to the last hover point
+    /// only when Shell_NotifyIconGetRect fails.
     /// </summary>
     private bool PointerStillOnTrayIcon()
     {
-        if (!_haveHoverPoint) return true;
-        if (!NativeWindow.TryCursorScreenPx(out var x, out var y)) return true;
-        if (TrayGlancePlacement.PointerStillOnIcon(x, y, _hoverX, _hoverY)) return true;
-        if (!TrayNotify.TryGetIconRect(out var px)) return false;
-        var icon = new MiniRect(px.Left, px.Top, px.Right - px.Left, px.Bottom - px.Top);
-        return TrayGlancePlacement.PointerOverIcon(icon, x, y);
+        if (!NativeWindow.TryCursorScreenPx(out var x, out var y)) return false;
+        if (TrayNotify.TryGetIconRect(out var px))
+        {
+            var icon = new MiniRect(px.Left, px.Top, px.Right - px.Left, px.Bottom - px.Top);
+            return TrayGlancePlacement.PointerOverIcon(icon, x, y);
+        }
+        if (!_haveHoverPoint) return false;
+        return TrayGlancePlacement.PointerStillOnIcon(x, y, _hoverX, _hoverY);
     }
 
     private static bool SameGlance(GlanceModel? shown, GlanceModel next)
@@ -583,6 +681,7 @@ internal sealed class AppHost : IDisposable
 
     private void HideGlance()
     {
+        _glanceOpenTimer.Stop();
         _glancePoll.Stop();
         _haveHoverPoint = false;
         if (_glance is { IsVisible: true }) _glance.Hide();
