@@ -51,7 +51,7 @@ internal sealed class DashboardWindow : Window
         {
             if (_host.IsExiting) return;
             e.Cancel = true;
-            _host.ExitApp();
+            _host.CollapseDashboard();
         };
         StateChanged += (_, _) =>
         {
