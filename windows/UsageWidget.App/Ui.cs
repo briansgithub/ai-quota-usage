@@ -259,8 +259,8 @@ internal sealed class CaptionBar : StackPanel
         };
         var button = new Button
         {
-            Width = 46,
-            Height = 32,
+            Width = MiniChrome.CaptionButtonWidth,
+            Height = MiniChrome.CaptionHeight,
             Padding = new Thickness(0),
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
@@ -303,7 +303,6 @@ internal sealed class MiniPanelWindow : Window
     private readonly TextBlock _title;
     private readonly Button _refresh;
     private readonly FrameworkElement _spinner;
-    private readonly DockPanel _footer;
     private readonly CaptionBar _caption = new();
     private readonly MenuItem _keepOnTop;
     private readonly Grid _titleStrip;
@@ -353,7 +352,6 @@ internal sealed class MiniPanelWindow : Window
         };
         _inner.RowDefinitions.Add(new RowDefinition { Height = new GridLength(MiniChrome.CaptionHeight) });
         _inner.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        _inner.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
         _titleStrip = new Grid { Background = Theme.SurfaceBrush };
         _pinButton = Ui.GlyphButton("\uE840", "Always on top", () => ToggleAlwaysOnTop("pin-button"), MiniChrome.PinWidth);
@@ -362,13 +360,41 @@ internal sealed class MiniPanelWindow : Window
         // "Quota used", or "Refreshing…" while a refresh runs (Android 1.7.16 widget header).
         var titleLabel = _title = Ui.T("Quota used", Theme.TextBrush, 13, FontWeights.SemiBold);
         titleLabel.VerticalAlignment = VerticalAlignment.Center;
-        titleLabel.Margin = new Thickness(MiniChrome.PinWidth, 0, MiniChrome.CaptionButtonsWidth, 0);
+        titleLabel.Margin = new Thickness(MiniChrome.PinWidth, 0, MiniChrome.CaptionButtonsWidth + MiniChrome.HeaderActionsWidth, 0);
         titleLabel.IsHitTestVisible = false;
         _feedback = Ui.T("", Theme.BrightBrush, 11, FontWeights.SemiBold);
         _feedback.HorizontalAlignment = HorizontalAlignment.Center;
         _feedback.VerticalAlignment = VerticalAlignment.Center;
         _feedback.IsHitTestVisible = false;
         _feedback.Opacity = 0;
+
+        _refresh = Ui.GlyphButton("\uE72C", "Refresh now", () => _ = _host.RefreshNow(), MiniChrome.HeaderActionWidth);
+        var spinner = new Spinner(13);
+        _spinner = new Border
+        {
+            Width = MiniChrome.HeaderActionWidth,
+            Height = MiniChrome.CaptionHeight,
+            Background = Brushes.Transparent,
+            ToolTip = "Refreshing usage",
+            Child = spinner,
+            Visibility = Visibility.Collapsed
+        };
+        spinner.HorizontalAlignment = HorizontalAlignment.Center;
+        spinner.VerticalAlignment = VerticalAlignment.Center;
+        var gear = Ui.GlyphButton("\uE713", "Widget settings", () => _host.OpenWidgetSettings(), MiniChrome.HeaderActionWidth);
+        _refresh.Height = MiniChrome.CaptionHeight;
+        gear.Height = MiniChrome.CaptionHeight;
+        var actions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, MiniChrome.CaptionButtonsWidth, 0)
+        };
+        actions.Children.Add(_refresh);
+        actions.Children.Add(_spinner);
+        actions.Children.Add(gear);
+
         _caption.Opacity = 0;
         _caption.IsHitTestVisible = false;
         _caption.HorizontalAlignment = HorizontalAlignment.Right;
@@ -379,49 +405,25 @@ internal sealed class MiniPanelWindow : Window
         _titleStrip.Children.Add(titleLabel);
         _titleStrip.Children.Add(_pinButton);
         _titleStrip.Children.Add(_feedback);
+        _titleStrip.Children.Add(actions);
         _titleStrip.Children.Add(_caption);
         _keepOnTop = new MenuItem { Header = "Keep on top", IsCheckable = true, IsChecked = host.Settings.AlwaysOnTop };
         _keepOnTop.Click += (_, _) => _host.SetAlwaysOnTop(_keepOnTop.IsChecked == true);
-        _titleStrip.ContextMenu = new ContextMenu { Items = { _keepOnTop } };
+        var widgetSettings = new MenuItem { Header = "Widget settings" };
+        widgetSettings.Click += (_, _) => _host.OpenWidgetSettings();
+        var panelMenu = new ContextMenu { Items = { _keepOnTop, widgetSettings } };
+        _titleStrip.ContextMenu = panelMenu;
+        chrome.ContextMenu = panelMenu;
         PreviewMouseLeftButtonDown += StripDown;
         PreviewMouseMove += StripMove;
         PreviewMouseLeftButtonUp += StripUp;
 
-        _body = new StackPanel { Margin = new Thickness(10, 6, 10, 2) };
-        // Refresh and widget settings, like the Android widget's header icons. While a refresh runs the
-        // refresh button gives way to a spinner in the same spot. The panel shows quota rows only: no
-        // "next MM:SS" countdown (the dashboard keeps "Next refresh · 12m").
-        _refresh = Ui.GlyphButton("\uE72C", "Refresh now", () => _ = _host.RefreshNow(), MiniChrome.FooterButtonWidth);
-        var spinner = new Spinner(14);
-        _spinner = new Border
-        {
-            Width = MiniChrome.FooterButtonWidth,
-            Height = MiniChrome.FooterHeight,
-            Background = Brushes.Transparent,
-            ToolTip = "Refreshing usage",
-            Child = spinner,
-            Visibility = Visibility.Collapsed
-        };
-        spinner.HorizontalAlignment = HorizontalAlignment.Center;
-        spinner.VerticalAlignment = VerticalAlignment.Center;
-        var gear = Ui.GlyphButton("\uE713", "Widget settings", () => _host.OpenWidgetSettings(), MiniChrome.FooterButtonWidth);
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        _refresh.Height = MiniChrome.FooterHeight;
-        gear.Height = MiniChrome.FooterHeight;
-        actions.Children.Add(_refresh);
-        actions.Children.Add(_spinner);
-        actions.Children.Add(gear);
-        DockPanel.SetDock(actions, Dock.Right);
-        _footer = new DockPanel { Margin = new Thickness(10, 0, 4, 4), LastChildFill = true };
-        _footer.Children.Add(actions);
-        _footer.Children.Add(new Border());
+        _body = new StackPanel { Margin = new Thickness(10, 6, 10, 8) };
 
         Grid.SetRow(_titleStrip, 0);
         Grid.SetRow(_body, 1);
-        Grid.SetRow(_footer, 2);
         _inner.Children.Add(_titleStrip);
         _inner.Children.Add(_body);
-        _inner.Children.Add(_footer);
         chrome.Child = _inner;
         chrome.MouseEnter += (_, _) => FadeCaption(true);
         chrome.MouseLeave += (_, _) => FadeCaption(false);
@@ -561,10 +563,7 @@ internal sealed class MiniPanelWindow : Window
     {
         var bodyAvail = Math.Max(1, innerWidth - _body.Margin.Left - _body.Margin.Right);
         _body.Measure(new Size(bodyAvail, double.PositiveInfinity));
-        var footAvail = Math.Max(1, innerWidth - _footer.Margin.Left - _footer.Margin.Right);
-        _footer.Measure(new Size(footAvail, double.PositiveInfinity));
-        return _body.DesiredSize.Height + _body.Margin.Top + _body.Margin.Bottom
-             + _footer.DesiredSize.Height + _footer.Margin.Top + _footer.Margin.Bottom;
+        return _body.DesiredSize.Height + _body.Margin.Top + _body.Margin.Bottom;
     }
 
     private (double ThX, double ThY, int DoubleMs, double DoubleX, double DoubleY) GestureParams()

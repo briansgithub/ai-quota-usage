@@ -530,6 +530,7 @@ internal sealed class AppHost : IDisposable
         };
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Open", null, (_, _) => OpenDashboard());
+        menu.Items.Add("Widget settings", null, (_, _) => OpenWidgetSettings());
         menu.Items.Add("Show / hide mini panel", null, (_, _) => ToggleMini());
         menu.Items.Add("Refresh now", null, (_, _) => _ = RefreshNow());
         menu.Items.Add(new Forms.ToolStripSeparator());

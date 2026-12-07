@@ -24,9 +24,11 @@ public static class MiniChrome
 {
     public const double Grip = 6;
     public const double CaptionHeight = 32;
-    public const double CaptionButtonWidth = 46;
+    public const double CaptionButtonWidth = 34;
     public const int CaptionButtonCount = 3;
     public const double CaptionButtonsWidth = CaptionButtonWidth * CaptionButtonCount;
+    public const double HeaderActionWidth = 26;
+    public const double HeaderActionsWidth = HeaderActionWidth * 2;
     public const double PinWidth = 32;
     public const double GearWidth = 32;
     public const double LeftChromeWidth = PinWidth + GearWidth;
@@ -89,10 +91,12 @@ public static class MiniChrome
         var capH = CaptionHeight * scale;
         if (y >= 0 && y < capH)
         {
-            // The title strip holds window chrome only: pin on the left, and minimize /
-            // maximize / exit at the far right while hovered. Refresh and Settings live in the
-            // footer. The outer grip stays a resize edge (handled above).
-            if (captionButtonsLive && x >= Math.Max(0, width - CaptionButtonsWidth * scale)) return MiniHit.Client;
+            // The title strip holds pin on the left, Refresh + Settings + hover-only
+            // minimize / maximize / exit on the right. The outer grip stays a resize edge.
+            var captionLeft = Math.Max(0, width - CaptionButtonsWidth * scale);
+            var actionsLeft = Math.Max(PinWidth * scale, width - (CaptionButtonsWidth + HeaderActionsWidth) * scale);
+            if (captionButtonsLive && x >= captionLeft) return MiniHit.Client;
+            if (x >= actionsLeft && x < captionLeft) return MiniHit.Client;
             if (x >= grip && x < PinWidth * scale) return MiniHit.Client;
             return MiniHit.Caption;
         }
