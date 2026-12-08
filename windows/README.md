@@ -98,6 +98,8 @@ dotnet publish UsageWidget.App/UsageWidget.App.csproj -c Release -r win-x64 --se
   /p:EnableCompressionInSingleFile=true /p:DebugType=none
 ```
 
+**Auto-update (BigBoy and machine1):** run `tools/install-auto-update.ps1` once per PC. It registers the per-user `UsageWidgetAutoUpdate` logon task, which polls the publish exe every 30 s. When it differs from `%LOCALAPPDATA%\UsageWidget\UsageWidget.exe` and is not an older version, it exits the running widget, installs the new exe (keeping `.previous`/`.previous2`) and starts it. machine1 sees BigBoy's publish folder through the Syncthing mirror, so one `dotnet publish` on BigBoy updates both. Log: `%LOCALAPPDATA%\UsageWidget\auto-update.log`.
+
 Cross-compiling from Linux works with `EnableWindowsTargeting`. Core unit tests run on Linux.
 
 ## Not ported
