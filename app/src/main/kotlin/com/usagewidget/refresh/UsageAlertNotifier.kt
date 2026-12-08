@@ -53,8 +53,7 @@ class UsageAlertNotifier(
         )
         settings.replaceQuotaFiredStates(quota.states)
         if (hasPermission()) {
-            plan.alerts.forEach { post(it) }
-            quota.alerts.forEach { post(it) }
+            UsageAlertEngine.latestPerNotification(plan.alerts + quota.alerts).forEach { post(it) }
             settings.replaceSeenAlertKeys(plan.newSeenKeys)
         }
         TimedRefreshScheduler.scheduleAll(context, plan.wakes, nowMs)

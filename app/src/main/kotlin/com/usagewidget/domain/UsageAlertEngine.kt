@@ -140,7 +140,8 @@ object UsageAlertEngine {
             title = event.title,
             body = body,
             dedupeKey = event.dedupeKey,
-            notificationId = notificationId(AlertChannel.RESTORED, event.dedupeKey),
+            notificationId = QuotaRuleId.fiveHourNotificationId(event.meterId)
+                ?: notificationId(AlertChannel.RESTORED, event.dedupeKey),
             section = sectionForGroup(event.group)
         )
     }
@@ -154,7 +155,8 @@ object UsageAlertEngine {
             title = "Global reset: $label",
             body = "$label returned to 100% before its scheduled reset (${NyTime.formatResetTime(event.scheduledResetAt)}).",
             dedupeKey = event.dedupeKey,
-            notificationId = notificationId(AlertChannel.RESTORED, event.dedupeKey),
+            notificationId = QuotaRuleId.fiveHourNotificationId(event.meterId)
+                ?: notificationId(AlertChannel.RESTORED, event.dedupeKey),
             section = section
         )
     }
@@ -345,6 +347,15 @@ object UsageAlertEngine {
         dedupeKey = key,
         notificationId = notificationId(channel, key)
     )
+
+    /**
+     * Alerts sharing a notification id replace each other once posted; within one batch only
+     * the last one (the most up-to-date figure) is worth sending at all.
+     */
+    fun latestPerNotification(alerts: List<AlertToPost>): List<AlertToPost> =
+        alerts.filterIndexed { i, alert ->
+            alerts.subList(i + 1, alerts.size).none { it.notificationId == alert.notificationId }
+        }
 
     fun notificationId(channel: AlertChannel, key: String): Int {
         val base = if (channel == AlertChannel.RESTORED) 4200 else 5300

@@ -412,11 +412,6 @@ internal sealed class AppHost : IDisposable
         var hiddenBars = Settings.HiddenWidgetBars;
         var showCursorOnDemand = Settings.ShowCursorOnDemand;
         var showGrokOnDemand = Settings.ShowGrokOnDemand;
-        foreach (var alert in plan.Alerts)
-        {
-            if (WidgetBars.ShouldNotify(alert, hiddenBars, showCursorOnDemand, showGrokOnDemand))
-                ToastService.Show(alert);
-        }
         lock (_wakes)
         {
             _wakes.Clear();
@@ -435,7 +430,7 @@ internal sealed class AppHost : IDisposable
             Settings.QuotaFiredStates(),
             quiet);
         Settings.ReplaceQuotaFiredStates(quota.States);
-        foreach (var alert in quota.Alerts)
+        foreach (var alert in UsageAlertEngine.LatestPerNotification(plan.Alerts.Concat(quota.Alerts).ToList()))
         {
             if (WidgetBars.ShouldNotify(alert, hiddenBars, showCursorOnDemand, showGrokOnDemand))
                 ToastService.Show(alert);

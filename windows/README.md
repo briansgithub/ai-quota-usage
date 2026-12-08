@@ -53,7 +53,7 @@ There is **no separate Grok/xAI account** in this app (Android or Windows). Grok
 
 The sign-in window auto-closes once that session cookie is present **in WebView2** (not merely leftover in local storage), then usage refreshes immediately.
 
-Notifications are Windows toasts via the tray app: “usage is back” for 5-hour and weekly resets, use-it-or-lose-it pacing alerts, and **quota remaining** threshold crossings (Grok Bot weekly and Cursor models on by default; Codex off). Fired-state is stored in `%LocalAppData%\UsageWidget\settings.json`. **Send test notification** is in Settings, or:
+Notifications are Windows toasts via the tray app: “usage is back” for 5-hour and weekly resets, use-it-or-lose-it pacing alerts, and **quota remaining** threshold crossings (Grok Bot weekly and Cursor models on by default; Codex off). Toasts are tagged by notification slot like Android notifications: each 5-hour limit shares one slot across its threshold, reset and global-reset toasts, so a newer figure replaces the older toast in Action Center, and only the latest of several in one refresh is shown. Fired-state is stored in `%LocalAppData%\UsageWidget\settings.json`. **Send test notification** is in Settings, or:
 
 ```text
 UsageWidget.exe --test-notification

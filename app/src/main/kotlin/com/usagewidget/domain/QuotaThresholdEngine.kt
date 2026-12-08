@@ -96,6 +96,16 @@ enum class QuotaRuleId(
 
         fun fromWire(value: String): QuotaRuleId? =
             entries.firstOrNull { it.wire.equals(value, ignoreCase = true) }
+
+        private val FIVE_HOUR = setOf(CODEX_FIVE_HOUR, CLAUDE_FIVE_HOUR, GEMINI_FIVE_HOUR, GEMINI_THIRD_PARTY_FIVE_HOUR)
+
+        /**
+         * Shared notification slot for every alert about a 5-hour meter (threshold crossings,
+         * resets, global resets), so a newer figure replaces the older notification instead of
+         * stacking beside it. Null for meters outside a 5-hour window.
+         */
+        fun fiveHourNotificationId(meterId: String): Int? =
+            FIVE_HOUR.firstOrNull { it.meterId == meterId }?.notificationId
     }
 }
 

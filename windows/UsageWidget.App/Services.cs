@@ -194,10 +194,15 @@ internal static class ToastService
         catch { /* unpackaged toast history may be unavailable */ }
     }
 
-    public static void Show(AlertToPost alert) => Show(alert.Title, alert.Body, alert.Section);
+    /// <summary>
+    /// Tags the toast with the alert's notification id (as Android does), so a newer alert in
+    /// the same slot, such as a fresher 5-hour quota figure, replaces the older toast.
+    /// </summary>
+    public static void Show(AlertToPost alert) =>
+        Show(alert.Title, alert.Body, alert.Section, alert.NotificationId.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     /// <summary>Shows a toast; with a <paramref name="section"/> it carries that service's logo.</summary>
-    public static void Show(string title, string body, SoftwareSectionId? section = null)
+    public static void Show(string title, string body, SoftwareSectionId? section = null, string? tag = null)
     {
         if (_stopped) return;
         try
@@ -207,7 +212,14 @@ internal static class ToastService
                 .AddText(body);
             if (section is { } s && ToastIcons.PathFor(s) is { } logo)
                 builder.AddAppLogoOverride(new Uri(logo), ToastGenericAppLogoCrop.Circle);
-            builder.Show();
+            if (tag is null)
+                builder.Show();
+            else
+                builder.Show(toast =>
+                {
+                    toast.Tag = tag;
+                    toast.Group = "alerts";
+                });
         }
         catch
         {
