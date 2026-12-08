@@ -53,7 +53,11 @@ class UsageAlertNotifier(
         )
         settings.replaceQuotaFiredStates(quota.states)
         if (hasPermission()) {
-            UsageAlertEngine.latestPerNotification(plan.alerts + quota.alerts).forEach { post(it) }
+            val toPost = UsageAlertEngine.latestPerNotification(plan.alerts + quota.alerts)
+            val posting = toPost.map { it.notificationId }.toSet()
+            val manager = NotificationManagerCompat.from(context)
+            (plan.clearedNotificationIds - posting).forEach { manager.cancel(it) }
+            toPost.forEach { post(it) }
             settings.replaceSeenAlertKeys(plan.newSeenKeys)
         }
         TimedRefreshScheduler.scheduleAll(context, plan.wakes, nowMs)
@@ -80,18 +84,13 @@ class UsageAlertNotifier(
             AlertChannel.PACING -> CHANNEL_PACING
             AlertChannel.QUOTA -> CHANNEL_QUOTA
         }
-        val icon = alert.section?.let(NotificationIcons::forSection) ?: when (alert.channel) {
-            AlertChannel.RESTORED -> android.R.drawable.stat_notify_sync
-            AlertChannel.PACING -> android.R.drawable.ic_dialog_info
-            AlertChannel.QUOTA -> android.R.drawable.ic_dialog_info
-        }
         val priority = when (alert.channel) {
             AlertChannel.RESTORED -> NotificationCompat.PRIORITY_DEFAULT
             AlertChannel.PACING -> NotificationCompat.PRIORITY_HIGH
             AlertChannel.QUOTA -> NotificationCompat.PRIORITY_HIGH
         }
         val builder = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(icon)
+            .setSmallIcon(NotificationIcons.STATUS_BAR)
             .setContentTitle(alert.title)
             .setContentText(alert.body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(alert.body))
@@ -112,7 +111,8 @@ class UsageAlertNotifier(
 
     private fun postGroupSummary(section: SoftwareSectionId, channelId: String, pending: PendingIntent) {
         val summary = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(NotificationIcons.forSection(section))
+            .setSmallIcon(NotificationIcons.STATUS_BAR)
+            .setLargeIcon(NotificationIcons.largeIcon(context, section))
             .setContentTitle(section.title)
             .setContentText("${section.title} usage alerts")
             .setGroup(NotificationIcons.groupKey(section))

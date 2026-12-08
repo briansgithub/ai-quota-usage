@@ -36,6 +36,19 @@ public class UsageAlertEngineTest
     }
 
     [Fact]
+    public void FiveHourResetClearsItsSlotEvenWithResetAlertsOff()
+    {
+        var previous = OpenaiSnapshot(Now - Hour, 3.0, Now - 20_000L, 5.0, Now - 20_000L);
+        var current = OpenaiSnapshot(Now, 100.0, Now + 5 * Hour, 100.0, Now + 160 * Hour);
+        var plan = UsageAlertEngine.Evaluate(previous, current, Now, Prefs with { NotifyUsageRestored = false }, Array.Empty<string>());
+        Assert.Equal(new[] { QuotaRuleId.CodexFiveHour.NotificationId() }, plan.ClearedNotificationIds);
+
+        var unchanged = OpenaiSnapshot(Now - Hour, 3.0, Now + Hour, 5.0, Now + 40 * Hour);
+        var sameWindow = OpenaiSnapshot(Now, 2.0, Now + Hour, 5.0, Now + 40 * Hour);
+        Assert.Empty(UsageAlertEngine.Evaluate(unchanged, sameWindow, Now, Prefs, Array.Empty<string>()).ClearedNotificationIds);
+    }
+
+    [Fact]
     public void LatestPerNotificationDropsSupersededAlertsInTheSameBatch()
     {
         static AlertToPost A(int id, string body) => new(AlertChannel.Quota, "t", body, body, id);

@@ -430,7 +430,10 @@ internal sealed class AppHost : IDisposable
             Settings.QuotaFiredStates(),
             quiet);
         Settings.ReplaceQuotaFiredStates(quota.States);
-        foreach (var alert in UsageAlertEngine.LatestPerNotification(plan.Alerts.Concat(quota.Alerts).ToList()))
+        var toPost = UsageAlertEngine.LatestPerNotification(plan.Alerts.Concat(quota.Alerts).ToList());
+        foreach (var slot in plan.ClearedNotificationIds.Except(toPost.Select(a => a.NotificationId)))
+            ToastService.Remove(slot);
+        foreach (var alert in toPost)
         {
             if (WidgetBars.ShouldNotify(alert, hiddenBars, showCursorOnDemand, showGrokOnDemand))
                 ToastService.Show(alert);

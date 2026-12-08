@@ -187,7 +187,7 @@ public static class ResetDetector
     private static RestoredKind KindFor(string group) =>
         group is "codex.five_hour" or "claude.five_hour" ? RestoredKind.FiveHour : RestoredKind.Weekly;
 
-    private static Dictionary<string, UsageMeter> Flatten(UsageSnapshot snapshot)
+    internal static Dictionary<string, UsageMeter> Flatten(UsageSnapshot snapshot)
     {
         var outMap = new Dictionary<string, UsageMeter>();
         foreach (var provider in snapshot.ProviderList)
@@ -329,7 +329,15 @@ public sealed record ScheduledWake(
     long AtEpochMs,
     SoftwareSectionId? Section = null,
     string? MeterId = null);
-public sealed record UsageAlertPlan(IReadOnlyList<AlertToPost> Alerts, IReadOnlyList<ScheduledWake> Wakes, IReadOnlyCollection<string> NewSeenKeys);
+/// <param name="ClearedNotificationIds">5-hour notification slots whose window reset; their old notices no longer apply.</param>
+public sealed record UsageAlertPlan(
+    IReadOnlyList<AlertToPost> Alerts,
+    IReadOnlyList<ScheduledWake> Wakes,
+    IReadOnlyCollection<string> NewSeenKeys,
+    IReadOnlySet<int>? ClearedNotificationIds = null)
+{
+    public IReadOnlySet<int> ClearedNotificationIds { get; init; } = ClearedNotificationIds ?? new HashSet<int>();
+}
 
 public static class UsageAlertEngine
 {
@@ -369,7 +377,30 @@ public static class UsageAlertEngine
         wakes.AddRange(ResetWakes(current, nowMs));
         if (prefs.NotifyPacingReminders || prefs.NotifyPacingMissed) wakes.AddRange(PacingWakes(pacing, nowMs));
 
-        return new UsageAlertPlan(toPost, wakes.DistinctBy(w => w.UniqueName).ToList(), newSeen);
+        return new UsageAlertPlan(toPost, wakes.DistinctBy(w => w.UniqueName).ToList(), newSeen,
+            FiveHourResetSlots(previous, current, nowMs));
+    }
+
+    /// <summary>
+    /// Notification slots of 5-hour meters whose window reset between the two snapshots
+    /// (scheduled reset time passed, or remaining jumped up by <see cref="ResetDetector.JumpThreshold"/>).
+    /// Independent of alert preferences and quiet hours: clearing a stale notice is silent.
+    /// </summary>
+    public static IReadOnlySet<int> FiveHourResetSlots(UsageSnapshot previous, UsageSnapshot current, long nowMs)
+    {
+        var prevMeters = ResetDetector.Flatten(previous);
+        var currMeters = ResetDetector.Flatten(current);
+        var slots = new HashSet<int>();
+        foreach (var rule in QuotaRuleIds.All)
+        {
+            var meterId = rule.MeterId();
+            if (QuotaRuleIds.FiveHourNotificationId(meterId) is not { } slot) continue;
+            if (!prevMeters.TryGetValue(meterId, out var before) || !currMeters.TryGetValue(meterId, out var after)) continue;
+            var resetPassed = before.ResetsAtEpochMs is { } resetAt && resetAt > previous.FetchedAtEpochMs && resetAt <= nowMs;
+            var jumped = before.RemainingAmount() is { } b && after.RemainingAmount() is { } a && a - b >= ResetDetector.JumpThreshold;
+            if (resetPassed || jumped) slots.Add(slot);
+        }
+        return slots;
     }
 
     private static AlertToPost RestoredAlert(RestoredUsageEvent e)
