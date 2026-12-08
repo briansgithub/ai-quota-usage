@@ -14,8 +14,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <Version>1.7.10</Version>
-    <InformationalVersion>1.7.10-windows</InformationalVersion>
+    <Version>1.7.11</Version>
+    <InformationalVersion>1.7.11-windows</InformationalVersion>
     <Product>Usage Widget</Product>
     <Company>Usage Widget</Company>
     <Description>Cursor, Grok Bot, and Codex usage for Windows</Description>

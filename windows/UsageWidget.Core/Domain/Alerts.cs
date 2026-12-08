@@ -385,7 +385,8 @@ public static class UsageAlertEngine
             "cursor.plan" => $"Cursor plan usage has reset ({remaining}).",
             _ => $"{e.ServiceLabel} usage has reset ({remaining})."
         };
-        return new AlertToPost(AlertChannel.Restored, e.Title, body, e.DedupeKey, NotificationId(AlertChannel.Restored, e.DedupeKey), SectionForGroup(e.Group));
+        return new AlertToPost(AlertChannel.Restored, e.Title, body, e.DedupeKey,
+            QuotaRuleIds.FiveHourNotificationId(e.MeterId) ?? NotificationId(AlertChannel.Restored, e.DedupeKey), SectionForGroup(e.Group));
     }
 
     private static AlertToPost GlobalResetAlert(GlobalResetEvent e)
@@ -393,7 +394,8 @@ public static class UsageAlertEngine
         var service = ServiceLabelFor(e.ProviderId, e.MeterId);
         var label = MeterLabel(service, e.MeterTitle);
         var body = $"{label} returned to 100% before its scheduled reset ({NyTime.FormatQuotaReset(e.ScheduledResetAt)}).";
-        return new AlertToPost(AlertChannel.Restored, $"Global reset: {label}", body, e.DedupeKey, NotificationId(AlertChannel.Restored, e.DedupeKey), SectionForMeter(e.ProviderId, e.MeterId));
+        return new AlertToPost(AlertChannel.Restored, $"Global reset: {label}", body, e.DedupeKey,
+            QuotaRuleIds.FiveHourNotificationId(e.MeterId) ?? NotificationId(AlertChannel.Restored, e.DedupeKey), SectionForMeter(e.ProviderId, e.MeterId));
     }
 
     private static AlertToPost ManualResetGrantedAlert(ManualResetGrantedEvent e)
@@ -543,6 +545,13 @@ public static class UsageAlertEngine
 
     private static AlertToPost Alert(AlertChannel channel, string title, string body, string key) =>
         new(channel, title, body, key, NotificationId(channel, key));
+
+    /// <summary>
+    /// Alerts sharing a notification id replace each other once posted; within one batch only
+    /// the last one (the most up-to-date figure) is worth sending at all.
+    /// </summary>
+    public static IReadOnlyList<AlertToPost> LatestPerNotification(IReadOnlyList<AlertToPost> alerts) =>
+        alerts.Where((alert, i) => !alerts.Skip(i + 1).Any(later => later.NotificationId == alert.NotificationId)).ToList();
 
     public static int NotificationId(AlertChannel channel, string key)
     {

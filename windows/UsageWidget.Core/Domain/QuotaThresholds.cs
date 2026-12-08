@@ -154,6 +154,18 @@ public static class QuotaRuleIds
         QuotaRuleId.GeminiFiveHour, QuotaRuleId.GeminiWeekly, QuotaRuleId.GeminiThirdPartyFiveHour, QuotaRuleId.GeminiThirdPartyWeekly, QuotaRuleId.GeminiArgonWeekly
     };
 
+    /// <summary>
+    /// Shared notification slot for every alert about a 5-hour meter (threshold crossings,
+    /// resets, global resets), so a newer figure replaces the older notification instead of
+    /// stacking beside it. Null for meters outside a 5-hour window.
+    /// </summary>
+    public static int? FiveHourNotificationId(string meterId)
+    {
+        foreach (var id in new[] { QuotaRuleId.CodexFiveHour, QuotaRuleId.ClaudeFiveHour, QuotaRuleId.GeminiFiveHour, QuotaRuleId.GeminiThirdPartyFiveHour })
+            if (id.MeterId() == meterId) return id.NotificationId();
+        return null;
+    }
+
     public static IReadOnlySet<string> DefaultEnabledWires { get; } =
         All.Where(DefaultEnabled).Select(Wire).ToHashSet(StringComparer.OrdinalIgnoreCase);
 }

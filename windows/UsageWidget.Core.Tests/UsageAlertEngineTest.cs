@@ -23,6 +23,30 @@ public class UsageAlertEngineTest
     }
 
     [Fact]
+    public void FiveHourResetSharesTheThresholdNotificationSlot()
+    {
+        var previous = OpenaiSnapshot(Now - Hour, 3.0, Now - 20_000L, 5.0, Now - 20_000L);
+        var current = OpenaiSnapshot(Now, 100.0, Now + 5 * Hour, 100.0, Now + 160 * Hour);
+        var alerts = UsageAlertEngine.Evaluate(previous, current, Now, Prefs, Array.Empty<string>())
+            .Alerts.Where(a => a.Channel == AlertChannel.Restored).ToList();
+        var five = Assert.Single(alerts, a => a.Body.Contains("5-hour"));
+        var weekly = Assert.Single(alerts, a => a.Body.Contains("weekly"));
+        Assert.Equal(QuotaRuleId.CodexFiveHour.NotificationId(), five.NotificationId);
+        Assert.NotEqual(QuotaRuleId.CodexWeekly.NotificationId(), weekly.NotificationId);
+    }
+
+    [Fact]
+    public void LatestPerNotificationDropsSupersededAlertsInTheSameBatch()
+    {
+        static AlertToPost A(int id, string body) => new(AlertChannel.Quota, "t", body, body, id);
+        var kept = UsageAlertEngine.LatestPerNotification(new[]
+        {
+            A(6405, "Claude reset"), A(6406, "weekly"), A(6405, "Claude: 20% session quota used")
+        });
+        Assert.Equal(new[] { "weekly", "Claude: 20% session quota used" }, kept.Select(a => a.Body));
+    }
+
+    [Fact]
     public void QuietHoursSuppressAlertsButKeepWakesAndDoNotDedupe()
     {
         var local = DateTime.SpecifyKind(new DateTime(2026, 11, 6, 1, 0, 0), DateTimeKind.Unspecified);

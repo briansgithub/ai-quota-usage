@@ -37,6 +37,27 @@ class UsageAlertEngineTest {
     }
 
     @Test
+    fun fiveHourResetSharesTheThresholdNotificationSlot() {
+        val previous = openaiSnapshot(now - hour, 3.0, now - 20_000L, 5.0, now - 20_000L)
+        val current = openaiSnapshot(now, 100.0, now + 5 * hour, 100.0, now + 160 * hour)
+        val alerts = UsageAlertEngine.evaluate(previous, current, now, prefs, emptySet())
+            .alerts.filter { it.channel == AlertChannel.RESTORED }
+        val five = alerts.single { it.body.contains("5-hour") }
+        val weekly = alerts.single { it.body.contains("weekly") }
+        assertEquals(QuotaRuleId.CODEX_FIVE_HOUR.notificationId, five.notificationId)
+        assertTrue(weekly.notificationId != QuotaRuleId.CODEX_WEEKLY.notificationId)
+    }
+
+    @Test
+    fun latestPerNotificationDropsSupersededAlertsInTheSameBatch() {
+        fun a(id: Int, body: String) = AlertToPost(AlertChannel.QUOTA, "t", body, body, id)
+        val kept = UsageAlertEngine.latestPerNotification(
+            listOf(a(6405, "Claude reset"), a(6406, "weekly"), a(6405, "Claude: 20% session quota used"))
+        )
+        assertEquals(listOf("weekly", "Claude: 20% session quota used"), kept.map { it.body })
+    }
+
+    @Test
     fun quietHoursSuppressAlertsButKeepWakesAndDoNotDedupe() {
         val zone = ZoneId.of(NyZone.ID)
         val quietNow = ZonedDateTime.of(2026, 11, 6, 1, 0, 0, 0, zone).toInstant().toEpochMilli()
