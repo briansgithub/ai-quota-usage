@@ -12,11 +12,15 @@ import com.usagewidget.R
 import com.usagewidget.domain.SoftwareSectionId
 
 /**
- * Per-service notification branding. The small icon (status bar) is the monochrome
- * logo; the large icon (shown in the shade, where Android 16+ draws the app icon on the
- * left) is the logo in the service's colour on a white disc.
+ * Notification branding. The small icon (status bar) is always the Usage Widget gauge, so
+ * the app is recognisable there; the large icon (shown inside the notification beside its
+ * text, where Android 16+ draws the app icon on the left) is the service's logo in its
+ * colour on a white disc. [forSection] is the monochrome logo used to draw it.
  */
 object NotificationIcons {
+    @DrawableRes
+    val STATUS_BAR: Int = R.drawable.ic_notify_usage
+
     @DrawableRes
     fun forSection(section: SoftwareSectionId): Int = when (section) {
         SoftwareSectionId.CURSOR -> R.drawable.ic_notify_cursor

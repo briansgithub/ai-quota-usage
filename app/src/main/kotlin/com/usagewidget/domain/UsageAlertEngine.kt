@@ -45,7 +45,9 @@ data class ScheduledWake(
 data class UsageAlertPlan(
     val alerts: List<AlertToPost>,
     val wakes: List<ScheduledWake>,
-    val newSeenKeys: Set<String>
+    val newSeenKeys: Set<String>,
+    /** 5-hour notification slots whose window reset; their old notices no longer apply. */
+    val clearedNotificationIds: Set<Int> = emptySet()
 )
 
 /**
@@ -120,8 +122,30 @@ object UsageAlertEngine {
         return UsageAlertPlan(
             alerts = toPost,
             wakes = wakes.distinctBy { it.uniqueName },
-            newSeenKeys = newSeen
+            newSeenKeys = newSeen,
+            clearedNotificationIds = fiveHourResetSlots(previous, current, nowMs)
         )
+    }
+
+    /**
+     * Notification slots of 5-hour meters whose window reset between the two snapshots
+     * (scheduled reset time passed, or remaining jumped up by [ResetDetector.JUMP_THRESHOLD]).
+     * Independent of alert preferences and quiet hours: clearing a stale notice is silent.
+     */
+    fun fiveHourResetSlots(previous: UsageSnapshot, current: UsageSnapshot, nowMs: Long): Set<Int> {
+        val prevMeters = previous.providers.flatMap { it.meters }.associateBy { it.id }
+        val currMeters = current.providers.flatMap { it.meters }.associateBy { it.id }
+        return QuotaRuleId.entries.mapNotNull { rule ->
+            val slot = QuotaRuleId.fiveHourNotificationId(rule.meterId) ?: return@mapNotNull null
+            val before = prevMeters[rule.meterId] ?: return@mapNotNull null
+            val after = currMeters[rule.meterId] ?: return@mapNotNull null
+            val resetAt = before.resetsAtEpochMs
+            val resetPassed = resetAt != null && resetAt > previous.fetchedAtEpochMs && resetAt <= nowMs
+            val b = before.remainingAmount()
+            val a = after.remainingAmount()
+            val jumped = b != null && a != null && a - b >= ResetDetector.JUMP_THRESHOLD
+            slot.takeIf { resetPassed || jumped }
+        }.toSet()
     }
 
     private fun restoredAlert(event: RestoredUsageEvent): AlertToPost {

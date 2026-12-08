@@ -185,6 +185,7 @@ internal static class StartupManager
 
 internal static class ToastService
 {
+    private const string AlertGroup = "alerts";
     private static volatile bool _stopped;
 
     public static void Stop()
@@ -200,6 +201,13 @@ internal static class ToastService
     /// </summary>
     public static void Show(AlertToPost alert) =>
         Show(alert.Title, alert.Body, alert.Section, alert.NotificationId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+    /// <summary>Removes the toast in an alert slot from Action Center, e.g. once its 5-hour window resets.</summary>
+    public static void Remove(int notificationId)
+    {
+        try { ToastNotificationManagerCompat.History.Remove(notificationId.ToString(System.Globalization.CultureInfo.InvariantCulture), AlertGroup); }
+        catch { /* unpackaged toast history may be unavailable */ }
+    }
 
     /// <summary>Shows a toast; with a <paramref name="section"/> it carries that service's logo.</summary>
     public static void Show(string title, string body, SoftwareSectionId? section = null, string? tag = null)
@@ -218,7 +226,7 @@ internal static class ToastService
                 builder.Show(toast =>
                 {
                     toast.Tag = tag;
-                    toast.Group = "alerts";
+                    toast.Group = AlertGroup;
                 });
         }
         catch

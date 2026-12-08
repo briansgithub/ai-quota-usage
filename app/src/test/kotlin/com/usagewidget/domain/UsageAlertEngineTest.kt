@@ -49,6 +49,18 @@ class UsageAlertEngineTest {
     }
 
     @Test
+    fun fiveHourResetClearsItsSlotEvenWithResetAlertsOff() {
+        val previous = openaiSnapshot(now - hour, 3.0, now - 20_000L, 5.0, now - 20_000L)
+        val current = openaiSnapshot(now, 100.0, now + 5 * hour, 100.0, now + 160 * hour)
+        val plan = UsageAlertEngine.evaluate(previous, current, now, prefs.copy(notifyUsageRestored = false), emptySet())
+        assertEquals(setOf(QuotaRuleId.CODEX_FIVE_HOUR.notificationId), plan.clearedNotificationIds)
+
+        val sameWindow = openaiSnapshot(now, 2.0, now + hour, 5.0, now + 40 * hour)
+        val unchanged = openaiSnapshot(now - hour, 3.0, now + hour, 5.0, now + 40 * hour)
+        assertTrue(UsageAlertEngine.evaluate(unchanged, sameWindow, now, prefs, emptySet()).clearedNotificationIds.isEmpty())
+    }
+
+    @Test
     fun latestPerNotificationDropsSupersededAlertsInTheSameBatch() {
         fun a(id: Int, body: String) = AlertToPost(AlertChannel.QUOTA, "t", body, body, id)
         val kept = UsageAlertEngine.latestPerNotification(

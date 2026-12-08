@@ -57,7 +57,7 @@ class StaleNotifier(
         )
         val text = listOfNotNull(stale.lastUpdatedLine, stale.shortReason).joinToString(" · ")
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(NotificationIcons.forSection(section))
+            .setSmallIcon(NotificationIcons.STATUS_BAR)
             .setLargeIcon(NotificationIcons.largeIcon(context, section))
             .setContentTitle("${section.title} usage is stale")
             .setContentText(text.ifBlank { "Latest refresh failed." })
