@@ -249,6 +249,7 @@ private fun SoftwareSection.creditMeterId(): String? =
 private fun SoftwareSection.weeklyMeterId(): String? = when (id) {
     SoftwareSectionId.CODEX -> "openai.weekly"
     SoftwareSectionId.CLAUDE -> "claude.weekly"
+    SoftwareSectionId.GEMINI_WEB -> "gemini_web.weekly"
     else -> null
 }
 
@@ -256,12 +257,14 @@ private fun SoftwareSection.weeklyMeterIds(): List<String> = when (id) {
     SoftwareSectionId.CODEX -> listOf("openai.weekly")
     SoftwareSectionId.CLAUDE -> listOf("claude.weekly")
     SoftwareSectionId.GEMINI -> listOf("gemini.gemini-weekly", "gemini.3p-weekly")
+    SoftwareSectionId.GEMINI_WEB -> listOf("gemini_web.weekly")
     else -> emptyList()
 }
 
 private fun SoftwareSection.fiveHourMeterId(): String? = when (id) {
     SoftwareSectionId.CODEX -> "openai.five_hour"
     SoftwareSectionId.CLAUDE -> "claude.five_hour"
+    SoftwareSectionId.GEMINI_WEB -> "gemini_web.five_hour"
     else -> null
 }
 

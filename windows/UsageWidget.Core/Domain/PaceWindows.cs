@@ -17,6 +17,8 @@ public static class PaceWindows
         ClaudeMeterIds.Weekly or ClaudeMeterIds.WeeklyOpus or ClaudeMeterIds.WeeklySonnet => ClaudeMeterIds.WeekMs,
         "gemini.gemini-5h" or "gemini.3p-5h" => GeminiUsageParser.FiveHours,
         "gemini.gemini-weekly" or "gemini.3p-weekly" or "gemini.argon-weekly" => GeminiUsageParser.Week,
+        GeminiWebMeterIds.FiveHour => GeminiWebMeterIds.FiveHourMs,
+        GeminiWebMeterIds.Weekly => GeminiWebMeterIds.WeekMs,
         "cursor.grok_bot" => PacingPolicy.GrokPeriodMs,
         "cursor.models" or "cursor.other" => PacingPolicy.CursorPeriodMs,
         _ => null

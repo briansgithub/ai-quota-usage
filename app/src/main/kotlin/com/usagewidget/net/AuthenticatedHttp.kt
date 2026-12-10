@@ -41,6 +41,19 @@ class AuthenticatedHttp(
         extraHeaders
     )
 
+    fun getText(
+        url: String,
+        cookieHost: String,
+        extraHeaders: Map<String, String> = emptyMap(),
+        accept: String = "*/*"
+    ): HttpJsonResult = execute(
+        Request.Builder().url(url).get(),
+        cookieHost,
+        extraHeaders,
+        requireJson = false,
+        accept = accept
+    )
+
     fun postJson(
         url: String,
         cookieHost: String,
@@ -57,9 +70,11 @@ class AuthenticatedHttp(
     private fun execute(
         builder: Request.Builder,
         cookieHost: String,
-        extraHeaders: Map<String, String>
+        extraHeaders: Map<String, String>,
+        requireJson: Boolean = true,
+        accept: String = "application/json"
     ): HttpJsonResult {
-        builder.header("Accept", "application/json")
+        builder.header("Accept", accept)
         builder.header("User-Agent", AppHeaders.USER_AGENT)
         builder.header("Accept-Language", "en-US,en;q=0.9")
         builder.header("Cache-Control", "no-cache, no-store")
@@ -95,7 +110,7 @@ class AuthenticatedHttp(
             if (!result.isSuccessful) {
                 throw ProviderHttpException(result.code, summarizeBody(result.body), result.finalUrl)
             }
-            if (!HttpBodies.looksLikeJson(result.body)) {
+            if (requireJson && !HttpBodies.looksLikeJson(result.body)) {
                 if (HttpBodies.looksLikeHtml(result.body)) {
                     throw SessionExpiredException(result.code, result.finalUrl)
                 }

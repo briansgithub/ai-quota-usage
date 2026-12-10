@@ -11,6 +11,7 @@ public static class SnapshotMerger
         ProviderId.OpenAi => new[] { SoftwareSectionId.Codex },
         ProviderId.Claude => new[] { SoftwareSectionId.Claude },
         ProviderId.Gemini => new[] { SoftwareSectionId.Gemini },
+        ProviderId.GeminiWeb => new[] { SoftwareSectionId.GeminiWeb },
         _ => Array.Empty<SoftwareSectionId>()
     };
 
@@ -19,6 +20,7 @@ public static class SnapshotMerger
         SoftwareSectionId.Codex => ProviderId.OpenAi,
         SoftwareSectionId.Claude => ProviderId.Claude,
         SoftwareSectionId.Gemini => ProviderId.Gemini,
+        SoftwareSectionId.GeminiWeb => ProviderId.GeminiWeb,
         _ => ProviderId.Cursor
     };
 

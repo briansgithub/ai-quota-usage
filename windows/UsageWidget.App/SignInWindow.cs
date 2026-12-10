@@ -63,6 +63,7 @@ internal sealed class SignInWindow : Window
         {
             ProviderId.Cursor => CursorEndpoints.LoginPage,
             ProviderId.Claude => ClaudeEndpoints.LoginPage,
+            ProviderId.GeminiWeb => GeminiWebEndpoints.LoginPage,
             _ => OpenAiEndpoints.LoginPage
         };
         _web.CoreWebView2.Navigate(url);
@@ -74,6 +75,12 @@ internal sealed class SignInWindow : Window
     private async Task PollSession()
     {
         if (_captured || _closing || _host.IsExiting || _web.CoreWebView2 is null) return;
+        if (_provider == ProviderId.GeminiWeb)
+        {
+            var src = _web.CoreWebView2.Source ?? "";
+            if (!src.Contains("gemini.google.com", StringComparison.OrdinalIgnoreCase) || HttpBodies.LooksLikeLoginUrl(src))
+                return;
+        }
         if (!await WebViewCookieBridge.WebViewHasSessionAsync(_web, _provider)) return;
         _hint.Text = "Got the session cookie. Closing and refreshing…";
         await CaptureAndClose(requireSession: true);

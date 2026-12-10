@@ -88,7 +88,8 @@ object RatioLearner {
         PacePair("codex", "Codex", ProviderId.OPENAI, SoftwareSectionId.CODEX, "openai.five_hour", "openai.weekly"),
         PacePair("claude", "Claude", ProviderId.CLAUDE, SoftwareSectionId.CLAUDE, "claude.five_hour", "claude.weekly"),
         PacePair("gemini:main", "Gemini", ProviderId.GEMINI, SoftwareSectionId.GEMINI, "gemini.gemini-5h", "gemini.gemini-weekly"),
-        PacePair("gemini:3p", "Gemini 3rd-party", ProviderId.GEMINI, SoftwareSectionId.GEMINI, "gemini.3p-5h", "gemini.3p-weekly")
+        PacePair("gemini:3p", "Gemini 3rd-party", ProviderId.GEMINI, SoftwareSectionId.GEMINI, "gemini.3p-5h", "gemini.3p-weekly"),
+        PacePair("gemini_web", "Gemini Web", ProviderId.GEMINI_WEB, SoftwareSectionId.GEMINI_WEB, "gemini_web.five_hour", "gemini_web.weekly")
     )
 
     /** Fixed pairs plus Codex extra models ("Name · 5-hour" with "Name · Weekly"). */

@@ -9,6 +9,7 @@ object SnapshotMerger {
         ProviderId.OPENAI -> listOf(SoftwareSectionId.CODEX)
         ProviderId.CLAUDE -> listOf(SoftwareSectionId.CLAUDE)
         ProviderId.GEMINI -> listOf(SoftwareSectionId.GEMINI)
+        ProviderId.GEMINI_WEB -> listOf(SoftwareSectionId.GEMINI_WEB)
     }
 
     private fun providerOf(section: SoftwareSectionId): ProviderId = when (section) {
@@ -16,6 +17,7 @@ object SnapshotMerger {
         SoftwareSectionId.CODEX -> ProviderId.OPENAI
         SoftwareSectionId.CLAUDE -> ProviderId.CLAUDE
         SoftwareSectionId.GEMINI -> ProviderId.GEMINI
+        SoftwareSectionId.GEMINI_WEB -> ProviderId.GEMINI_WEB
     }
 
     /** Cursor + OpenAI only; any other provider keeps its previous state. */

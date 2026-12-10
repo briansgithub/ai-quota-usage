@@ -3,6 +3,7 @@ package com.usagewidget.auth
 import com.usagewidget.domain.ProviderId
 import com.usagewidget.providers.cursor.CursorEndpoints
 import com.usagewidget.providers.claude.ClaudeEndpoints
+import com.usagewidget.providers.geminiweb.GeminiWebEndpoints
 import com.usagewidget.providers.openai.OpenAiEndpoints
 
 /**
@@ -30,5 +31,6 @@ object SessionPaste {
         ProviderId.OPENAI -> OpenAiEndpoints.SESSION_COOKIE_PREFIX
         ProviderId.CLAUDE -> ClaudeEndpoints.SESSION_COOKIE
         ProviderId.GEMINI -> error("Gemini uses OAuth, not cookies")
+        ProviderId.GEMINI_WEB -> GeminiWebEndpoints.PRIMARY_SESSION_COOKIE
     }
 }

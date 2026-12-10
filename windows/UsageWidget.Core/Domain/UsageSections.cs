@@ -59,8 +59,37 @@ public static class UsageSections
             GrokSection(cursor, hydrated.Health(SoftwareSectionId.GrokBot), nowMs),
             CodexSection(openai, hydrated.Health(SoftwareSectionId.Codex), nowMs),
             ClaudeSection(claude, hydrated.Health(SoftwareSectionId.Claude), nowMs),
-            GeminiSection(hydrated.Provider(ProviderId.Gemini), hydrated.Health(SoftwareSectionId.Gemini), nowMs)
+            GeminiSection(hydrated.Provider(ProviderId.Gemini), hydrated.Health(SoftwareSectionId.Gemini), nowMs),
+            GeminiWebSection(hydrated.Provider(ProviderId.GeminiWeb), hydrated.Health(SoftwareSectionId.GeminiWeb), nowMs)
         };
+    }
+
+    private static SoftwareSection GeminiWebSection(ProviderSnapshot? geminiWeb, SectionHealth health, long nowMs)
+    {
+        var status = geminiWeb?.ProviderStatus ?? ProviderStatus.Unsigned;
+        var sourceMeters = (geminiWeb?.MeterList.Count > 0
+            ? geminiWeb.MeterList
+            : health.OutcomeEnum == FetchOutcome.Success
+                ? Array.Empty<UsageMeter>()
+                : health.LastGoodMeterList).ToList();
+        var live = MeterIds.GeminiWebMeters(sourceMeters);
+        var meters = live.Count > 0
+            ? live
+            : new List<UsageMeter>
+            {
+                new(GeminiWebMeterIds.FiveHour, "5-hour", ResetLabel: "Waiting for data"),
+                new(GeminiWebMeterIds.Weekly, "Weekly", ResetLabel: "Waiting for data")
+            };
+        var stale = health.StaleView(nowMs);
+        return new SoftwareSection(
+            SoftwareSectionId.GeminiWeb,
+            ProviderId.GeminiWeb,
+            status,
+            geminiWeb?.PlanLabel ?? health.LastGoodPlanLabel,
+            stale.ShortReason ?? geminiWeb?.Error,
+            meters,
+            health,
+            stale);
     }
 
     private static SoftwareSection GeminiSection(ProviderSnapshot? gemini, SectionHealth health, long nowMs)

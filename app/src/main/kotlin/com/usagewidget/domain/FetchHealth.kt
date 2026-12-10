@@ -211,6 +211,9 @@ object MeterIds {
     fun claudeMeters(meters: List<UsageMeter>): List<UsageMeter> =
         meters.filter { it.id.startsWith("claude.") }
 
+    fun geminiWebMeters(meters: List<UsageMeter>): List<UsageMeter> =
+        meters.filter { it.id.startsWith("gemini_web.") }
+
     fun forSection(sectionId: SoftwareSectionId, meters: List<UsageMeter>): List<UsageMeter> =
         when (sectionId) {
             SoftwareSectionId.CURSOR -> cursorMeters(meters)
@@ -218,6 +221,7 @@ object MeterIds {
             SoftwareSectionId.CODEX -> codexMeters(meters)
             SoftwareSectionId.CLAUDE -> claudeMeters(meters)
             SoftwareSectionId.GEMINI -> meters.filter { it.id.startsWith("gemini.") }
+            SoftwareSectionId.GEMINI_WEB -> geminiWebMeters(meters)
         }
 }
 
@@ -233,7 +237,8 @@ object HealthSynthesis {
             synthesized(SoftwareSectionId.GROK_BOT, cursor, MeterIds.grokMeters(cursor?.meters.orEmpty()), at),
             synthesized(SoftwareSectionId.CODEX, openai, MeterIds.codexMeters(openai?.meters.orEmpty()), at),
             synthesized(SoftwareSectionId.CLAUDE, claude, MeterIds.claudeMeters(claude?.meters.orEmpty()), at),
-            synthesized(SoftwareSectionId.GEMINI, snapshot.provider(ProviderId.GEMINI), snapshot.provider(ProviderId.GEMINI)?.meters.orEmpty(), at)
+            synthesized(SoftwareSectionId.GEMINI, snapshot.provider(ProviderId.GEMINI), snapshot.provider(ProviderId.GEMINI)?.meters.orEmpty(), at),
+            synthesized(SoftwareSectionId.GEMINI_WEB, snapshot.provider(ProviderId.GEMINI_WEB), MeterIds.geminiWebMeters(snapshot.provider(ProviderId.GEMINI_WEB)?.meters.orEmpty()), at)
         )
         return snapshot.copy(sectionHealth = health)
     }

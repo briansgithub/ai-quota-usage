@@ -1,6 +1,7 @@
 package com.usagewidget.domain
 
 import com.usagewidget.providers.claude.ClaudeMeterIds
+import com.usagewidget.providers.geminiweb.GeminiWebMeterIds
 
 /**
  * "Only models with usage remaining": hides bars for quota that is spent until its
@@ -111,6 +112,10 @@ object UsageRemaining {
         SoftwareSectionId.GEMINI -> when (meter.id) {
             "gemini.gemini-5h", "gemini.gemini-weekly" -> "gemini:main"
             "gemini.3p-5h", "gemini.3p-weekly" -> "gemini:3p"
+            else -> meter.id
+        }
+        SoftwareSectionId.GEMINI_WEB -> when (meter.id) {
+            GeminiWebMeterIds.FIVE_HOUR, GeminiWebMeterIds.WEEKLY -> "gemini_web"
             else -> meter.id
         }
         else -> meter.id

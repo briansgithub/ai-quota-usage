@@ -59,7 +59,7 @@ object AdaptiveRefresh {
     const val MIN_RISE_PERCENT = 0.5
     const val ONSET_DELAY_MS = 20_000L
 
-    val ALL_PROVIDERS = listOf(ProviderId.CURSOR, ProviderId.OPENAI, ProviderId.GEMINI, ProviderId.CLAUDE)
+    val ALL_PROVIDERS = listOf(ProviderId.CURSOR, ProviderId.OPENAI, ProviderId.GEMINI, ProviderId.CLAUDE, ProviderId.GEMINI_WEB)
 
     /** The largest increase of any of the provider's bars between two fetches; 0 for none or a reset. */
     fun barRise(before: ProviderSnapshot?, after: ProviderSnapshot?): Double {

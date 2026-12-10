@@ -262,4 +262,5 @@ private fun pasteHost(provider: ProviderId): String = when (provider) {
     ProviderId.OPENAI -> "chatgpt.com"
     ProviderId.CLAUDE -> "claude.ai"
     ProviderId.GEMINI -> "accounts.google.com"
+    ProviderId.GEMINI_WEB -> "gemini.google.com"
 }

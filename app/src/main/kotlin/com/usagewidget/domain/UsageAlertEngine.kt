@@ -155,6 +155,8 @@ object UsageAlertEngine {
             "codex.weekly" -> "Codex weekly limit has reset ($remaining)."
             "claude.five_hour" -> "Claude session limit has reset ($remaining)."
             "claude.weekly" -> "Claude weekly limit has reset ($remaining)."
+            "gemini_web.five_hour" -> "Gemini Web 5-hour limit has reset ($remaining)."
+            "gemini_web.weekly" -> "Gemini Web weekly limit has reset ($remaining)."
             "grok.weekly" -> "Grok Bot weekly limit has reset ($remaining)."
             "cursor.plan" -> "Cursor plan usage has reset ($remaining)."
             else -> "${event.serviceLabel} usage has reset ($remaining)."
@@ -217,6 +219,7 @@ object UsageAlertEngine {
         providerId == "claude" -> SoftwareSectionId.CLAUDE
         providerId == "cursor" -> SoftwareSectionId.CURSOR
         providerId == "gemini" -> SoftwareSectionId.GEMINI
+        providerId == "gemini_web" -> SoftwareSectionId.GEMINI_WEB
         else -> null
     }
 
@@ -389,6 +392,7 @@ object UsageAlertEngine {
     private fun sectionForGroup(group: String): SoftwareSectionId? = when (group.substringBefore('.')) {
         "codex" -> SoftwareSectionId.CODEX
         "claude" -> SoftwareSectionId.CLAUDE
+        "gemini_web" -> SoftwareSectionId.GEMINI_WEB
         "grok" -> SoftwareSectionId.GROK_BOT
         "cursor" -> SoftwareSectionId.CURSOR
         else -> null

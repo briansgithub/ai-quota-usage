@@ -20,6 +20,7 @@ import com.usagewidget.auth.SecureCookieStore
 import com.usagewidget.domain.ProviderId
 import com.usagewidget.providers.cursor.CursorEndpoints
 import com.usagewidget.providers.claude.ClaudeEndpoints
+import com.usagewidget.providers.geminiweb.GeminiWebEndpoints
 import com.usagewidget.providers.openai.OpenAiEndpoints
 
 data class LoginPageState(
@@ -217,6 +218,7 @@ fun loginStartUrl(provider: ProviderId): String = when (provider) {
     ProviderId.OPENAI -> OpenAiEndpoints.LOGIN_PAGE
     ProviderId.CLAUDE -> ClaudeEndpoints.LOGIN_PAGE
     ProviderId.GEMINI -> error("Gemini uses external browser OAuth")
+    ProviderId.GEMINI_WEB -> GeminiWebEndpoints.LOGIN_PAGE
 }
 
 fun loginFallbackUrl(provider: ProviderId): String = when (provider) {
@@ -224,6 +226,7 @@ fun loginFallbackUrl(provider: ProviderId): String = when (provider) {
     ProviderId.OPENAI -> OpenAiEndpoints.LOGIN_FALLBACK
     ProviderId.CLAUDE -> ClaudeEndpoints.LOGIN_PAGE
     ProviderId.GEMINI -> error("Gemini uses external browser OAuth")
+    ProviderId.GEMINI_WEB -> GeminiWebEndpoints.USAGE_PAGE
 }
 
 fun landedOnProviderHome(provider: ProviderId, url: String): Boolean {
@@ -245,6 +248,10 @@ fun landedOnProviderHome(provider: ProviderId, url: String): Boolean {
                 !lower.contains("/login") &&
                 !lower.contains("/magic-link") &&
                 !lower.contains("/oauth")
+        ProviderId.GEMINI_WEB ->
+            lower.contains("gemini.google.com") &&
+                !lower.contains("accounts.google.com") &&
+                !lower.contains("/signin")
     }
 }
 

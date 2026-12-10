@@ -43,7 +43,9 @@ public enum QuotaRuleId
     GeminiWeekly,
     GeminiThirdPartyFiveHour,
     GeminiThirdPartyWeekly,
-    GeminiArgonWeekly
+    GeminiArgonWeekly,
+    GeminiWebFiveHour,
+    GeminiWebWeekly
 }
 
 public static class QuotaRuleIds
@@ -61,6 +63,8 @@ public static class QuotaRuleIds
         QuotaRuleId.GeminiThirdPartyFiveHour => "gemini.3p-5h",
         QuotaRuleId.GeminiWeekly => "gemini.gemini-weekly",
         QuotaRuleId.GeminiFiveHour => "gemini.gemini-5h",
+        QuotaRuleId.GeminiWebFiveHour => GeminiWebMeterIds.FiveHour,
+        QuotaRuleId.GeminiWebWeekly => GeminiWebMeterIds.Weekly,
         _ => throw new ArgumentOutOfRangeException(nameof(id))
     };
 
@@ -77,6 +81,8 @@ public static class QuotaRuleIds
         QuotaRuleId.GeminiThirdPartyFiveHour => "gemini.3p-5h",
         QuotaRuleId.GeminiWeekly => "gemini.gemini-weekly",
         QuotaRuleId.GeminiFiveHour => "gemini.gemini-5h",
+        QuotaRuleId.GeminiWebFiveHour => GeminiWebMeterIds.FiveHour,
+        QuotaRuleId.GeminiWebWeekly => GeminiWebMeterIds.Weekly,
         _ => throw new ArgumentOutOfRangeException(nameof(id))
     };
 
@@ -93,6 +99,8 @@ public static class QuotaRuleIds
         QuotaRuleId.GeminiThirdPartyFiveHour => SoftwareSectionId.Gemini,
         QuotaRuleId.GeminiWeekly => SoftwareSectionId.Gemini,
         QuotaRuleId.GeminiFiveHour => SoftwareSectionId.Gemini,
+        QuotaRuleId.GeminiWebFiveHour => SoftwareSectionId.GeminiWeb,
+        QuotaRuleId.GeminiWebWeekly => SoftwareSectionId.GeminiWeb,
         _ => throw new ArgumentOutOfRangeException(nameof(id))
     };
 
@@ -109,6 +117,8 @@ public static class QuotaRuleIds
         QuotaRuleId.GeminiThirdPartyFiveHour => "Gemini",
         QuotaRuleId.GeminiWeekly => "Gemini",
         QuotaRuleId.GeminiFiveHour => "Gemini",
+        QuotaRuleId.GeminiWebFiveHour => "Gemini Web",
+        QuotaRuleId.GeminiWebWeekly => "Gemini Web",
         _ => throw new ArgumentOutOfRangeException(nameof(id))
     };
 
@@ -125,6 +135,8 @@ public static class QuotaRuleIds
         QuotaRuleId.GeminiThirdPartyFiveHour => "third-party 5-hour",
         QuotaRuleId.GeminiWeekly => "weekly",
         QuotaRuleId.GeminiFiveHour => "5-hour",
+        QuotaRuleId.GeminiWebFiveHour => "5-hour",
+        QuotaRuleId.GeminiWebWeekly => "weekly",
         _ => throw new ArgumentOutOfRangeException(nameof(id))
     };
 
@@ -144,6 +156,8 @@ public static class QuotaRuleIds
         QuotaRuleId.GeminiThirdPartyFiveHour => 6409,
         QuotaRuleId.GeminiWeekly => 6408,
         QuotaRuleId.GeminiFiveHour => 6407,
+        QuotaRuleId.GeminiWebFiveHour => 6412,
+        QuotaRuleId.GeminiWebWeekly => 6413,
         _ => 6400
     };
 
@@ -151,7 +165,8 @@ public static class QuotaRuleIds
     {
         QuotaRuleId.GrokWeekly, QuotaRuleId.CursorModels, QuotaRuleId.CodexFiveHour, QuotaRuleId.CodexWeekly,
         QuotaRuleId.ClaudeFiveHour, QuotaRuleId.ClaudeWeekly,
-        QuotaRuleId.GeminiFiveHour, QuotaRuleId.GeminiWeekly, QuotaRuleId.GeminiThirdPartyFiveHour, QuotaRuleId.GeminiThirdPartyWeekly, QuotaRuleId.GeminiArgonWeekly
+        QuotaRuleId.GeminiFiveHour, QuotaRuleId.GeminiWeekly, QuotaRuleId.GeminiThirdPartyFiveHour, QuotaRuleId.GeminiThirdPartyWeekly, QuotaRuleId.GeminiArgonWeekly,
+        QuotaRuleId.GeminiWebFiveHour, QuotaRuleId.GeminiWebWeekly
     };
 
     /// <summary>
@@ -161,7 +176,7 @@ public static class QuotaRuleIds
     /// </summary>
     public static int? FiveHourNotificationId(string meterId)
     {
-        foreach (var id in new[] { QuotaRuleId.CodexFiveHour, QuotaRuleId.ClaudeFiveHour, QuotaRuleId.GeminiFiveHour, QuotaRuleId.GeminiThirdPartyFiveHour })
+        foreach (var id in new[] { QuotaRuleId.CodexFiveHour, QuotaRuleId.ClaudeFiveHour, QuotaRuleId.GeminiFiveHour, QuotaRuleId.GeminiThirdPartyFiveHour, QuotaRuleId.GeminiWebFiveHour })
             if (id.MeterId() == meterId) return id.NotificationId();
         return null;
     }

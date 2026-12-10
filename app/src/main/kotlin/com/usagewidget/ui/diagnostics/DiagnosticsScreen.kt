@@ -218,6 +218,11 @@ fun DiagnosticsScreen(
                     checked = QuotaRuleId.GEMINI_FIVE_HOUR.wire in quota.enabledRules,
                     onCheckedChange = { viewModel.setQuotaGeminiEnabled(it) }
                 )
+                SettingSwitch(
+                    label = "Gemini (Web) quota",
+                    checked = QuotaRuleId.GEMINI_WEB_FIVE_HOUR.wire in quota.enabledRules,
+                    onCheckedChange = { viewModel.setQuotaGeminiWebEnabled(it) }
+                )
                 var thresholdsCsv by rememberSaveable(quota.thresholdsCsv) { mutableStateOf(quota.thresholdsCsv) }
                 OutlinedTextField(
                     value = thresholdsCsv,

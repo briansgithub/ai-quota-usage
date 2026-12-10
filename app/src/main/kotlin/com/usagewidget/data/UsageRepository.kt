@@ -19,6 +19,9 @@ import com.usagewidget.providers.cursor.CursorUsageClient
 import com.usagewidget.providers.claude.ClaudeEndpoints
 import com.usagewidget.providers.claude.ClaudeUsageClient
 import com.usagewidget.providers.claude.ClaudeUsageParser
+import com.usagewidget.providers.geminiweb.GeminiWebEndpoints
+import com.usagewidget.providers.geminiweb.GeminiWebUsageClient
+import com.usagewidget.providers.geminiweb.GeminiWebUsageParser
 import com.usagewidget.providers.openai.OpenAiEndpoints
 import com.usagewidget.providers.openai.OpenAiUsageClient
 import com.usagewidget.refresh.StaleNotifier
@@ -43,6 +46,7 @@ class UsageRepository private constructor(private val context: Context) {
     private val cursor = CursorUsageClient(http, cookies)
     private val openai = OpenAiUsageClient(http, cookies)
     private val claude = ClaudeUsageClient(http, cookies)
+    private val geminiWeb = GeminiWebUsageClient(http, cookies)
     private val extractor = HiddenWebViewExtractor(context.applicationContext)
     private val mutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -83,14 +87,14 @@ class UsageRepository private constructor(private val context: Context) {
             val now = System.currentTimeMillis()
             val previous = _snapshot.value
             val wanted = { p: ProviderId -> only == null || p in only }
-            // Fetch order Cursor, OpenAI, Gemini, Claude; merge order Cursor, OpenAI, Claude, Gemini.
+            // Fetch order Cursor, OpenAI, Gemini, Claude, Gemini Web; merge order Cursor, OpenAI, Claude, Gemini, Gemini Web.
             val results = mutableMapOf<ProviderId, ProviderResult>()
-            for (p in listOf(ProviderId.CURSOR, ProviderId.OPENAI, ProviderId.GEMINI, ProviderId.CLAUDE)) {
+            for (p in listOf(ProviderId.CURSOR, ProviderId.OPENAI, ProviderId.GEMINI, ProviderId.CLAUDE, ProviderId.GEMINI_WEB)) {
                 if (wanted(p)) results[p] = fetchProvider(p, allowHtmlFallback && p != ProviderId.GEMINI, now)
             }
             val combined = SnapshotMerger.merge(
                 previous = previous,
-                rounds = listOf(ProviderId.CURSOR, ProviderId.OPENAI, ProviderId.CLAUDE, ProviderId.GEMINI)
+                rounds = listOf(ProviderId.CURSOR, ProviderId.OPENAI, ProviderId.CLAUDE, ProviderId.GEMINI, ProviderId.GEMINI_WEB)
                     .mapNotNull { p -> results[p]?.let { SnapshotMerger.ProviderRound(p, it, cookies.hasSession(p)) } },
                 nowMs = now
             )
@@ -136,6 +140,7 @@ class UsageRepository private constructor(private val context: Context) {
                 ProviderId.OPENAI -> openai.fetch(now)
                 ProviderId.CLAUDE -> claude.fetch(now)
                 ProviderId.GEMINI -> com.usagewidget.providers.gemini.GeminiOAuth.fetch(cookies, now)
+                ProviderId.GEMINI_WEB -> geminiWeb.fetch(now)
             }
         }
         if (provider == ProviderId.GEMINI) return result
@@ -165,6 +170,28 @@ class UsageRepository private constructor(private val context: Context) {
                         )
                     }
                 }
+                if (provider == ProviderId.GEMINI_WEB) {
+                    val payload = extractor.readGeminiWebUsage()
+                    cookies.captureFromCookieManager(ProviderId.GEMINI_WEB)
+                    return@runCatching if (payload == HiddenWebViewExtractor.GEMINI_WEB_SIGNED_OUT) {
+                        ProviderResult.NeedsSignIn(
+                            message = "Gemini Web session expired. Sign in again.",
+                            attempts = result.attempts + FetchAttempt.of(
+                                atEpochMs = now,
+                                sectionId = SoftwareSectionId.GEMINI_WEB,
+                                outcome = FetchOutcome.AUTH_EXPIRED,
+                                message = "gemini.google.com requires sign-in",
+                                endpoint = GeminiWebEndpoints.USAGE_PAGE,
+                                source = "webview"
+                            )
+                        )
+                    } else {
+                        ProviderResult.Success(
+                            geminiWeb.snapshotFromWebPreload(payload, now),
+                            attempts = result.attempts + geminiWeb.webAttempt(now)
+                        )
+                    }
+                }
                 val text = extractor.extractPageText(provider)
                 when (provider) {
                     ProviderId.CURSOR -> {
@@ -181,7 +208,7 @@ class UsageRepository private constructor(private val context: Context) {
                             attempts = result.attempts + openai.htmlAttempt(now)
                         )
                     }
-                    ProviderId.CLAUDE, ProviderId.GEMINI -> error("unreachable")
+                    ProviderId.CLAUDE, ProviderId.GEMINI, ProviderId.GEMINI_WEB -> error("unreachable")
                 }
             }.getOrElse { htmlError ->
                 val htmlAttempts = htmlFallbackAttempts(provider, htmlError, now)
@@ -219,6 +246,11 @@ class UsageRepository private constructor(private val context: Context) {
             ProviderId.CLAUDE -> listOf(
                 FetchErrorClassifier.attempt(
                     error, SoftwareSectionId.CLAUDE, ClaudeEndpoints.USAGE_PAGE, now, source = "webview"
+                )
+            )
+            ProviderId.GEMINI_WEB -> listOf(
+                FetchErrorClassifier.attempt(
+                    error, SoftwareSectionId.GEMINI_WEB, GeminiWebEndpoints.USAGE_PAGE, now, source = "webview"
                 )
             )
         }

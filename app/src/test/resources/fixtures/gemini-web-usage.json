@@ -1,0 +1,47 @@
+[
+  {
+    "data": {
+      "viewer": {
+        "status": {
+          "rejectionReason": null,
+          "featureGates": {
+            "canSeeUsageLimits": true
+          },
+          "accountAttributes": {
+            "isDasherAccount": false,
+            "isTier1ConsumerAccount": true
+          }
+        },
+        "if_can_see_usage_limits": {
+          "rpcs": {
+            "getUsageInfo": {
+              "subscriptionTier": "TIER1",
+              "pools": [
+                {
+                  "poolType": "GXU_WEEKLY",
+                  "percentageUsed": 0.0366432,
+                  "remainingCredits": "46611",
+                  "gxu": {
+                    "windowRefreshesAt": "2026-12-15T05:32:53.973114Z"
+                  }
+                },
+                {
+                  "poolType": "GXU_FIVE_HOURLY",
+                  "percentageUsed": 0.22,
+                  "remainingCredits": "1867",
+                  "gxu": {
+                    "windowRefreshesAt": "2026-12-10T20:32:53.973001Z"
+                  }
+                }
+              ],
+              "useOverageAiCredits": false,
+              "advancedSettings": null
+            },
+            "id": "ViewerRpcs__viewer_rpcs_v1"
+          }
+        }
+      }
+    },
+    "path": []
+  }
+]

@@ -84,7 +84,8 @@ public static class RatioLearner
         new PacePair("codex", "Codex", ProviderId.OpenAi, SoftwareSectionId.Codex, "openai.five_hour", "openai.weekly"),
         new PacePair("claude", "Claude", ProviderId.Claude, SoftwareSectionId.Claude, "claude.five_hour", "claude.weekly"),
         new PacePair("gemini:main", "Gemini", ProviderId.Gemini, SoftwareSectionId.Gemini, "gemini.gemini-5h", "gemini.gemini-weekly"),
-        new PacePair("gemini:3p", "Gemini 3rd-party", ProviderId.Gemini, SoftwareSectionId.Gemini, "gemini.3p-5h", "gemini.3p-weekly")
+        new PacePair("gemini:3p", "Gemini 3rd-party", ProviderId.Gemini, SoftwareSectionId.Gemini, "gemini.3p-5h", "gemini.3p-weekly"),
+        new PacePair("gemini_web", "Gemini Web", ProviderId.GeminiWeb, SoftwareSectionId.GeminiWeb, GeminiWebMeterIds.FiveHour, GeminiWebMeterIds.Weekly)
     };
 
     /// <summary>Fixed pairs plus Codex extra models ("Name · 5-hour" with "Name · Weekly").</summary>

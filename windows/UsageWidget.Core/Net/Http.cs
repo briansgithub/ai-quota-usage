@@ -82,6 +82,7 @@ public static class CookieUtil
         ProviderId.Cursor => CursorEndpoints.CookieHosts,
         ProviderId.OpenAi => OpenAiEndpoints.CookieHosts,
         ProviderId.Claude => ClaudeEndpoints.CookieHosts,
+        ProviderId.GeminiWeb => GeminiWebEndpoints.CookieHosts,
         _ => Array.Empty<string>()
     };
 }
@@ -112,6 +113,9 @@ public sealed class MemoryCookieStore : ICookieStore
                 return true;
             if (provider == ProviderId.Claude &&
                 map.Any(kv => kv.Key.Equals(ClaudeEndpoints.SessionCookie, StringComparison.OrdinalIgnoreCase) && kv.Value.Length > 0))
+                return true;
+            if (provider == ProviderId.GeminiWeb &&
+                map.Any(kv => GeminiWebEndpoints.SessionCookieNames.Any(n => n.Equals(kv.Key, StringComparison.OrdinalIgnoreCase)) && kv.Value.Length > 0))
                 return true;
         }
         return false;
@@ -182,6 +186,7 @@ public static class SessionPaste
         ProviderId.Cursor => CursorEndpoints.SessionCookie,
         ProviderId.OpenAi => OpenAiEndpoints.SessionCookiePrefix,
         ProviderId.Claude => ClaudeEndpoints.SessionCookie,
+        ProviderId.GeminiWeb => GeminiWebEndpoints.PrimarySessionCookie,
         _ => "session"
     };
 }
@@ -209,13 +214,16 @@ public sealed class AuthenticatedHttp : IDisposable
     public HttpJsonResult GetJson(string url, string cookieHost, IDictionary<string, string>? extraHeaders = null) =>
         Execute(HttpMethod.Get, url, cookieHost, extraHeaders, null);
 
+    public HttpJsonResult GetText(string url, string cookieHost, IDictionary<string, string>? extraHeaders = null, string accept = "*/*") =>
+        Execute(HttpMethod.Get, url, cookieHost, extraHeaders, null, requireJson: false, accept: accept);
+
     public HttpJsonResult PostJson(string url, string cookieHost, string jsonBody = "{}", IDictionary<string, string>? extraHeaders = null) =>
         Execute(HttpMethod.Post, url, cookieHost, extraHeaders, jsonBody);
 
-    private HttpJsonResult Execute(HttpMethod method, string url, string cookieHost, IDictionary<string, string>? extraHeaders, string? jsonBody)
+    private HttpJsonResult Execute(HttpMethod method, string url, string cookieHost, IDictionary<string, string>? extraHeaders, string? jsonBody, bool requireJson = true, string accept = "application/json")
     {
         using var request = new HttpRequestMessage(method, url);
-        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        request.Headers.TryAddWithoutValidation("Accept", accept);
         request.Headers.TryAddWithoutValidation("User-Agent", AppHeaders.UserAgent);
         request.Headers.TryAddWithoutValidation("Accept-Language", "en-US,en;q=0.9");
         request.Headers.TryAddWithoutValidation("Cache-Control", "no-cache, no-store");
@@ -255,7 +263,7 @@ public sealed class AuthenticatedHttp : IDisposable
                 throw new SessionExpiredException(result.Code, result.FinalUrl);
             if (!result.IsSuccessful)
                 throw new ProviderHttpException(result.Code, Summarize(result.Body), result.FinalUrl);
-            if (!HttpBodies.LooksLikeJson(result.Body))
+            if (requireJson && !HttpBodies.LooksLikeJson(result.Body))
             {
                 if (HttpBodies.LooksLikeHtml(result.Body))
                     throw new SessionExpiredException(result.Code, result.FinalUrl);

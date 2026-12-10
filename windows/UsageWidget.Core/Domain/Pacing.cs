@@ -228,7 +228,8 @@ public static class PacingPlanner
         new FiveAndWeeklySpec(SoftwareSectionId.Codex, "openai.five_hour", "openai.weekly", "codex", "Codex"),
         new FiveAndWeeklySpec(SoftwareSectionId.Claude, ClaudeMeterIds.FiveHour, ClaudeMeterIds.Weekly, "claude", "Claude"),
         new FiveAndWeeklySpec(SoftwareSectionId.Gemini, "gemini.gemini-5h", "gemini.gemini-weekly", "gemini:main", "Google"),
-        new FiveAndWeeklySpec(SoftwareSectionId.Gemini, "gemini.3p-5h", "gemini.3p-weekly", "gemini:3p", "3rd-party")
+        new FiveAndWeeklySpec(SoftwareSectionId.Gemini, "gemini.3p-5h", "gemini.3p-weekly", "gemini:3p", "3rd-party"),
+        new FiveAndWeeklySpec(SoftwareSectionId.GeminiWeb, GeminiWebMeterIds.FiveHour, GeminiWebMeterIds.Weekly, "gemini_web", "Gemini Web")
     };
 
     private static PacingResult? PlanSpec(SoftwareSection section, FiveAndWeeklySpec spec, long nowMs, PaceRates rates)
@@ -283,6 +284,7 @@ public static class PacingPlanner
             case SoftwareSectionId.Codex:
             case SoftwareSectionId.Claude:
             case SoftwareSectionId.Gemini:
+            case SoftwareSectionId.GeminiWeb:
                 foreach (var spec in FiveAndWeeklySpecs.Where(s => s.SectionId == section.Id))
                 {
                     if (PlanSpec(section, spec, nowMs, rates) is { } result) return result;
