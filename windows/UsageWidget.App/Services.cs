@@ -471,6 +471,16 @@ internal static class WebViewCookieBridge
     public static async Task ClearSessionCookiesAsync(WebView2 web, ProviderId provider)
     {
         if (web.CoreWebView2 is null) return;
+        if (provider == ProviderId.GeminiWeb)
+        {
+            foreach (var uri in new[] { "https://gemini.google.com", "https://accounts.google.com", "https://www.google.com" })
+            {
+                var googleCookies = await web.CoreWebView2.CookieManager.GetCookiesAsync(uri);
+                foreach (var cookie in googleCookies)
+                    web.CoreWebView2.CookieManager.DeleteCookie(cookie);
+            }
+            return;
+        }
         foreach (var host in CookieUtil.HostsFor(provider))
         {
             var cookies = await web.CoreWebView2.CookieManager.GetCookiesAsync($"https://{host}");

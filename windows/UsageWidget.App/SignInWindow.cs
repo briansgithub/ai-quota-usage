@@ -39,6 +39,13 @@ internal sealed class SignInWindow : Window
         DockPanel.SetDock(paste, Dock.Right);
         bar.Children.Add(done);
         bar.Children.Add(paste);
+        if (provider == ProviderId.GeminiWeb)
+        {
+            var clear = Ui.Ghost("Clear cookies & reload", async (_, _) => await ClearAndReloadGoogleAsync());
+            clear.Margin = new Thickness(0, 0, 6, 0);
+            DockPanel.SetDock(clear, Dock.Right);
+            bar.Children.Add(clear);
+        }
         _hint = Ui.T(AuthCopy.SignInHint(sectionId), Theme.MutedBrush, 12);
         bar.Children.Add(_hint);
         DockPanel.SetDock(bar, Dock.Top);
@@ -53,9 +60,16 @@ internal sealed class SignInWindow : Window
     {
         var env = await CoreWebView2Environment.CreateAsync(userDataFolder: Paths.WebViewUserData);
         await _web.EnsureCoreWebView2Async(env);
+        if (_provider == ProviderId.GeminiWeb)
+        {
+            // Google's ServiceLogin / CheckCookie flow fails with "problem with your cookie settings"
+            // when WebView2's default Balanced tracking prevention blocks cross-site auth cookies.
+            try { _web.CoreWebView2.Profile.PreferredTrackingPreventionLevel = CoreWebView2TrackingPreventionLevel.None; }
+            catch { /* older WebView2 runtime */ }
+        }
         if (_reauth)
             await WebViewCookieBridge.ClearSessionCookiesAsync(_web, _provider);
-        else
+        else if (_provider != ProviderId.GeminiWeb)
             await WebViewCookieBridge.RestoreAsync(_web, _host.Cookies, _provider);
         _web.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
         _web.CoreWebView2.Settings.AreDevToolsEnabled = false;
@@ -63,13 +77,21 @@ internal sealed class SignInWindow : Window
         {
             ProviderId.Cursor => CursorEndpoints.LoginPage,
             ProviderId.Claude => ClaudeEndpoints.LoginPage,
-            ProviderId.GeminiWeb => GeminiWebEndpoints.LoginPage,
+            ProviderId.GeminiWeb => "https://accounts.google.com/ServiceLogin?continue=" + Uri.EscapeDataString(GeminiWebEndpoints.UsagePage),
             _ => OpenAiEndpoints.LoginPage
         };
         _web.CoreWebView2.Navigate(url);
         _poll.Tick += async (_, _) => await PollSession();
         _poll.Start();
         _hint.Text = AuthCopy.SignInHint(_sectionId) + " Waiting for the session cookie…";
+    }
+
+    private async Task ClearAndReloadGoogleAsync()
+    {
+        if (_web.CoreWebView2 is null) return;
+        await WebViewCookieBridge.ClearSessionCookiesAsync(_web, ProviderId.GeminiWeb);
+        _web.CoreWebView2.Navigate("https://accounts.google.com/ServiceLogin?continue=" + Uri.EscapeDataString(GeminiWebEndpoints.UsagePage));
+        _hint.Text = "Cleared Google cookies and reloaded. Sign in here, or use Paste cookie…";
     }
 
     private async Task PollSession()
