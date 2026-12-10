@@ -69,7 +69,7 @@ public static class SnapshotMerger
             MarkUnsignedOrExpired(round.SignedIn, SectionsOf(round.Provider).ToArray(), attempts, health, nowMs);
 
         var providers = new List<ProviderSnapshot>();
-        foreach (var id in new[] { ProviderId.Cursor, ProviderId.OpenAi, ProviderId.Claude, ProviderId.Gemini })
+        foreach (var id in new[] { ProviderId.Cursor, ProviderId.OpenAi, ProviderId.Claude, ProviderId.Gemini, ProviderId.GeminiWeb })
         {
             if (!byProvider.TryGetValue(id, out var round))
             {

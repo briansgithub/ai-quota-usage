@@ -15,7 +15,7 @@ internal sealed class AppHost : IDisposable
     private readonly UsageRepository _repo;
     /// <summary>Per-provider refresh schedule (see <see cref="AdaptiveRefresh"/>).</summary>
     private readonly Dictionary<ProviderId, ProviderCadence> _cadence = new();
-    private static readonly ProviderId[] AllProviders = { ProviderId.Cursor, ProviderId.OpenAi, ProviderId.Gemini, ProviderId.Claude };
+    private static readonly ProviderId[] AllProviders = { ProviderId.Cursor, ProviderId.OpenAi, ProviderId.Gemini, ProviderId.Claude, ProviderId.GeminiWeb };
     private readonly Random _jitter = new();
     private AgentActivityWatcher? _activity;
     /// <summary>True while a scheduled per-provider check runs: no spinner for those.</summary>
@@ -61,7 +61,7 @@ internal sealed class AppHost : IDisposable
     {
         Settings = new AppSettings(new JsonSettingsStore(Paths.SettingsPath));
         _cookies = new DpapiCookieStore();
-        var html = new WebViewHtmlExtractor(Dispatcher.CurrentDispatcher);
+        var html = new WebViewHtmlExtractor(Dispatcher.CurrentDispatcher, _cookies);
         _repo = new UsageRepository(_cookies, html, settings: Settings);
         Settings.Changed += () => Dispatcher.CurrentDispatcher.BeginInvoke(OnSettingsChanged);
         _repo.SnapshotChanged += _ => Dispatcher.CurrentDispatcher.BeginInvoke(Render);
@@ -109,6 +109,7 @@ internal sealed class AppHost : IDisposable
                 SoftwareSectionId.Codex => ProviderId.OpenAi,
                 SoftwareSectionId.Claude => ProviderId.Claude,
                 SoftwareSectionId.Gemini => ProviderId.Gemini,
+                SoftwareSectionId.GeminiWeb => ProviderId.GeminiWeb,
                 _ => ProviderId.Cursor
             })
             .Distinct()
@@ -537,6 +538,7 @@ internal sealed class AppHost : IDisposable
         menu.Items.Add("Sign in to Cursor for Grok Bot", null, (_, _) => OpenSignIn(ProviderId.Cursor, SoftwareSectionId.GrokBot, false));
         menu.Items.Add("Sign in to ChatGPT for Codex", null, (_, _) => OpenSignIn(ProviderId.OpenAi, SoftwareSectionId.Codex, false));
         menu.Items.Add("Connect Gemini (Antigravity)", null, (_, _) => OpenSignIn(ProviderId.Gemini, SoftwareSectionId.Gemini, false));
+        menu.Items.Add("Sign in to Gemini (Web)", null, (_, _) => OpenSignIn(ProviderId.GeminiWeb, SoftwareSectionId.GeminiWeb, false));
         menu.Items.Add("Sign in to Claude", null, (_, _) => OpenSignIn(ProviderId.Claude, SoftwareSectionId.Claude, false));
         menu.Items.Add(new Forms.ToolStripSeparator());
         _alwaysOnTopItem = new Forms.ToolStripMenuItem("Always on top") { Checked = Settings.AlwaysOnTop, CheckOnClick = true };

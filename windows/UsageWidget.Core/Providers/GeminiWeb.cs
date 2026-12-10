@@ -385,17 +385,15 @@ public sealed class GeminiWebUsageClient
                 snap,
                 new[] { FetchAttempt.Of(fetchedAtMs, SoftwareSectionId.GeminiWeb, FetchOutcome.Success, endpoint: GeminiWebEndpoints.ExecuteQuery, source: "json") });
         }
-        catch (SessionExpiredException ex) when (ex.Code == 401)
-        {
-            return new ProviderResult.NeedsSignIn("Gemini Web session expired. Sign in again.",
-                new[] { FetchErrorClassifier.Attempt(ex, SoftwareSectionId.GeminiWeb, GeminiWebEndpoints.ExecuteQuery, fetchedAtMs) });
-        }
         catch (Exception ex)
         {
+            // Including 401/auth errors: Google rotates __Secure-1PSIDTS every ~15-20 min via
+            // browser RotateCookiesPage, so fall through to SSR and then the WebView fallback
+            // which can transparently rotate cookies before deciding sign-in expired.
             gqlError = ex;
         }
 
-        // Fast GraphQL failed (e.g. rotated query_signature): fall back to SSR HTML preload on /usage.
+        // Fast GraphQL failed (e.g. rotated query_signature or rotated __Secure-1PSIDTS): try SSR HTML preload on /usage.
         try
         {
             var page = _http.GetText(
@@ -405,8 +403,8 @@ public sealed class GeminiWebUsageClient
                 accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
             if (GeminiWebUsageParser.IsSignedOutHtml(page.Body, page.FinalUrl))
             {
-                return new ProviderResult.NeedsSignIn("Gemini Web session expired. Sign in again.",
-                    new[] { FetchAttempt.Of(fetchedAtMs, SoftwareSectionId.GeminiWeb, FetchOutcome.AuthExpired, page.Code, "gemini.google.com requires sign-in", GeminiWebEndpoints.UsagePage, "ssr") });
+                var authAttempt = FetchAttempt.Of(fetchedAtMs, SoftwareSectionId.GeminiWeb, FetchOutcome.AuthExpired, page.Code, "gemini.google.com requires cookie refresh or sign-in", GeminiWebEndpoints.UsagePage, "ssr");
+                return new ProviderResult.Failure("Sign-in expired", "ssr", new[] { authAttempt });
             }
             var preload = GeminiWebUsageParser.ExtractPreloadFromHtml(page.Body);
             if (!string.IsNullOrWhiteSpace(preload.QuerySignature))
@@ -421,8 +419,6 @@ public sealed class GeminiWebUsageClient
         catch (SessionExpiredException ex)
         {
             var attempt = FetchErrorClassifier.Attempt(ex, SoftwareSectionId.GeminiWeb, GeminiWebEndpoints.UsagePage, fetchedAtMs, "ssr");
-            if (ex.Code == 401 || HttpBodies.LooksLikeLoginUrl(ex.Url))
-                return new ProviderResult.NeedsSignIn("Gemini Web session expired. Sign in again.", new[] { attempt });
             return new ProviderResult.Failure(string.IsNullOrWhiteSpace(attempt.ShortReason) ? $"HTTP {ex.Code}" : attempt.ShortReason, "ssr", new[] { attempt });
         }
         catch (Exception ex)

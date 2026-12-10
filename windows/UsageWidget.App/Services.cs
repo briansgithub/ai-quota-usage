@@ -239,15 +239,20 @@ internal static class ToastService
 internal sealed class WebViewHtmlExtractor : IHtmlExtractor
 {
     private readonly Dispatcher _dispatcher;
+    private readonly ICookieStore? _cookies;
 
-    public WebViewHtmlExtractor(Dispatcher dispatcher) => _dispatcher = dispatcher;
+    public WebViewHtmlExtractor(Dispatcher dispatcher, ICookieStore? cookies = null)
+    {
+        _dispatcher = dispatcher;
+        _cookies = cookies;
+    }
 
     public Task<string> ExtractPageTextAsync(ProviderId provider, CancellationToken cancellationToken = default)
     {
         if (provider == ProviderId.Claude)
             return _dispatcher.InvokeAsync(() => ReadClaudeUsageJsonOnUi(cancellationToken)).Task.Unwrap();
         if (provider == ProviderId.GeminiWeb)
-            return _dispatcher.InvokeAsync(() => ReadGeminiWebUsageOnUi(cancellationToken)).Task.Unwrap();
+            return _dispatcher.InvokeAsync(() => ReadGeminiWebUsageOnUi(_cookies, cancellationToken)).Task.Unwrap();
         var url = provider == ProviderId.Cursor ? CursorEndpoints.SpendingPage : OpenAiEndpoints.UsagePage;
         return _dispatcher.InvokeAsync(() => ExtractOnUi(url, cancellationToken)).Task.Unwrap();
     }
@@ -383,7 +388,7 @@ internal sealed class WebViewHtmlExtractor : IHtmlExtractor
         "return '';" +
         "}catch(e){return '';}})()";
 
-    private static async Task<string> ReadGeminiWebUsageOnUi(CancellationToken cancellationToken)
+    private static async Task<string> ReadGeminiWebUsageOnUi(ICookieStore? cookies, CancellationToken cancellationToken)
     {
         var window = new Window
         {
@@ -402,6 +407,8 @@ internal sealed class WebViewHtmlExtractor : IHtmlExtractor
         {
             var env = await CoreWebView2Environment.CreateAsync(userDataFolder: Paths.WebViewUserData);
             await web.EnsureCoreWebView2Async(env);
+            try { web.CoreWebView2.Profile.PreferredTrackingPreventionLevel = CoreWebView2TrackingPreventionLevel.None; }
+            catch { /* older WebView2 runtime */ }
             web.CoreWebView2.Navigate(GeminiWebEndpoints.UsagePage);
             var deadline = DateTime.UtcNow.AddSeconds(25);
             while (DateTime.UtcNow < deadline)
@@ -414,7 +421,12 @@ internal sealed class WebViewHtmlExtractor : IHtmlExtractor
                 {
                     var raw = await web.ExecuteScriptAsync(GeminiWebExtractJs);
                     var value = UnquoteJsString(raw).Trim();
-                    if (value.Length > 0) return value;
+                    if (value.Length > 0)
+                    {
+                        if (cookies is not null)
+                            await WebViewCookieBridge.CaptureAsync(web, cookies, ProviderId.GeminiWeb);
+                        return value;
+                    }
                 }
                 catch { /* page still loading */ }
             }

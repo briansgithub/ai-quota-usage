@@ -135,4 +135,31 @@ public class GeminiWebUsageParserTest
         store.Clear(ProviderId.GeminiWeb);
         Assert.False(store.HasSession(ProviderId.GeminiWeb));
     }
+
+    [Fact]
+    public void SnapshotMergerKeepsGeminiWebProviderAndMeters()
+    {
+        var raw = Fixture.Load("gemini-web-usage.json");
+        var provider = GeminiWebUsageParser.ParseGraphQl(raw, FetchedAt);
+        var merged = SnapshotMerger.Merge(
+            UsageSnapshot.Empty(FetchedAt - 1000),
+            new[]
+            {
+                new SnapshotMerger.ProviderRound(
+                    ProviderId.GeminiWeb,
+                    new ProviderResult.Success(provider),
+                    SignedIn: true)
+            },
+            FetchedAt);
+
+        var kept = merged.Provider(ProviderId.GeminiWeb);
+        Assert.NotNull(kept);
+        Assert.Equal(ProviderStatus.Ok, kept!.ProviderStatus);
+        Assert.Equal(2, kept.MeterList.Count);
+
+        var section = UsageSections.From(merged, FetchedAt).First(s => s.Id == SoftwareSectionId.GeminiWeb);
+        Assert.Equal(ProviderStatus.Ok, section.Status);
+        Assert.Equal(22, section.MeterList[0].DisplayUsedPercent);
+        Assert.Equal(4, section.MeterList[1].DisplayUsedPercent);
+    }
 }

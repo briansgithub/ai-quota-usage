@@ -386,19 +386,14 @@ class GeminiWebUsageClient(
                     )
                 )
             )
-        } catch (expired: SessionExpiredException) {
-            if (expired.code == 401) {
-                val attempt = FetchErrorClassifier.attempt(
-                    expired, SoftwareSectionId.GEMINI_WEB, GeminiWebEndpoints.EXECUTE_QUERY, fetchedAtMs
-                )
-                return ProviderResult.NeedsSignIn("Gemini Web session expired. Sign in again.", attempts = listOf(attempt))
-            }
-            expired
         } catch (ex: Exception) {
+            // Including 401/auth errors: Google rotates __Secure-1PSIDTS every ~15-20 min via
+            // browser RotateCookiesPage, so fall through to SSR and then the WebView fallback
+            // which can transparently rotate cookies before deciding sign-in expired.
             ex
         }
 
-        // Fast GraphQL failed (e.g. rotated query_signature or non-401 error): try SSR HTML preload on /usage.
+        // Fast GraphQL failed (e.g. rotated query_signature or rotated __Secure-1PSIDTS): try SSR HTML preload on /usage.
         return try {
             val page = http.getText(
                 GeminiWebEndpoints.USAGE_PAGE,
@@ -412,11 +407,15 @@ class GeminiWebUsageClient(
                     sectionId = SoftwareSectionId.GEMINI_WEB,
                     outcome = FetchOutcome.AUTH_EXPIRED,
                     httpStatus = page.code,
-                    message = "gemini.google.com requires sign-in",
+                    message = "gemini.google.com requires cookie refresh or sign-in",
                     endpoint = GeminiWebEndpoints.USAGE_PAGE,
                     source = "ssr"
                 )
-                return ProviderResult.NeedsSignIn("Gemini Web session expired. Sign in again.", attempts = listOf(attempt))
+                return ProviderResult.Failure(
+                    message = "Sign-in expired",
+                    cause = "ssr",
+                    attempts = listOf(attempt)
+                )
             }
             val preload = GeminiWebUsageParser.extractPreloadFromHtml(page.body)
             preload.querySignature?.takeIf { it.isNotBlank() }?.let { cachedSignature.set(it) }
@@ -439,15 +438,11 @@ class GeminiWebUsageClient(
             val attempt = FetchErrorClassifier.attempt(
                 expired, SoftwareSectionId.GEMINI_WEB, GeminiWebEndpoints.USAGE_PAGE, fetchedAtMs, source = "ssr"
             )
-            if (expired.code == 401 || HttpBodies.looksLikeLoginUrl(expired.url)) {
-                ProviderResult.NeedsSignIn("Gemini Web session expired. Sign in again.", attempts = listOf(attempt))
-            } else {
-                ProviderResult.Failure(
-                    message = attempt.shortReason.ifBlank { "HTTP ${expired.code}" },
-                    cause = "ssr",
-                    attempts = listOf(attempt)
-                )
-            }
+            ProviderResult.Failure(
+                message = attempt.shortReason.ifBlank { "HTTP ${expired.code}" },
+                cause = "ssr",
+                attempts = listOf(attempt)
+            )
         } catch (ex: Exception) {
             val primary = gqlError ?: ex
             val attempt = FetchErrorClassifier.attempt(

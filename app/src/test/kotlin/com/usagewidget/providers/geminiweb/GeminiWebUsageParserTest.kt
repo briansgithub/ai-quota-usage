@@ -4,8 +4,10 @@ import com.usagewidget.loadFixture
 import com.usagewidget.auth.SessionPaste
 import com.usagewidget.domain.PacingPlanner
 import com.usagewidget.domain.ProviderId
+import com.usagewidget.domain.ProviderResult
 import com.usagewidget.domain.ProviderStatus
 import com.usagewidget.domain.ResetDetector
+import com.usagewidget.domain.SnapshotMerger
 import com.usagewidget.domain.SoftwareSectionId
 import com.usagewidget.domain.UsageRemaining
 import com.usagewidget.domain.UsageSections
@@ -140,5 +142,32 @@ class GeminiWebUsageParserTest {
         assertEquals("def", parsed["SID"])
         val bare = SessionPaste.parse(ProviderId.GEMINI_WEB, "token123")
         assertEquals("token123", bare[GeminiWebEndpoints.PRIMARY_SESSION_COOKIE])
+    }
+
+    @Test
+    fun snapshotMergerKeepsGeminiWebProviderAndMeters() {
+        val raw = loadFixture("gemini-web-usage.json")
+        val provider = GeminiWebUsageParser.parseGraphQl(raw, fetchedAt)
+        val merged = SnapshotMerger.merge(
+            previous = UsageSnapshot.empty(fetchedAt - 1000),
+            rounds = listOf(
+                SnapshotMerger.ProviderRound(
+                    provider = ProviderId.GEMINI_WEB,
+                    result = ProviderResult.Success(provider),
+                    signedIn = true
+                )
+            ),
+            nowMs = fetchedAt
+        )
+
+        val kept = merged.provider(ProviderId.GEMINI_WEB)
+        assertNotNull(kept)
+        assertEquals(ProviderStatus.OK, kept!!.providerStatus)
+        assertEquals(2, kept.meters.size)
+
+        val section = UsageSections.from(merged, fetchedAt).first { it.id == SoftwareSectionId.GEMINI_WEB }
+        assertEquals(ProviderStatus.OK, section.status)
+        assertEquals(22, section.meters[0].displayUsedPercent)
+        assertEquals(4, section.meters[1].displayUsedPercent)
     }
 }
