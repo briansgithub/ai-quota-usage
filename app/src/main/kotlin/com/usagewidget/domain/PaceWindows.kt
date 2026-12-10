@@ -2,6 +2,7 @@ package com.usagewidget.domain
 
 import com.usagewidget.providers.claude.ClaudeMeterIds
 import com.usagewidget.providers.gemini.GeminiUsageParser
+import com.usagewidget.providers.geminiweb.GeminiWebMeterIds
 
 /**
  * Even-pace expected used-% for a quota window: elapsedFraction × 100. With [UsableHours]
@@ -19,6 +20,8 @@ object PaceWindows {
         ClaudeMeterIds.WEEKLY, ClaudeMeterIds.WEEKLY_OPUS, ClaudeMeterIds.WEEKLY_SONNET -> ClaudeMeterIds.WEEK_MS
         "gemini.gemini-5h", "gemini.3p-5h" -> GeminiUsageParser.FIVE_HOURS
         "gemini.gemini-weekly", "gemini.3p-weekly", "gemini.argon-weekly" -> GeminiUsageParser.WEEK
+        GeminiWebMeterIds.FIVE_HOUR -> GeminiWebMeterIds.FIVE_HOUR_MS
+        GeminiWebMeterIds.WEEKLY -> GeminiWebMeterIds.WEEK_MS
         "cursor.grok_bot" -> PacingPolicy.GROK_PERIOD_MS
         "cursor.models", "cursor.other" -> PacingPolicy.CURSOR_PERIOD_MS
         else -> null

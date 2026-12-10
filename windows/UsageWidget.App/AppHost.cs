@@ -322,6 +322,7 @@ internal sealed class AppHost : IDisposable
             ProviderId.Cursor => SoftwareSectionId.Cursor,
             ProviderId.OpenAi => SoftwareSectionId.Codex,
             ProviderId.Claude => SoftwareSectionId.Claude,
+            ProviderId.GeminiWeb => SoftwareSectionId.GeminiWeb,
             _ => SoftwareSectionId.Gemini
         }, reauth: false);
     }

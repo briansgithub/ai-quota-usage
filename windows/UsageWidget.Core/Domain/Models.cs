@@ -7,7 +7,8 @@ public enum ProviderId
     Cursor,
     OpenAi,
     Claude,
-    Gemini
+    Gemini,
+    GeminiWeb
 }
 
 public static class ProviderIds
@@ -18,6 +19,7 @@ public static class ProviderIds
         ProviderId.OpenAi => "openai",
         ProviderId.Claude => "claude",
         ProviderId.Gemini => "gemini",
+        ProviderId.GeminiWeb => "gemini_web",
         _ => throw new ArgumentOutOfRangeException(nameof(id))
     };
 
@@ -27,6 +29,7 @@ public static class ProviderIds
         ProviderId.OpenAi => "ChatGPT / Codex",
         ProviderId.Claude => "Claude",
         ProviderId.Gemini => "Gemini",
+        ProviderId.GeminiWeb => "Gemini (Web)",
         _ => id.ToString()
     };
 
@@ -35,6 +38,7 @@ public static class ProviderIds
         : value.Equals("openai", StringComparison.OrdinalIgnoreCase) ? ProviderId.OpenAi
         : value.Equals("claude", StringComparison.OrdinalIgnoreCase) ? ProviderId.Claude
         : value.Equals("gemini", StringComparison.OrdinalIgnoreCase) ? ProviderId.Gemini
+        : value.Equals("gemini_web", StringComparison.OrdinalIgnoreCase) ? ProviderId.GeminiWeb
         : throw new ArgumentException($"Unknown provider: {value}");
 }
 
@@ -42,7 +46,7 @@ public enum ProviderStatus { Ok, NeedsSignIn, Error, Unsigned, Loading }
 
 public enum MeterBarKind { Pace, Cap }
 
-public enum SoftwareSectionId { Cursor, GrokBot, Codex, Claude, Gemini }
+public enum SoftwareSectionId { Cursor, GrokBot, Codex, Claude, Gemini, GeminiWeb }
 
 public static class SoftwareSectionIds
 {
@@ -53,6 +57,7 @@ public static class SoftwareSectionIds
         SoftwareSectionId.Codex => "Codex",
         SoftwareSectionId.Claude => "Claude",
         SoftwareSectionId.Gemini => "Gemini",
+        SoftwareSectionId.GeminiWeb => "Gemini Web",
         _ => id.ToString()
     };
 
@@ -63,6 +68,7 @@ public static class SoftwareSectionIds
         SoftwareSectionId.Codex => "codex",
         SoftwareSectionId.Claude => "claude",
         SoftwareSectionId.Gemini => "gemini",
+        SoftwareSectionId.GeminiWeb => "gemini_web",
         _ => throw new ArgumentOutOfRangeException(nameof(id))
     };
 
@@ -72,10 +78,11 @@ public static class SoftwareSectionIds
         : value.Equals("codex", StringComparison.OrdinalIgnoreCase) ? SoftwareSectionId.Codex
         : value.Equals("claude", StringComparison.OrdinalIgnoreCase) ? SoftwareSectionId.Claude
         : value.Equals("gemini", StringComparison.OrdinalIgnoreCase) ? SoftwareSectionId.Gemini
+        : value.Equals("gemini_web", StringComparison.OrdinalIgnoreCase) ? SoftwareSectionId.GeminiWeb
         : throw new ArgumentException($"Unknown section: {value}");
 
     public static IReadOnlyList<SoftwareSectionId> All { get; } =
-        new[] { SoftwareSectionId.Cursor, SoftwareSectionId.GrokBot, SoftwareSectionId.Codex, SoftwareSectionId.Claude, SoftwareSectionId.Gemini };
+        new[] { SoftwareSectionId.Cursor, SoftwareSectionId.GrokBot, SoftwareSectionId.Codex, SoftwareSectionId.Claude, SoftwareSectionId.Gemini, SoftwareSectionId.GeminiWeb };
 }
 
 public sealed record UsageMeter(

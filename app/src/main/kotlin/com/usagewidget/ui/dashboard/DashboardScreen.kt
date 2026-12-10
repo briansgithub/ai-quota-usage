@@ -343,6 +343,7 @@ private fun accountName(provider: ProviderId): String = when (provider) {
     ProviderId.OPENAI -> "Codex (ChatGPT)"
     ProviderId.CLAUDE -> "Claude"
     ProviderId.GEMINI -> "Gemini (Antigravity)"
+    ProviderId.GEMINI_WEB -> "Gemini (Web)"
 }
 
 private fun accountStatus(section: SoftwareSection): String = when (section.status) {

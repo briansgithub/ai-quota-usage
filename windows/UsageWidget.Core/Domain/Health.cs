@@ -179,6 +179,9 @@ public static class MeterIds
     public static List<UsageMeter> ClaudeMeters(IEnumerable<UsageMeter> meters) =>
         meters.Where(m => m.Id.StartsWith("claude.")).ToList();
 
+    public static List<UsageMeter> GeminiWebMeters(IEnumerable<UsageMeter> meters) =>
+        meters.Where(m => m.Id.StartsWith("gemini_web.")).ToList();
+
     public static List<UsageMeter> ForSection(SoftwareSectionId sectionId, IEnumerable<UsageMeter> meters) =>
         sectionId switch
         {
@@ -187,6 +190,7 @@ public static class MeterIds
             SoftwareSectionId.Codex => CodexMeters(meters),
             SoftwareSectionId.Claude => ClaudeMeters(meters),
             SoftwareSectionId.Gemini => meters.Where(m => m.Id.StartsWith("gemini.")).ToList(),
+            SoftwareSectionId.GeminiWeb => GeminiWebMeters(meters),
             _ => new List<UsageMeter>()
         };
 }
@@ -206,7 +210,8 @@ public static class HealthSynthesis
             Synthesized(SoftwareSectionId.GrokBot, cursor, MeterIds.GrokMeters(cursor?.MeterList ?? Array.Empty<UsageMeter>()), at),
             Synthesized(SoftwareSectionId.Codex, openai, MeterIds.CodexMeters(openai?.MeterList ?? Array.Empty<UsageMeter>()), at),
             Synthesized(SoftwareSectionId.Claude, claude, MeterIds.ClaudeMeters(claude?.MeterList ?? Array.Empty<UsageMeter>()), at),
-            Synthesized(SoftwareSectionId.Gemini, snapshot.Provider(ProviderId.Gemini), snapshot.Provider(ProviderId.Gemini)?.MeterList.ToList() ?? new List<UsageMeter>(), at)
+            Synthesized(SoftwareSectionId.Gemini, snapshot.Provider(ProviderId.Gemini), snapshot.Provider(ProviderId.Gemini)?.MeterList.ToList() ?? new List<UsageMeter>(), at),
+            Synthesized(SoftwareSectionId.GeminiWeb, snapshot.Provider(ProviderId.GeminiWeb), MeterIds.GeminiWebMeters(snapshot.Provider(ProviderId.GeminiWeb)?.MeterList ?? Array.Empty<UsageMeter>()), at)
         };
         return snapshot with { SectionHealth = health };
     }

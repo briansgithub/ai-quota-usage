@@ -30,6 +30,7 @@ public static class AuthCopy
         SoftwareSectionId.Codex => "Sign in to ChatGPT for Codex",
         SoftwareSectionId.Claude => "Sign in to Claude",
         SoftwareSectionId.Gemini => "Connect Gemini (Antigravity)",
+        SoftwareSectionId.GeminiWeb => "Sign in to Gemini (Web)",
         _ => "Sign in to Cursor"
     };
 
@@ -41,6 +42,8 @@ public static class AuthCopy
             "Codex usage comes from your ChatGPT session. Sign in to chatgpt.com here.",
         SoftwareSectionId.Claude =>
             "Claude usage (session and weekly limits) comes from your claude.ai session. Sign in to claude.ai here.",
+        SoftwareSectionId.GeminiWeb =>
+            "Gemini Web usage (5-hour and weekly limits) comes from your gemini.google.com session. Sign in to Google here, or paste your gemini.google.com Cookie header.",
         _ => "Sign in to cursor.com here. This same session also loads Grok Bot."
     };
 

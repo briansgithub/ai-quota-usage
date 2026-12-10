@@ -93,7 +93,7 @@ public static class ResetDetector
     public const double JumpThreshold = 15.0;
     public const long ScheduledResetToleranceMs = 5L * 60 * 1000;
     public const double FullRemainingThreshold = 99.5;
-    private static readonly string[] Groups = { "codex.five_hour", "codex.weekly", "claude.five_hour", "claude.weekly", "grok.weekly", "cursor.plan" };
+    private static readonly string[] Groups = { "codex.five_hour", "codex.weekly", "claude.five_hour", "claude.weekly", "gemini_web.five_hour", "gemini_web.weekly", "grok.weekly", "cursor.plan" };
 
     public static IReadOnlyList<RestoredUsageEvent> Detect(UsageSnapshot previous, UsageSnapshot current, long nowMs)
     {
@@ -148,6 +148,8 @@ public static class ResetDetector
         "openai.weekly" => "codex.weekly",
         ClaudeMeterIds.FiveHour => "claude.five_hour",
         ClaudeMeterIds.Weekly => "claude.weekly",
+        GeminiWebMeterIds.FiveHour => "gemini_web.five_hour",
+        GeminiWebMeterIds.Weekly => "gemini_web.weekly",
         "cursor.grok_bot" => "grok.weekly",
         "cursor.models" or "cursor.plan_reset" => "cursor.plan",
         _ => null
@@ -159,6 +161,8 @@ public static class ResetDetector
         "codex.weekly" => new[] { "openai.weekly" },
         "claude.five_hour" => new[] { ClaudeMeterIds.FiveHour },
         "claude.weekly" => new[] { ClaudeMeterIds.Weekly },
+        "gemini_web.five_hour" => new[] { GeminiWebMeterIds.FiveHour },
+        "gemini_web.weekly" => new[] { GeminiWebMeterIds.Weekly },
         "grok.weekly" => new[] { "cursor.grok_bot" },
         "cursor.plan" => new[] { "cursor.models", "cursor.plan_reset" },
         _ => Array.Empty<string>()
@@ -170,6 +174,8 @@ public static class ResetDetector
         "codex.weekly" => "Codex weekly usage is back",
         "claude.five_hour" => "Claude session usage is back",
         "claude.weekly" => "Claude weekly usage is back",
+        "gemini_web.five_hour" => "Gemini Web 5-hour usage is back",
+        "gemini_web.weekly" => "Gemini Web weekly usage is back",
         "grok.weekly" => "Grok Bot weekly usage is back",
         "cursor.plan" => "Cursor usage is back",
         _ => "Usage is back"
@@ -179,13 +185,14 @@ public static class ResetDetector
     {
         "codex.five_hour" or "codex.weekly" => "Codex",
         "claude.five_hour" or "claude.weekly" => "Claude",
+        "gemini_web.five_hour" or "gemini_web.weekly" => "Gemini Web",
         "grok.weekly" => "Grok Bot",
         "cursor.plan" => "Cursor",
         _ => "Usage"
     };
 
     private static RestoredKind KindFor(string group) =>
-        group is "codex.five_hour" or "claude.five_hour" ? RestoredKind.FiveHour : RestoredKind.Weekly;
+        group is "codex.five_hour" or "claude.five_hour" or "gemini_web.five_hour" ? RestoredKind.FiveHour : RestoredKind.Weekly;
 
     internal static Dictionary<string, UsageMeter> Flatten(UsageSnapshot snapshot)
     {
@@ -412,6 +419,8 @@ public static class UsageAlertEngine
             "codex.weekly" => $"Codex weekly limit has reset ({remaining}).",
             "claude.five_hour" => $"Claude session limit has reset ({remaining}).",
             "claude.weekly" => $"Claude weekly limit has reset ({remaining}).",
+            "gemini_web.five_hour" => $"Gemini Web 5-hour limit has reset ({remaining}).",
+            "gemini_web.weekly" => $"Gemini Web weekly limit has reset ({remaining}).",
             "grok.weekly" => $"Grok Bot weekly limit has reset ({remaining}).",
             "cursor.plan" => $"Cursor plan usage has reset ({remaining}).",
             _ => $"{e.ServiceLabel} usage has reset ({remaining})."
@@ -457,6 +466,7 @@ public static class UsageAlertEngine
         : providerId.Equals("claude", StringComparison.OrdinalIgnoreCase) ? SoftwareSectionId.Claude
         : providerId.Equals("cursor", StringComparison.OrdinalIgnoreCase) ? SoftwareSectionId.Cursor
         : providerId.Equals("gemini", StringComparison.OrdinalIgnoreCase) ? SoftwareSectionId.Gemini
+        : providerId.Equals("gemini_web", StringComparison.OrdinalIgnoreCase) ? SoftwareSectionId.GeminiWeb
         : null;
 
     /// <summary>Service of a reset-notify group such as "claude.weekly"; null when unknown.</summary>
@@ -468,6 +478,7 @@ public static class UsageAlertEngine
             "grok" => SoftwareSectionId.GrokBot,
             "cursor" => SoftwareSectionId.Cursor,
             "gemini" => SoftwareSectionId.Gemini,
+            "gemini_web" => SoftwareSectionId.GeminiWeb,
             _ => null
         };
 

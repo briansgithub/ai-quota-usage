@@ -7,7 +7,8 @@ enum class ProviderId(val wireName: String, val displayName: String) {
     CURSOR("cursor", "Cursor"),
     OPENAI("openai", "ChatGPT / Codex"),
     CLAUDE("claude", "Claude"),
-    GEMINI("gemini", "Gemini (Antigravity)");
+    GEMINI("gemini", "Gemini (Antigravity)"),
+    GEMINI_WEB("gemini_web", "Gemini (Web)");
 
     companion object {
         fun fromWire(value: String): ProviderId =

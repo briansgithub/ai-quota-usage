@@ -89,7 +89,9 @@ enum class QuotaRuleId(
     GEMINI_WEEKLY("gemini.gemini-weekly", "gemini.gemini-weekly", SoftwareSectionId.GEMINI, "Gemini", "weekly", false, 6408),
     GEMINI_THIRD_PARTY_FIVE_HOUR("gemini.3p-5h", "gemini.3p-5h", SoftwareSectionId.GEMINI, "Gemini", "third-party 5-hour", false, 6409),
     GEMINI_THIRD_PARTY_WEEKLY("gemini.3p-weekly", "gemini.3p-weekly", SoftwareSectionId.GEMINI, "Gemini", "third-party weekly", false, 6410),
-    GEMINI_ARGON_WEEKLY("gemini.argon-weekly", "gemini.argon-weekly", SoftwareSectionId.GEMINI, "Gemini", "Argon weekly", false, 6411);
+    GEMINI_ARGON_WEEKLY("gemini.argon-weekly", "gemini.argon-weekly", SoftwareSectionId.GEMINI, "Gemini", "Argon weekly", false, 6411),
+    GEMINI_WEB_FIVE_HOUR("gemini_web.five_hour", "gemini_web.five_hour", SoftwareSectionId.GEMINI_WEB, "Gemini Web", "5-hour", false, 6412),
+    GEMINI_WEB_WEEKLY("gemini_web.weekly", "gemini_web.weekly", SoftwareSectionId.GEMINI_WEB, "Gemini Web", "weekly", false, 6413);
 
     companion object {
         val DEFAULT_ENABLED: Set<String> = entries.filter { it.defaultEnabled }.map { it.wire }.toSet()
@@ -97,7 +99,7 @@ enum class QuotaRuleId(
         fun fromWire(value: String): QuotaRuleId? =
             entries.firstOrNull { it.wire.equals(value, ignoreCase = true) }
 
-        private val FIVE_HOUR = setOf(CODEX_FIVE_HOUR, CLAUDE_FIVE_HOUR, GEMINI_FIVE_HOUR, GEMINI_THIRD_PARTY_FIVE_HOUR)
+        private val FIVE_HOUR = setOf(CODEX_FIVE_HOUR, CLAUDE_FIVE_HOUR, GEMINI_FIVE_HOUR, GEMINI_THIRD_PARTY_FIVE_HOUR, GEMINI_WEB_FIVE_HOUR)
 
         /**
          * Shared notification slot for every alert about a 5-hour meter (threshold crossings,

@@ -216,6 +216,7 @@ public static class WidgetRows
     {
         SoftwareSectionId.Codex => "openai.weekly",
         SoftwareSectionId.Claude => ClaudeMeterIds.Weekly,
+        SoftwareSectionId.GeminiWeb => GeminiWebMeterIds.Weekly,
         _ => null
     };
 
@@ -223,6 +224,7 @@ public static class WidgetRows
     {
         SoftwareSectionId.Codex => "openai.five_hour",
         SoftwareSectionId.Claude => ClaudeMeterIds.FiveHour,
+        SoftwareSectionId.GeminiWeb => GeminiWebMeterIds.FiveHour,
         _ => null
     };
 

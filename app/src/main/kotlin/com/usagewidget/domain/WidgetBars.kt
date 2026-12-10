@@ -1,6 +1,7 @@
 package com.usagewidget.domain
 
 import com.usagewidget.providers.claude.ClaudeMeterIds
+import com.usagewidget.providers.geminiweb.GeminiWebMeterIds
 
 data class WidgetBarOption(val section: SoftwareSectionId, val meterId: String, val label: String)
 
@@ -30,7 +31,9 @@ object WidgetBars {
         WidgetBarOption(SoftwareSectionId.GEMINI, "gemini.gemini-weekly", "Gemini weekly"),
         WidgetBarOption(SoftwareSectionId.GEMINI, "gemini.3p-5h", "Third-party 5-hour"),
         WidgetBarOption(SoftwareSectionId.GEMINI, "gemini.3p-weekly", "Third-party weekly"),
-        WidgetBarOption(SoftwareSectionId.GEMINI, "gemini.argon-weekly", "Argon weekly")
+        WidgetBarOption(SoftwareSectionId.GEMINI, "gemini.argon-weekly", "Argon weekly"),
+        WidgetBarOption(SoftwareSectionId.GEMINI_WEB, GeminiWebMeterIds.FIVE_HOUR, "5-hour"),
+        WidgetBarOption(SoftwareSectionId.GEMINI_WEB, GeminiWebMeterIds.WEEKLY, "Weekly")
     )
 
     fun normalizeSectionOrder(order: List<SoftwareSectionId>?): List<SoftwareSectionId> {

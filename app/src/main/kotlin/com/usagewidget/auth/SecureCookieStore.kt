@@ -8,6 +8,7 @@ import androidx.security.crypto.MasterKey
 import com.usagewidget.domain.ProviderId
 import com.usagewidget.providers.cursor.CursorEndpoints
 import com.usagewidget.providers.claude.ClaudeEndpoints
+import com.usagewidget.providers.geminiweb.GeminiWebEndpoints
 import com.usagewidget.providers.openai.OpenAiEndpoints
 import java.util.concurrent.ConcurrentHashMap
 
@@ -45,6 +46,12 @@ class SecureCookieStore private constructor(private val prefs: SharedPreferences
                 hostsFor(provider).any { header ->
                     cookieMap(header).any { (k, v) ->
                         k.equals(ClaudeEndpoints.SESSION_COOKIE, ignoreCase = true) && v.isNotBlank()
+                    }
+                }
+            ProviderId.GEMINI_WEB ->
+                hostsFor(provider).any { header ->
+                    cookieMap(header).any { (k, v) ->
+                        GeminiWebEndpoints.sessionCookieNames.any { it.equals(k, ignoreCase = true) } && v.isNotBlank()
                     }
                 }
         }
@@ -147,6 +154,7 @@ class SecureCookieStore private constructor(private val prefs: SharedPreferences
         ProviderId.OPENAI -> OpenAiEndpoints.cookieHosts
         ProviderId.CLAUDE -> ClaudeEndpoints.cookieHosts
         ProviderId.GEMINI -> emptyList()
+        ProviderId.GEMINI_WEB -> GeminiWebEndpoints.cookieHosts
     }
 
     private fun cookieKey(host: String) = "cookie.$host"

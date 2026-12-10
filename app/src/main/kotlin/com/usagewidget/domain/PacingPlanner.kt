@@ -296,7 +296,8 @@ object PacingPlanner {
         FiveAndWeeklySpec(SoftwareSectionId.CODEX, "openai.five_hour", "openai.weekly", "codex"),
         FiveAndWeeklySpec(SoftwareSectionId.CLAUDE, "claude.five_hour", "claude.weekly", "claude"),
         FiveAndWeeklySpec(SoftwareSectionId.GEMINI, "gemini.gemini-5h", "gemini.gemini-weekly", "gemini:main"),
-        FiveAndWeeklySpec(SoftwareSectionId.GEMINI, "gemini.3p-5h", "gemini.3p-weekly", "gemini:3p")
+        FiveAndWeeklySpec(SoftwareSectionId.GEMINI, "gemini.3p-5h", "gemini.3p-weekly", "gemini:3p"),
+        FiveAndWeeklySpec(SoftwareSectionId.GEMINI_WEB, "gemini_web.five_hour", "gemini_web.weekly", "gemini_web")
     )
 
     private fun planSpec(
@@ -344,7 +345,8 @@ object PacingPlanner {
         return when (section.id) {
             SoftwareSectionId.CODEX,
             SoftwareSectionId.CLAUDE,
-            SoftwareSectionId.GEMINI -> fiveAndWeeklySpecs
+            SoftwareSectionId.GEMINI,
+            SoftwareSectionId.GEMINI_WEB -> fiveAndWeeklySpecs
                 .filter { it.sectionId == section.id }
                 .firstNotNullOfOrNull { spec -> planSpec(section, spec, nowMs, rates) }
             SoftwareSectionId.GROK_BOT -> {

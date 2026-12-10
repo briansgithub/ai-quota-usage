@@ -1,13 +1,15 @@
 package com.usagewidget.domain
 
 import com.usagewidget.providers.claude.ClaudeMeterIds
+import com.usagewidget.providers.geminiweb.GeminiWebMeterIds
 
 enum class SoftwareSectionId(val title: String, val wireName: String) {
     CURSOR("Cursor", "cursor"),
     GROK_BOT("Grok Bot", "grok_bot"),
     CODEX("Codex", "codex"),
     CLAUDE("Claude", "claude"),
-    GEMINI("Gemini", "gemini");
+    GEMINI("Gemini", "gemini"),
+    GEMINI_WEB("Gemini Web", "gemini_web");
 
     companion object {
         fun fromWire(value: String): SoftwareSectionId =
@@ -66,7 +68,36 @@ object UsageSections {
             grokSection(cursor, hydrated.health(SoftwareSectionId.GROK_BOT), nowMs),
             codexSection(openai, hydrated.health(SoftwareSectionId.CODEX), nowMs),
             claudeSection(claude, hydrated.health(SoftwareSectionId.CLAUDE), nowMs),
-            geminiSection(hydrated.provider(ProviderId.GEMINI), hydrated.health(SoftwareSectionId.GEMINI), nowMs)
+            geminiSection(hydrated.provider(ProviderId.GEMINI), hydrated.health(SoftwareSectionId.GEMINI), nowMs),
+            geminiWebSection(hydrated.provider(ProviderId.GEMINI_WEB), hydrated.health(SoftwareSectionId.GEMINI_WEB), nowMs)
+        )
+    }
+
+    private fun geminiWebSection(
+        geminiWeb: ProviderSnapshot?,
+        health: SectionHealth,
+        nowMs: Long
+    ): SoftwareSection {
+        val status = geminiWeb?.providerStatus ?: ProviderStatus.UNSIGNED
+        val sourceMeters = geminiWeb?.meters.orEmpty().ifEmpty {
+            if (health.outcomeEnum == FetchOutcome.SUCCESS) emptyList() else health.lastGoodMeters
+        }
+        val meters = MeterIds.geminiWebMeters(sourceMeters).ifEmpty {
+            listOf(
+                placeholder(GeminiWebMeterIds.FIVE_HOUR, "5-hour"),
+                placeholder(GeminiWebMeterIds.WEEKLY, "Weekly")
+            )
+        }
+        val stale = health.staleView(nowMs)
+        return SoftwareSection(
+            id = SoftwareSectionId.GEMINI_WEB,
+            signInProvider = ProviderId.GEMINI_WEB,
+            status = status,
+            subtitle = geminiWeb?.planLabel ?: health.lastGoodPlanLabel,
+            error = stale.shortReason ?: geminiWeb?.error,
+            meters = meters,
+            health = health,
+            stale = stale
         )
     }
 

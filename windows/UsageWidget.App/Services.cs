@@ -123,7 +123,7 @@ internal sealed class DpapiCookieStore : ICookieStore
         lock (_gate)
         {
             var dump = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var host in CursorEndpoints.CookieHosts.Concat(OpenAiEndpoints.CookieHosts).Concat(ClaudeEndpoints.CookieHosts).Append(GeminiOAuth.StorageKey))
+            foreach (var host in CursorEndpoints.CookieHosts.Concat(OpenAiEndpoints.CookieHosts).Concat(ClaudeEndpoints.CookieHosts).Concat(GeminiWebEndpoints.CookieHosts).Append(GeminiOAuth.StorageKey))
             {
                 var header = _memory.GetHeader(host);
                 if (!string.IsNullOrWhiteSpace(header))
@@ -246,6 +246,8 @@ internal sealed class WebViewHtmlExtractor : IHtmlExtractor
     {
         if (provider == ProviderId.Claude)
             return _dispatcher.InvokeAsync(() => ReadClaudeUsageJsonOnUi(cancellationToken)).Task.Unwrap();
+        if (provider == ProviderId.GeminiWeb)
+            return _dispatcher.InvokeAsync(() => ReadGeminiWebUsageOnUi(cancellationToken)).Task.Unwrap();
         var url = provider == ProviderId.Cursor ? CursorEndpoints.SpendingPage : OpenAiEndpoints.UsagePage;
         return _dispatcher.InvokeAsync(() => ExtractOnUi(url, cancellationToken)).Task.Unwrap();
     }
@@ -367,6 +369,63 @@ internal sealed class WebViewHtmlExtractor : IHtmlExtractor
         throw new ProviderHttpException(0, "claude.ai did not return JSON in the browser", url);
     }
 
+    private const string GeminiWebExtractJs =
+        "(function(){try{" +
+        "var scripts=document.querySelectorAll('script[data-bg3-relay-preload]');" +
+        "var out='';" +
+        "for(var i=0;i<scripts.length;i++){" +
+        "try{var o=JSON.parse(scripts[i].textContent||'');var ev=o.events||[];" +
+        "for(var j=0;j<ev.length;j++){if(ev[j].id==='usage:0'&&ev[j].kind==='chunk'&&ev[j].chunk){out+=ev[j].chunk;}}}catch(e){}" +
+        "}" +
+        "if(out){out=out.trim();if(out[0]==='['&&out[out.length-1]!==']')out+=']';return out;}" +
+        "var t=(document.body&&document.body.innerText||'').trim();" +
+        "if(/Current\\s+usage/i.test(t)&&/%\\s*used/i.test(t))return t;" +
+        "return '';" +
+        "}catch(e){return '';}})()";
+
+    private static async Task<string> ReadGeminiWebUsageOnUi(CancellationToken cancellationToken)
+    {
+        var window = new Window
+        {
+            Width = 1,
+            Height = 1,
+            WindowStyle = WindowStyle.None,
+            ShowInTaskbar = false,
+            Opacity = 0,
+            ShowActivated = false,
+            Title = "Usage Widget extract"
+        };
+        var web = new WebView2();
+        window.Content = web;
+        window.Show();
+        try
+        {
+            var env = await CoreWebView2Environment.CreateAsync(userDataFolder: Paths.WebViewUserData);
+            await web.EnsureCoreWebView2Async(env);
+            web.CoreWebView2.Navigate(GeminiWebEndpoints.UsagePage);
+            var deadline = DateTime.UtcNow.AddSeconds(25);
+            while (DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(500, cancellationToken);
+                var currentUrl = web.CoreWebView2.Source ?? "";
+                if (HttpBodies.LooksLikeLoginUrl(currentUrl))
+                    return GeminiWebUsageClient.SignedOutSentinel;
+                try
+                {
+                    var raw = await web.ExecuteScriptAsync(GeminiWebExtractJs);
+                    var value = UnquoteJsString(raw).Trim();
+                    if (value.Length > 0) return value;
+                }
+                catch { /* page still loading */ }
+            }
+            throw new TimeoutException("Timed out reading gemini.google.com/usage");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     internal static string UnquoteJsString(string raw)
     {
         if (string.IsNullOrEmpty(raw) || raw == "null") return "";
@@ -381,6 +440,7 @@ internal static class WebViewCookieBridge
     {
         ProviderId.Cursor => name.Equals(CursorEndpoints.SessionCookie, StringComparison.OrdinalIgnoreCase),
         ProviderId.Claude => name.Equals(ClaudeEndpoints.SessionCookie, StringComparison.OrdinalIgnoreCase),
+        ProviderId.GeminiWeb => GeminiWebEndpoints.SessionCookieNames.Any(n => n.Equals(name, StringComparison.OrdinalIgnoreCase)),
         _ => name.StartsWith(OpenAiEndpoints.SessionCookiePrefix, StringComparison.OrdinalIgnoreCase)
     };
 

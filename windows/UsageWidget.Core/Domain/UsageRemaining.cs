@@ -102,6 +102,7 @@ public static class UsageRemaining
             "gemini.3p-5h" or "gemini.3p-weekly" => "gemini:3p",
             _ => meter.Id
         },
+        SoftwareSectionId.GeminiWeb => meter.Id is GeminiWebMeterIds.FiveHour or GeminiWebMeterIds.Weekly ? "gemini_web" : meter.Id,
         _ => meter.Id
     };
 }

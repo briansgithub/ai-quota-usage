@@ -54,6 +54,8 @@ object ResetDetector {
         "codex.weekly",
         "claude.five_hour",
         "claude.weekly",
+        "gemini_web.five_hour",
+        "gemini_web.weekly",
         "grok.weekly",
         "cursor.plan"
     )
@@ -112,6 +114,8 @@ object ResetDetector {
         "openai.weekly" -> "codex.weekly"
         "claude.five_hour" -> "claude.five_hour"
         "claude.weekly" -> "claude.weekly"
+        "gemini_web.five_hour" -> "gemini_web.five_hour"
+        "gemini_web.weekly" -> "gemini_web.weekly"
         "cursor.grok_bot" -> "grok.weekly"
         "cursor.models", "cursor.plan_reset" -> "cursor.plan"
         else -> null
@@ -122,6 +126,8 @@ object ResetDetector {
         "codex.weekly" -> listOf("openai.weekly")
         "claude.five_hour" -> listOf("claude.five_hour")
         "claude.weekly" -> listOf("claude.weekly")
+        "gemini_web.five_hour" -> listOf("gemini_web.five_hour")
+        "gemini_web.weekly" -> listOf("gemini_web.weekly")
         "grok.weekly" -> listOf("cursor.grok_bot")
         "cursor.plan" -> listOf("cursor.models", "cursor.plan_reset")
         else -> emptyList()
@@ -132,6 +138,8 @@ object ResetDetector {
         "codex.weekly" -> "Codex weekly usage is back"
         "claude.five_hour" -> "Claude session usage is back"
         "claude.weekly" -> "Claude weekly usage is back"
+        "gemini_web.five_hour" -> "Gemini Web 5-hour usage is back"
+        "gemini_web.weekly" -> "Gemini Web weekly usage is back"
         "grok.weekly" -> "Grok Bot weekly usage is back"
         "cursor.plan" -> "Cursor usage is back"
         else -> "Usage is back"
@@ -140,13 +148,14 @@ object ResetDetector {
     private fun serviceFor(group: String): String = when (group) {
         "codex.five_hour", "codex.weekly" -> "Codex"
         "claude.five_hour", "claude.weekly" -> "Claude"
+        "gemini_web.five_hour", "gemini_web.weekly" -> "Gemini Web"
         "grok.weekly" -> "Grok Bot"
         "cursor.plan" -> "Cursor"
         else -> "Usage"
     }
 
     private fun kindFor(group: String): RestoredKind =
-        if (group == "codex.five_hour" || group == "claude.five_hour") RestoredKind.FIVE_HOUR else RestoredKind.WEEKLY
+        if (group == "codex.five_hour" || group == "claude.five_hour" || group == "gemini_web.five_hour") RestoredKind.FIVE_HOUR else RestoredKind.WEEKLY
 
     private fun flatten(snapshot: UsageSnapshot): Map<String, UsageMeter> {
         val out = linkedMapOf<String, UsageMeter>()

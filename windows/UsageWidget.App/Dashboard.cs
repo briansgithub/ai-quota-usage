@@ -310,6 +310,7 @@ internal sealed class DashboardWindow : Window
         ProviderId.OpenAi => "Codex (ChatGPT)",
         ProviderId.Claude => "Claude",
         ProviderId.Gemini => "Gemini (Antigravity)",
+        ProviderId.GeminiWeb => "Gemini (Web)",
         _ => provider.DisplayName()
     };
 
@@ -691,6 +692,7 @@ internal sealed class AlertsWindow : Window
         stack.Children.Add(Ui.Check("Claude session quota", s.QuotaClaudeFiveHourEnabled, v => s.QuotaClaudeFiveHourEnabled = v));
         stack.Children.Add(Ui.Check("Claude weekly quota", s.QuotaClaudeWeeklyEnabled, v => s.QuotaClaudeWeeklyEnabled = v));
         stack.Children.Add(Ui.Check("Gemini (Antigravity) quota", s.QuotaGeminiEnabled, v => s.QuotaGeminiEnabled = v));
+        stack.Children.Add(Ui.Check("Gemini (Web) quota", s.QuotaGeminiWebEnabled, v => s.QuotaGeminiWebEnabled = v));
         stack.Children.Add(Ui.T("Remaining % thresholds", Theme.TextBrush, 12));
         var thresholds = new TextBox
         {

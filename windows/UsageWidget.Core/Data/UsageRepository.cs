@@ -18,6 +18,7 @@ public sealed class UsageRepository
     private readonly OpenAiUsageClient _openai;
     private readonly ClaudeUsageClient _claude;
     private readonly GeminiUsageClient _gemini;
+    private readonly GeminiWebUsageClient _geminiWeb;
     private readonly IHtmlExtractor _html;
     private readonly AppSettings? _settings;
     private readonly object _gate = new();
@@ -33,6 +34,7 @@ public sealed class UsageRepository
         _openai = new OpenAiUsageClient(_http, cookies);
         _claude = new ClaudeUsageClient(_http, cookies);
         _gemini = new GeminiUsageClient(cookies);
+        _geminiWeb = new GeminiWebUsageClient(_http, cookies);
         _html = html ?? new NullHtmlExtractor();
         _snapshot = LoadCached() ?? UsageSnapshot.Empty(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
     }
@@ -70,7 +72,7 @@ public sealed class UsageRepository
                 return only is null || only.Contains(p);
             }
             var rounds = new List<SnapshotMerger.ProviderRound>();
-            foreach (var p in new[] { ProviderId.Cursor, ProviderId.OpenAi, ProviderId.Gemini, ProviderId.Claude })
+            foreach (var p in new[] { ProviderId.Cursor, ProviderId.OpenAi, ProviderId.Gemini, ProviderId.Claude, ProviderId.GeminiWeb })
             {
                 if (!Wanted(p)) continue;
                 if (p == ProviderId.Gemini)
@@ -83,8 +85,8 @@ public sealed class UsageRepository
                     rounds.Add(new SnapshotMerger.ProviderRound(p, FetchProvider(p, allowHtmlFallback, now), _cookies.HasSession(p)));
                 }
             }
-            // Same merge order as before: Cursor, OpenAI, Claude, Gemini.
-            var order = new[] { ProviderId.Cursor, ProviderId.OpenAi, ProviderId.Claude, ProviderId.Gemini };
+            // Same merge order as before: Cursor, OpenAI, Claude, Gemini, Gemini Web.
+            var order = new[] { ProviderId.Cursor, ProviderId.OpenAi, ProviderId.Claude, ProviderId.Gemini, ProviderId.GeminiWeb };
             var combined = SnapshotMerger.Merge(previous, rounds.OrderBy(r => Array.IndexOf(order, r.Provider)).ToList(), now);
             Persist(combined);
             try { _settings?.RecordPaceSamples(previous, combined, now); }
@@ -129,6 +131,7 @@ public sealed class UsageRepository
                 fetchPlan: _settings is null || !WidgetBars.IsSectionHidden(SoftwareSectionId.Cursor, _settings.HiddenWidgetBars, _settings.ShowCursorOnDemand, _settings.ShowGrokOnDemand),
                 fetchGrok: _settings is null || !WidgetBars.IsSectionHidden(SoftwareSectionId.GrokBot, _settings.HiddenWidgetBars, _settings.ShowCursorOnDemand, _settings.ShowGrokOnDemand)),
             ProviderId.Claude => _claude.Fetch(now),
+            ProviderId.GeminiWeb => _geminiWeb.Fetch(now),
             _ => _openai.Fetch(now)
         };
         if (result is ProviderResult.Success or ProviderResult.NeedsSignIn) return result;
@@ -145,6 +148,15 @@ public sealed class UsageRepository
                                 message: "claude.ai rejected the session", endpoint: ClaudeEndpoints.UsagePage, source: "webview")).ToList());
                     var claudeSnap = _claude.SnapshotFromWebJson(text, now);
                     return new ProviderResult.Success(claudeSnap, failure.AttemptList.Append(_claude.WebAttempt(now)).ToList());
+                }
+                if (provider == ProviderId.GeminiWeb)
+                {
+                    if (text == GeminiWebUsageClient.SignedOutSentinel)
+                        return new ProviderResult.NeedsSignIn("Gemini Web session expired. Sign in again.",
+                            failure.AttemptList.Append(FetchAttempt.Of(now, SoftwareSectionId.GeminiWeb, FetchOutcome.AuthExpired,
+                                message: "gemini.google.com requires sign-in", endpoint: GeminiWebEndpoints.UsagePage, source: "webview")).ToList());
+                    var geminiWebSnap = _geminiWeb.SnapshotFromWebPreload(text, now);
+                    return new ProviderResult.Success(geminiWebSnap, failure.AttemptList.Append(_geminiWeb.WebAttempt(now)).ToList());
                 }
                 if (provider == ProviderId.Cursor)
                 {
@@ -166,6 +178,8 @@ public sealed class UsageRepository
     private static IReadOnlyList<FetchAttempt> HtmlFallbackAttempts(ProviderId provider, Exception error, long now) =>
         provider == ProviderId.Claude
             ? new[] { FetchErrorClassifier.Attempt(error, SoftwareSectionId.Claude, ClaudeEndpoints.UsagePage, now, "webview") }
+        : provider == ProviderId.GeminiWeb
+            ? new[] { FetchErrorClassifier.Attempt(error, SoftwareSectionId.GeminiWeb, GeminiWebEndpoints.UsagePage, now, "webview") }
         : provider == ProviderId.Cursor
             ? new[]
             {
