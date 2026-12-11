@@ -53,6 +53,8 @@ internal sealed class AppHost : IDisposable
     private static readonly System.Net.Http.HttpClient HubHttp = new() { Timeout = TimeSpan.FromSeconds(30) };
     /// <summary>Every PC's prompts from the dispatch hub, as JSON Lines in the data folder.</summary>
     public PromptHistoryFile PromptHistory { get; } = new(Path.Combine(Paths.DataDir, "prompt_history.jsonl"));
+    /// <summary>Per-model usage samples recorded on each successful refresh, as JSON Lines.</summary>
+    public UsageHistoryFile UsageHistory { get; } = new(Paths.UsageHistoryPath);
     private PromptHistorySync? _promptSync;
     /// <summary>Bumped after each prompt history sync so the dashboard card rebuilds only then.</summary>
     public int PromptHistoryVersion { get; private set; }
@@ -62,8 +64,9 @@ internal sealed class AppHost : IDisposable
         Settings = new AppSettings(new JsonSettingsStore(Paths.SettingsPath));
         _cookies = new DpapiCookieStore();
         var html = new WebViewHtmlExtractor(Dispatcher.CurrentDispatcher, _cookies);
-        _repo = new UsageRepository(_cookies, html, settings: Settings);
+        _repo = new UsageRepository(_cookies, html, settings: Settings, history: UsageHistory);
         Settings.Changed += () => Dispatcher.CurrentDispatcher.BeginInvoke(OnSettingsChanged);
+        UsageHistory.Changed += () => Dispatcher.CurrentDispatcher.BeginInvoke(Render);
         _repo.SnapshotChanged += _ => Dispatcher.CurrentDispatcher.BeginInvoke(Render);
         _repo.RefreshingChanged += _ => Dispatcher.CurrentDispatcher.BeginInvoke(Render);
         _repo.Refreshed += OnRefreshed;
@@ -335,6 +338,8 @@ internal sealed class AppHost : IDisposable
         _dashboard?.ScrollToSettings();
     }
 
+    public void OpenUsageHistory(Window? owner = null) => UsageHistoryWindow.Show(this, owner);
+
     public void OpenSignIn(SoftwareSection section) =>
         OpenSignIn(section.SignInProvider, section.Id, AuthCopy.IsReauth(section));
 
@@ -530,6 +535,7 @@ internal sealed class AppHost : IDisposable
         };
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Open", null, (_, _) => OpenDashboard());
+        menu.Items.Add("Usage graph", null, (_, _) => OpenUsageHistory());
         menu.Items.Add("Widget settings", null, (_, _) => OpenWidgetSettings());
         menu.Items.Add("Show / hide mini panel", null, (_, _) => ToggleMini());
         menu.Items.Add("Refresh now", null, (_, _) => _ = RefreshNow());

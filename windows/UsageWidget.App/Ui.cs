@@ -411,7 +411,9 @@ internal sealed class MiniPanelWindow : Window
         _keepOnTop.Click += (_, _) => _host.SetAlwaysOnTop(_keepOnTop.IsChecked == true);
         var widgetSettings = new MenuItem { Header = "Widget settings" };
         widgetSettings.Click += (_, _) => _host.OpenWidgetSettings();
-        var panelMenu = new ContextMenu { Items = { _keepOnTop, widgetSettings } };
+        var usageGraph = new MenuItem { Header = "Usage graph" };
+        usageGraph.Click += (_, _) => _host.OpenUsageHistory();
+        var panelMenu = new ContextMenu { Items = { _keepOnTop, usageGraph, widgetSettings } };
         _titleStrip.ContextMenu = panelMenu;
         chrome.ContextMenu = panelMenu;
         PreviewMouseLeftButtonDown += StripDown;

@@ -23,10 +23,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Warning
@@ -90,6 +92,7 @@ import com.usagewidget.domain.SoftwareSectionId
 import com.usagewidget.domain.StaleSeverity
 import com.usagewidget.domain.UsageSections
 import com.usagewidget.domain.UsageSnapshot
+import com.usagewidget.ui.history.UsageHistoryPanel
 import com.usagewidget.ui.settings.DisplaySettings
 import com.usagewidget.ui.theme.CursorBar
 import com.usagewidget.ui.theme.CursorChrome
@@ -118,6 +121,7 @@ import kotlinx.coroutines.launch
 fun DashboardScreen(
     viewModel: DashboardViewModel,
     onSignIn: (ProviderId) -> Unit,
+    onOpenHistory: () -> Unit,
     onOpenAnalytics: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     settingsOpen: Boolean,
@@ -128,6 +132,7 @@ fun DashboardScreen(
     val nextRefreshAt by viewModel.nextRefreshAtEpochMs.collectAsStateWithLifecycle()
     val alerts by viewModel.alertPreferences.collectAsStateWithLifecycle()
     val display by viewModel.displayPreferences.collectAsStateWithLifecycle()
+    val historyRevision by viewModel.historyRevision.collectAsStateWithLifecycle()
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     var settingsExpanded by rememberSaveable { mutableStateOf(false) }
@@ -147,6 +152,9 @@ fun DashboardScreen(
                 title = { Text("Usage") },
                 actions = {
                     RefreshAction(refreshing = refreshing, onRefresh = viewModel::refresh)
+                    IconButton(onClick = onOpenHistory) {
+                        Icon(Icons.AutoMirrored.Outlined.ShowChart, contentDescription = "Usage over time graph")
+                    }
                     IconButton(onClick = onOpenAnalytics) {
                         Icon(Icons.Outlined.Analytics, contentDescription = "Token efficiency analytics")
                     }
@@ -228,6 +236,28 @@ fun DashboardScreen(
                     nowMs = now,
                     onSignIn = { wire -> ProviderId.entries.firstOrNull { it.wireName == wire }?.let(onSignIn) }
                 )
+                Card {
+                    UsageHistoryPanel(
+                        pointsLoader = viewModel::historyPoints,
+                        revision = historyRevision,
+                        nowMs = now,
+                        chartHeight = 200.dp,
+                        showSummaryTable = false,
+                        headerAction = {
+                            IconButton(
+                                onClick = onOpenHistory,
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    Icons.Outlined.OpenInFull,
+                                    contentDescription = "Expand usage graph",
+                                    tint = CursorMuted,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    )
+                }
                 Card {
                     Accounts(sections, onSignIn = onSignIn, onSignOut = viewModel::signOut)
                     TextButton(onClick = onOpenDiagnostics) { Text("Alerts and diagnostics") }

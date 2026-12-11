@@ -17,6 +17,7 @@ namespace UsageWidget.App;
 internal sealed class DashboardWindow : Window
 {
     private const string GlyphRefresh = "\uE72C";
+    private const string GlyphGraph = "\uE9D2";
     private const string GlyphSettings = "\uE713";
     private const string GlyphAlerts = "\uEA8F";
     private const string GlyphChevronDown = "\uE70D";
@@ -31,6 +32,7 @@ internal sealed class DashboardWindow : Window
     private readonly StackPanel _accounts = new();
     private readonly StackPanel _status = new() { Margin = new Thickness(0, 12, 0, 0) };
     private readonly StackPanel _preview = new();
+    private readonly UsageHistoryPanel _history;
     private readonly PromptHistoryCard _prompts;
     private readonly ScrollViewer _scroll;
     private string? _accountsKey;
@@ -64,10 +66,11 @@ internal sealed class DashboardWindow : Window
         };
 
         var root = new DockPanel { Margin = new Thickness(16, 16, 8, 8) };
-        // Android app-bar order: refresh (a spinner while refreshing), widget settings, alerts.
+        // Android app-bar order: refresh (a spinner while refreshing), usage graph, widget settings, alerts.
         var header = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 0, 8, 8) };
         var alerts = HeaderButton(GlyphAlerts, "Alerts and diagnostics", () => AlertsWindow.Show(_host, this));
         var gear = HeaderButton(GlyphSettings, "Open widget settings", ExpandSettings);
+        var graph = HeaderButton(GlyphGraph, "Usage over time graph", () => _host.OpenUsageHistory(this));
         _refresh = HeaderButton(GlyphRefresh, "Refresh", () => _ = _host.RefreshNow());
         var spinner = new Spinner(18, Theme.BarBrush, 2) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         _spinner = new Border
@@ -81,7 +84,7 @@ internal sealed class DashboardWindow : Window
         };
         System.Windows.Automation.AutomationProperties.SetName(_spinner, "Refreshing usage");
         System.Windows.Automation.AutomationProperties.SetLiveSetting(_spinner, System.Windows.Automation.AutomationLiveSetting.Polite);
-        foreach (var element in new FrameworkElement[] { alerts, gear, _refresh, _spinner })
+        foreach (var element in new FrameworkElement[] { alerts, gear, graph, _refresh, _spinner })
         {
             DockPanel.SetDock(element, Dock.Right);
             header.Children.Add(element);
@@ -141,6 +144,10 @@ internal sealed class DashboardWindow : Window
             Padding = new Thickness(12),
             Child = previewBody
         });
+        _history = new UsageHistoryPanel(host, chartHeight: 195, showSummaryTable: false, onExpand: () => _host.OpenUsageHistory(this));
+        var historyCard = Card(_history);
+        historyCard.Margin = new Thickness(0, 12, 0, 0);
+        page.Children.Add(historyCard);
         var accounts = Card(accountsCard);
         accounts.Margin = new Thickness(0, 12, 0, 0);
         page.Children.Add(accounts);
@@ -228,6 +235,7 @@ internal sealed class DashboardWindow : Window
         var sections = UsageSections.From(snapshot, nowMs);
         BindAccounts(sections);
         BindStatus(snapshot, sections, nextRefreshAt, nowMs, cadence);
+        _history.RefreshIfChanged(nowMs);
         _prompts.RefreshIfChanged();
         _preview.Children.Clear();
         var rows = WidgetRows.For(snapshot, _host.Settings.WidgetDisplayValue(), _host.Settings.PaceRatesValue(), nowMs);
