@@ -28,6 +28,7 @@ internal static class Paths
     public static string CookiesPath => Path.Combine(DataDir, "cookies.bin");
     public static string SnapshotPath => Path.Combine(DataDir, "snapshot.json");
     public static string SettingsPath => Path.Combine(DataDir, "settings.json");
+    public static string UsageHistoryPath => Path.Combine(DataDir, "usage_history.jsonl");
     public static string LogPath => Path.Combine(DataDir, "log.txt");
     public static string WebViewUserData => Path.Combine(DataDir, "webview");
     public static string TestNotificationFlag => Path.Combine(DataDir, "test-notification.flag");

@@ -21,14 +21,16 @@ public sealed class UsageRepository
     private readonly GeminiWebUsageClient _geminiWeb;
     private readonly IHtmlExtractor _html;
     private readonly AppSettings? _settings;
+    private readonly UsageHistoryFile? _history;
     private readonly object _gate = new();
     private UsageSnapshot _snapshot;
     private bool _refreshing;
 
-    public UsageRepository(ICookieStore cookies, IHtmlExtractor? html = null, AuthenticatedHttp? http = null, AppSettings? settings = null)
+    public UsageRepository(ICookieStore cookies, IHtmlExtractor? html = null, AuthenticatedHttp? http = null, AppSettings? settings = null, UsageHistoryFile? history = null)
     {
         _cookies = cookies;
         _settings = settings;
+        _history = history;
         _http = http ?? new AuthenticatedHttp(cookies);
         _cursor = new CursorUsageClient(_http, cookies);
         _openai = new OpenAiUsageClient(_http, cookies);
@@ -37,6 +39,16 @@ public sealed class UsageRepository
         _geminiWeb = new GeminiWebUsageClient(_http, cookies);
         _html = html ?? new NullHtmlExtractor();
         _snapshot = LoadCached() ?? UsageSnapshot.Empty(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        if (_history is { IsEmpty: true })
+        {
+            try
+            {
+                var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                var seed = UsageHistory.ExtractSamples(null, _snapshot, now);
+                if (seed.Count > 0) _history.Record(seed, now);
+            }
+            catch { /* history seeding is best-effort */ }
+        }
     }
 
     public event Action<UsageSnapshot>? SnapshotChanged;
@@ -89,6 +101,15 @@ public sealed class UsageRepository
             var order = new[] { ProviderId.Cursor, ProviderId.OpenAi, ProviderId.Claude, ProviderId.Gemini, ProviderId.GeminiWeb };
             var combined = SnapshotMerger.Merge(previous, rounds.OrderBy(r => Array.IndexOf(order, r.Provider)).ToList(), now);
             Persist(combined);
+            if (_history is not null)
+            {
+                try
+                {
+                    var samples = UsageHistory.ExtractSamples(previous, combined, now);
+                    if (samples.Count > 0) _history.Record(samples, now);
+                }
+                catch { /* history is best-effort */ }
+            }
             try { _settings?.RecordPaceSamples(previous, combined, now); }
             catch { /* learning is best-effort */ }
             lock (_gate) _snapshot = combined;

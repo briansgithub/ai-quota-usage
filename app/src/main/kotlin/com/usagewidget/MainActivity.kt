@@ -26,6 +26,7 @@ import com.usagewidget.ui.analytics.EfficiencyAnalyticsScreen
 import com.usagewidget.ui.dashboard.DashboardScreen
 import com.usagewidget.ui.dashboard.DashboardViewModel
 import com.usagewidget.ui.diagnostics.DiagnosticsScreen
+import com.usagewidget.ui.history.UsageHistoryScreen
 import com.usagewidget.ui.login.LoginActivity
 import com.usagewidget.ui.theme.UsageWidgetTheme
 import kotlinx.coroutines.launch
@@ -48,20 +49,29 @@ class MainActivity : ComponentActivity() {
             UsageWidgetTheme {
                 var diagnostics by rememberSaveable { mutableStateOf(false) }
                 var analytics by rememberSaveable { mutableStateOf(false) }
+                var history by rememberSaveable { mutableStateOf(false) }
                 var settingsOpen by rememberSaveable { mutableStateOf(false) }
                 LaunchedEffect(requestedScreen) {
                     requestedScreen?.let {
                         diagnostics = it == EXTRA_OPEN_DIAGNOSTICS
                         analytics = it == EXTRA_OPEN_ANALYTICS
+                        history = it == EXTRA_OPEN_HISTORY
                         settingsOpen = it == EXTRA_OPEN_SETTINGS
                         requestedScreen = null
                     }
                 }
-                BackHandler(enabled = diagnostics || analytics) {
+                BackHandler(enabled = diagnostics || analytics || history) {
                     diagnostics = false
                     analytics = false
+                    history = false
                 }
                 when {
+                    history -> {
+                        UsageHistoryScreen(
+                            viewModel = viewModel,
+                            onBack = { history = false }
+                        )
+                    }
                     analytics -> {
                         EfficiencyAnalyticsScreen(onBack = { analytics = false })
                     }
@@ -78,6 +88,7 @@ class MainActivity : ComponentActivity() {
                         DashboardScreen(
                             viewModel = viewModel,
                             onSignIn = { provider -> startActivity(LoginActivity.intent(this, provider)) },
+                            onOpenHistory = { history = true },
                             onOpenAnalytics = { analytics = true },
                             onOpenDiagnostics = { diagnostics = true },
                             settingsOpen = settingsOpen,
@@ -108,11 +119,13 @@ class MainActivity : ComponentActivity() {
         requestedScreen = when {
             dump || intent.getBooleanExtra(EXTRA_OPEN_DIAGNOSTICS, false) -> EXTRA_OPEN_DIAGNOSTICS
             intent.getBooleanExtra(EXTRA_OPEN_ANALYTICS, false) -> EXTRA_OPEN_ANALYTICS
+            intent.getBooleanExtra(EXTRA_OPEN_HISTORY, false) -> EXTRA_OPEN_HISTORY
             intent.getBooleanExtra(EXTRA_OPEN_SETTINGS, false) -> EXTRA_OPEN_SETTINGS
             else -> null
         }
         intent.removeExtra(EXTRA_OPEN_SETTINGS)
         intent.removeExtra(EXTRA_OPEN_ANALYTICS)
+        intent.removeExtra(EXTRA_OPEN_HISTORY)
         intent.removeExtra(EXTRA_OPEN_DIAGNOSTICS)
         intent.removeExtra(EXTRA_DUMP_USAGE)
         if (dump) dumpUsageToLogcat()
@@ -182,6 +195,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_SIGN_IN_PROVIDER = "sign_in_provider"
         const val EXTRA_OPEN_DIAGNOSTICS = "open_diagnostics"
         const val EXTRA_OPEN_ANALYTICS = "open_analytics"
+        const val EXTRA_OPEN_HISTORY = "open_history"
         const val EXTRA_OPEN_SETTINGS = "open_settings"
         const val EXTRA_TEST_NOTIFICATION = "test_notification"
         const val EXTRA_DUMP_USAGE = "dump_usage"

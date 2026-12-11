@@ -10,6 +10,7 @@ import com.usagewidget.domain.ProviderResult
 import com.usagewidget.domain.ProviderSnapshot
 import com.usagewidget.domain.SnapshotMerger
 import com.usagewidget.domain.SoftwareSectionId
+import com.usagewidget.domain.UsageHistory
 import com.usagewidget.domain.UsageSnapshot
 import com.usagewidget.extract.HiddenWebViewExtractor
 import com.usagewidget.net.AuthenticatedHttp
@@ -51,6 +52,7 @@ class UsageRepository private constructor(private val context: Context) {
     private val mutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val settings = AppSettings.get(context)
+    private val history = UsageHistoryStore.get(context)
     private val notifier = StaleNotifier(context.applicationContext, settings)
     private val alerts = UsageAlertNotifier(context.applicationContext, settings)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -60,9 +62,20 @@ class UsageRepository private constructor(private val context: Context) {
 
     val refreshing = MutableStateFlow(false)
 
+    init {
+        runCatching {
+            if (history.isEmpty()) {
+                val seed = UsageHistory.extractSamples(null, _snapshot.value)
+                if (seed.isNotEmpty()) history.record(seed)
+            }
+        }
+    }
+
     fun hasSession(provider: ProviderId): Boolean = cookies.hasSession(provider)
 
     fun settings(): AppSettings = settings
+
+    fun history(): UsageHistoryStore = history
 
     fun syncNotifications() {
         notifier.sync(_snapshot.value)
@@ -100,6 +113,10 @@ class UsageRepository private constructor(private val context: Context) {
             )
             persist(combined)
             _snapshot.value = combined
+            runCatching {
+                val samples = UsageHistory.extractSamples(previous, combined, now)
+                if (samples.isNotEmpty()) history.record(samples, now)
+            }
             runCatching { settings.recordPaceSamples(previous, combined, now) }
             runCatching { alerts.evaluate(previous, combined, now) }
             notifier.sync(combined, now)

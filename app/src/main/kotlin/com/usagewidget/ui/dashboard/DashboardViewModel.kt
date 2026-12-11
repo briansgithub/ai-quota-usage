@@ -10,6 +10,8 @@ import com.usagewidget.widget.WidgetPublisher
 import com.usagewidget.domain.PacingPolicy
 import com.usagewidget.domain.ProviderId
 import com.usagewidget.domain.QuotaThresholdPreferences
+import com.usagewidget.domain.UsageHistoryPoint
+import com.usagewidget.domain.UsageHistoryRange
 import com.usagewidget.domain.UsageSnapshot
 import com.usagewidget.refresh.UsageAlertNotifier
 import kotlinx.coroutines.flow.SharingStarted
@@ -35,6 +37,11 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     val quotaPreferences: StateFlow<QuotaThresholdPreferences> = repo.settings().quotaPreferences
 
     val displayPreferences: StateFlow<DisplayPreferences> = repo.settings().displayPreferences
+
+    val historyRevision: StateFlow<Long> = repo.history().revision
+
+    fun historyPoints(range: UsageHistoryRange, nowMs: Long = System.currentTimeMillis()): List<UsageHistoryPoint> =
+        repo.history().pointsSince(nowMs - range.durationMs)
 
     fun refresh() {
         viewModelScope.launch { repo.refresh(allowHtmlFallback = false) }
