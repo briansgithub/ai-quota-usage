@@ -53,15 +53,23 @@ internal sealed class DashboardWindow : Window
         {
             if (_host.IsExiting) return;
             e.Cancel = true;
-            _host.CollapseDashboard();
+            _host.HideDashboardToTray();
         };
+        NativeWindow.InterceptMinimize(this, () =>
+        {
+            if (!_host.IsExiting) _host.HideDashboardToTray();
+        });
         StateChanged += (_, _) =>
         {
             if (_host.IsExiting) return;
             if (WindowState == WindowState.Minimized)
             {
-                WindowState = WindowState.Normal;
-                _host.HideDashboardToTray();
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (_host.IsExiting) return;
+                    _host.HideDashboardToTray();
+                    if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+                });
             }
         };
 
@@ -678,6 +686,7 @@ internal sealed class AlertsWindow : Window
         MinWidth = 360;
         Background = Theme.ChromeBrush;
         ShowInTaskbar = false;
+        NativeWindow.InterceptMinimize(this, Close);
         var s = host.Settings;
         var stack = new StackPanel { Margin = new Thickness(16) };
 

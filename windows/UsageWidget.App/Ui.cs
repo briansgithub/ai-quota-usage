@@ -236,7 +236,7 @@ internal sealed class CaptionBar : StackPanel
         Children.Add(CaptionButton(GlyphMin, "Minimize", Theme.CaptionHoverBrush, Theme.TextBrush, () => Minimize?.Invoke()));
         _max = CaptionButton(GlyphMax, "Maximize", Theme.CaptionHoverBrush, Theme.TextBrush, () => Maximize?.Invoke());
         Children.Add(_max);
-        Children.Add(CaptionButton(GlyphClose, "Exit", Theme.CloseHoverBrush, Brushes.White, () => CloseApp?.Invoke()));
+        Children.Add(CaptionButton(GlyphClose, "Close to tray", Theme.CloseHoverBrush, Brushes.White, () => CloseApp?.Invoke()));
     }
 
     public void SetRestorable(bool restorable)
@@ -401,7 +401,7 @@ internal sealed class MiniPanelWindow : Window
         _caption.VerticalAlignment = VerticalAlignment.Center;
         _caption.Minimize += () => _host.HideMiniToTray();
         _caption.Maximize += () => _host.ToggleExpandedFromMini();
-        _caption.CloseApp += () => _host.ExitApp();
+        _caption.CloseApp += () => _host.HideMiniToTray();
         _titleStrip.Children.Add(titleLabel);
         _titleStrip.Children.Add(_pinButton);
         _titleStrip.Children.Add(_feedback);
@@ -456,7 +456,20 @@ internal sealed class MiniPanelWindow : Window
         {
             if (_host.IsExiting) return;
             e.Cancel = true;
-            _host.ExitApp();
+            _host.HideMiniToTray();
+        };
+        StateChanged += (_, _) =>
+        {
+            if (_host.IsExiting) return;
+            if (WindowState == WindowState.Minimized)
+            {
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (_host.IsExiting) return;
+                    _host.HideMiniToTray();
+                    if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+                });
+            }
         };
     }
 
@@ -503,6 +516,12 @@ internal sealed class MiniPanelWindow : Window
         {
             NativeWindow.ApplyMinMax(lParam, this, NativeWindow.WorkAreaDip(this));
             handled = true;
+            return IntPtr.Zero;
+        }
+        if (msg == NativeWindow.WmSysCommand && (wParam.ToInt64() & 0xFFF0) == NativeWindow.ScMinimize)
+        {
+            handled = true;
+            if (!_host.IsExiting) _host.HideMiniToTray();
             return IntPtr.Zero;
         }
         if (msg == NativeWindow.WmExitSizeMove)

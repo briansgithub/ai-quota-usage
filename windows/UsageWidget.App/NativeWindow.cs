@@ -14,7 +14,9 @@ internal static class NativeWindow
     public const int WmNcLButtonDown = 0x00A1;
     public const int WmLButtonDown = 0x0201;
     public const int WmGetMinMaxInfo = 0x0024;
+    public const int WmSysCommand = 0x0112;
     public const int WmExitSizeMove = 0x0232;
+    public const int ScMinimize = 0xF020;
 
     public const int HtClient = 1;
     public const int HtCaption = 2;
@@ -66,6 +68,30 @@ internal static class NativeWindow
     {
         var ex = GetWindowLongPtr(hwnd, GwlExStyle);
         SetWindowLongPtr(hwnd, GwlExStyle, ex | (IntPtr)(WsExNoActivate | WsExToolWindow));
+    }
+
+    /// <summary>
+    /// Intercepts Win32 <c>SC_MINIMIZE</c> before Windows minimizes the HWND, preventing WPF
+    /// windows hidden to the tray from leaving a floating minimized title bar on the desktop.
+    /// </summary>
+    public static void InterceptMinimize(Window window, Action onMinimize)
+    {
+        void Attach()
+        {
+            var hwnd = new WindowInteropHelper(window).Handle;
+            if (hwnd == IntPtr.Zero) return;
+            HwndSource.FromHwnd(hwnd)?.AddHook((IntPtr _, int msg, IntPtr wParam, IntPtr _, ref bool handled) =>
+            {
+                if (msg == WmSysCommand && (wParam.ToInt64() & 0xFFF0) == ScMinimize)
+                {
+                    handled = true;
+                    onMinimize();
+                }
+                return IntPtr.Zero;
+            });
+        }
+        if (new WindowInteropHelper(window).Handle != IntPtr.Zero) Attach();
+        else window.SourceInitialized += (_, _) => Attach();
     }
 
     public static MiniRect WorkAreaDip(Window window)

@@ -247,22 +247,26 @@ internal sealed class AppHost : IDisposable
         _miniInTray = true;
         Settings.MiniPanelVisible = false;
         _mini.Hide();
+        if (_mini.WindowState == WindowState.Minimized) _mini.WindowState = WindowState.Normal;
     }
 
     public void HideDashboardToTray()
     {
         if (_dashboard is null) return;
         _dashboardInTray = true;
-        _dashboard.ShowInTaskbar = false;
         _dashboard.Hide();
+        if (_dashboard.WindowState == WindowState.Minimized) _dashboard.WindowState = WindowState.Normal;
+        _dashboard.ShowInTaskbar = false;
         _mini?.SetExpanded(false);
     }
 
     public void RestoreFromTray()
     {
-        if (_dashboardInTray) OpenDashboard();
-        if (_miniInTray || _mini is not { IsVisible: true }) ShowMini();
-        else _mini.Activate();
+        var openDash = _dashboardInTray;
+        var openMini = _miniInTray || (!openDash && _mini is not { IsVisible: true });
+        if (openDash) OpenDashboard();
+        if (openMini) ShowMini();
+        else if (!openDash) _mini?.Activate();
         Render();
     }
 
@@ -280,8 +284,9 @@ internal sealed class AppHost : IDisposable
     {
         if (_dashboard is null) return;
         _dashboardInTray = false;
-        _dashboard.ShowInTaskbar = false;
         _dashboard.Hide();
+        if (_dashboard.WindowState == WindowState.Minimized) _dashboard.WindowState = WindowState.Normal;
+        _dashboard.ShowInTaskbar = false;
         _mini?.SetExpanded(false);
     }
 
