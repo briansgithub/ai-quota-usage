@@ -36,7 +36,7 @@ class NotificationIconPathTest {
         val expected = listOf(
             "brand_antigravity.png", "brand_claude.png", "brand_cursor.png",
             "brand_gemini.png", "brand_grok.png", "brand_openai.png",
-            "icon_stopwatch.png", "icon_clock5.png", "icon_calendar.png"
+            "icon_stopwatch.png", "icon_clock5.png", "icon_calendar.png", "icon_other.png"
         )
         expected.forEach { name ->
             val file = File(nodpi, name)

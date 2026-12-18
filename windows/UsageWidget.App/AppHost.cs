@@ -733,7 +733,9 @@ internal sealed class AppHost : IDisposable
             var b = next.Lines[i];
             if (a.Label != b.Label || a.UsedPercent != b.UsedPercent || a.IsCapBar != b.IsCapBar ||
                 a.ShortWindow != b.ShortWindow || a.GroupTitle != b.GroupTitle || a.ResetHint != b.ResetHint ||
-                a.Section != b.Section || a.DisplayTitle != b.DisplayTitle || a.StatusIcon != b.StatusIcon)
+                a.Section != b.Section || a.DisplayTitle != b.DisplayTitle || a.StatusIcon != b.StatusIcon ||
+                a.StatusFirst != b.StatusFirst || a.ShowBrandIcon != b.ShowBrandIcon || a.ShowStatusIcon != b.ShowStatusIcon ||
+                a.IsOtherPool != b.IsOtherPool || a.BarTooltip != b.BarTooltip)
                 return false;
             if (a.ExpectedUsedPercent is null != b.ExpectedUsedPercent is null)
                 return false;

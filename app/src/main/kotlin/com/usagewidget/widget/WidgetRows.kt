@@ -72,7 +72,13 @@ internal sealed class WidgetRow {
         val windowsNeeded: Int? = null,
         /** Even-pace marker position; null for spending caps and unknown windows. */
         val expectedUsedPercent: Double? = null,
-        val statusIcon: WidgetStatusIcon = WidgetStatusIcon.NONE
+        val statusIcon: WidgetStatusIcon = WidgetStatusIcon.NONE,
+        val statusFirst: Boolean = false,
+        val showBrandIcon: Boolean = true,
+        val showStatusIcon: Boolean = true,
+        val isOtherPool: Boolean = false,
+        val barTooltip: String = "",
+        val otherTooltip: String? = null
     ) : WidgetRow()
     data class SignIn(val title: String, val providerId: String, val withSuffix: Boolean = true) : WidgetRow()
     data class Message(val text: String) : WidgetRow()
@@ -186,6 +192,8 @@ internal fun widgetRows(
         }
     }
 
+    consolidateIconRails(this, groupByLimit)
+
     val signInProviders = mutableSetOf<ProviderId>()
     for (section in visible) {
         when {
@@ -259,17 +267,28 @@ private fun MutableList<WidgetRow>.addSection(
             } else {
                 WidgetStatusIcon.FIVE_HOUR_IDLE
             }
+            groupKind == LimitKind.LONG -> WidgetStatusIcon.LONG_CALENDAR
             groupKind == null && !meter.isCapBar -> WidgetStatusIcon.LONG_CALENDAR
             else -> WidgetStatusIcon.NONE
+        }
+        val otherPool = isOtherPoolMeter(meter.id)
+        val displayTitle = when {
+            otherPool -> ""
+            meter.id == "cursor.models" -> ""
+            else -> name
         }
         val pace = pacingByMeter[meter.id]
         add(
             WidgetRow.Meter(
-                section.id, meter, name, section.stale.isStale, softwareHeading,
+                section.id, meter, displayTitle, section.stale.isStale, softwareHeading,
                 slackMs = pace?.slackMs,
                 windowsNeeded = pace?.windowsNeeded,
                 expectedUsedPercent = if (meter.isCapBar) null else PaceWindows.expectedUsedPercent(meter, nowMs, hours),
-                statusIcon = statusIcon
+                statusIcon = statusIcon,
+                statusFirst = groupKind != null,
+                isOtherPool = otherPool,
+                barTooltip = buildBarTooltip(section.id, meter, section.stale.isStale, statusIcon, pace),
+                otherTooltip = if (otherPool) otherPoolTooltip(meter.id) else null
             )
         )
         val reset = meter.resetsAtEpochMs
@@ -342,6 +361,114 @@ private fun widgetMeterName(
 internal const val WIDGET_DELIMITER = "·"
 internal const val HEADING_FIVE_HOUR_LIMITS = "5hr Limits"
 internal const val HEADING_LONG_LIMITS = "Long Limits"
+
+internal fun isOtherPoolMeter(meterId: String): Boolean =
+    meterId == "cursor.other" || meterId == "gemini.3p-5h" || meterId == "gemini.3p-weekly"
+
+internal fun otherPoolTooltip(meterId: String): String = when (meterId) {
+    "cursor.other" -> "Other models (non-Cursor)"
+    else -> "3rd-party models (Claude / GPT)"
+}
+
+internal fun brandTooltip(section: SoftwareSectionId): String = when (section) {
+    SoftwareSectionId.CURSOR -> "Cursor"
+    SoftwareSectionId.GROK_BOT -> "Grok Bot (xAI)"
+    SoftwareSectionId.CODEX -> "Codex (OpenAI)"
+    SoftwareSectionId.CLAUDE -> "Claude (Anthropic)"
+    SoftwareSectionId.GEMINI -> "Gemini (Antigravity)"
+    SoftwareSectionId.GEMINI_WEB -> "Gemini (Web)"
+}
+
+internal fun statusIconTooltip(icon: WidgetStatusIcon): String? = when (icon) {
+    WidgetStatusIcon.FIVE_HOUR_ACTIVE -> "5-hour session active"
+    WidgetStatusIcon.FIVE_HOUR_IDLE -> "5-hour session idle (starts on next prompt)"
+    WidgetStatusIcon.LONG_CALENDAR -> "Long limit (weekly / monthly)"
+    WidgetStatusIcon.NONE -> null
+}
+
+private fun buildBarTooltip(
+    section: SoftwareSectionId,
+    meter: UsageMeter,
+    stale: Boolean,
+    statusIcon: WidgetStatusIcon,
+    pace: com.usagewidget.domain.PacingResult?
+): String {
+    val pool = when (meter.id) {
+        "cursor.models" -> "Cursor Models"
+        "cursor.other" -> "Cursor Other models"
+        "cursor.on_demand" -> "Cursor On-demand"
+        "cursor.grok_bot" -> "Grok Bot Weekly"
+        "cursor.grok_on_demand" -> "Grok Bot On-demand"
+        "openai.five_hour" -> "Codex 5-hour"
+        "openai.weekly" -> "Codex Weekly"
+        "openai.thirty_day" -> "Codex 30-day"
+        "openai.code_review" -> "Codex Code review"
+        "claude.five_hour" -> "Claude 5-hour"
+        "claude.weekly" -> "Claude Weekly"
+        "claude.weekly_sonnet" -> "Claude Sonnet Weekly"
+        "claude.weekly_opus" -> "Claude Opus Weekly"
+        "gemini.gemini-5h" -> "Antigravity Gemini 5-hour"
+        "gemini.gemini-weekly" -> "Antigravity Gemini Weekly"
+        "gemini.3p-5h" -> "Antigravity 3rd-party 5-hour"
+        "gemini.3p-weekly" -> "Antigravity 3rd-party Weekly"
+        "gemini.argon-weekly" -> "Antigravity Argon Weekly"
+        "gemini_web.five_hour" -> "Gemini Web 5-hour"
+        "gemini_web.weekly" -> "Gemini Web Weekly"
+        else -> listOf(section.title, meter.title).filter { it.isNotBlank() }.joinToString(" ")
+    }
+    val parts = mutableListOf(pool)
+    meter.displayUsedPercent?.let { pct ->
+        parts += (if (stale) "~" else "") + "$pct% used"
+    }
+    when (statusIcon) {
+        WidgetStatusIcon.FIVE_HOUR_ACTIVE -> parts += "Active"
+        WidgetStatusIcon.FIVE_HOUR_IDLE -> parts += "Idle"
+        else -> {}
+    }
+    pace?.let { parts += PacingPlanner.formatSlackWithWindows(it.slackMs, it.windowsNeeded) }
+    meter.resetsAtEpochMs?.let { parts += "Resets ${NyTime.formatResetTime(it)}" }
+    return parts.joinToString(" $WIDGET_DELIMITER ")
+}
+
+private fun consolidateIconRails(rows: MutableList<WidgetRow>, groupByLimit: Boolean) {
+    var lastStatus: WidgetStatusIcon? = null
+    var lastBrand: SoftwareSectionId? = null
+    for (i in rows.indices) {
+        when (val row = rows[i]) {
+            is WidgetRow.Heading -> {
+                if (!row.software) {
+                    lastStatus = null
+                    lastBrand = null
+                } else if (row.section != null) {
+                    lastBrand = row.section
+                    if (!groupByLimit) lastStatus = null
+                }
+            }
+            is WidgetRow.Meter -> {
+                if (groupByLimit) {
+                    val showStatus = row.statusIcon != WidgetStatusIcon.NONE && row.statusIcon != lastStatus
+                    if (showStatus) {
+                        lastStatus = row.statusIcon
+                        lastBrand = null
+                    }
+                    val showBrand = row.section != lastBrand
+                    lastBrand = row.section
+                    rows[i] = row.copy(statusFirst = true, showStatusIcon = showStatus, showBrandIcon = showBrand)
+                } else {
+                    val showBrand = row.section != lastBrand
+                    if (showBrand) {
+                        lastBrand = row.section
+                        lastStatus = null
+                    }
+                    val showStatus = row.statusIcon != WidgetStatusIcon.NONE && row.statusIcon != lastStatus
+                    if (row.statusIcon != WidgetStatusIcon.NONE) lastStatus = row.statusIcon
+                    rows[i] = row.copy(statusFirst = false, showBrandIcon = showBrand, showStatusIcon = showStatus)
+                }
+            }
+            else -> {}
+        }
+    }
+}
 
 private fun ManualResets.widgetCredits(): String? {
     val count = availableCreditCount

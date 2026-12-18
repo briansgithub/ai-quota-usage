@@ -59,11 +59,16 @@ internal static class ServiceLogos
 
     public static BitmapImage? StatusImage(WidgetStatusIcon icon) => LoadResourceImage(StatusResourceName(icon));
 
+    public static BitmapImage? OtherModelsImage() => LoadResourceImage("icon_other.png");
+
     public static Image? BrandIcon(SoftwareSectionId section, double size = 18) =>
         MakeImage(BrandImage(section), size);
 
     public static Image? StatusIcon(WidgetStatusIcon icon, double size = 18) =>
         MakeImage(StatusImage(icon), size);
+
+    public static Image? OtherModelsIcon(double size = 18) =>
+        MakeImage(OtherModelsImage(), size);
 
     private static Image? MakeImage(BitmapImage? source, double size)
     {

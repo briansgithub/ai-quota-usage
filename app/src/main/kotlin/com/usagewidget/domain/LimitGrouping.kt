@@ -126,7 +126,13 @@ object LimitGrouping {
             entry.meters.mapNotNull { paceDelta(it, nowMs, hours) }.minOrNull() ?: Double.POSITIVE_INFINITY
         }
         val long = LimitGroup(LimitKind.LONG, longEntries.ordered())
-        val short = LimitGroup(LimitKind.SHORT, shortEntries.ordered().mergeAdjacentSoftware())
+        val shortOrdered = shortEntries.sortedWith(
+            compareBy<LimitGroupEntry>(
+                { entry -> if (entry.meters.any { isShortWindowActive(it, nowMs) }) 0 else 1 },
+                { entry -> entry.meters.mapNotNull { paceDelta(it, nowMs, hours) }.minOrNull() ?: Double.POSITIVE_INFINITY }
+            )
+        )
+        val short = LimitGroup(LimitKind.SHORT, shortOrdered.mergeAdjacentSoftware())
         // Card-level lines (primary) land under each software's first displayed entry.
         return (if (shortFirst) listOf(short, long) else listOf(long, short))
             .map { group -> group.copy(entries = group.entries.map { it.copy(primary = seen.add(it.section.id)) }) }

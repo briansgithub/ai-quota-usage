@@ -69,8 +69,14 @@ public class GlanceUsageTest
             new[] { "", "", "" },
             glance.Lines.Select(l => l.DisplayTitle).ToArray());
         Assert.Equal(
-            new[] { WidgetStatusIcon.None, WidgetStatusIcon.None, WidgetStatusIcon.FiveHourActive },
+            new[] { WidgetStatusIcon.LongCalendar, WidgetStatusIcon.LongCalendar, WidgetStatusIcon.FiveHourActive },
             glance.Lines.Select(l => l.StatusIcon).ToArray());
+        Assert.Equal(
+            new[] { true, false, true },
+            glance.Lines.Select(l => l.ShowStatusIcon).ToArray());
+        Assert.Equal(
+            new[] { true, true, true },
+            glance.Lines.Select(l => l.ShowBrandIcon).ToArray());
     }
 
     [Fact]
