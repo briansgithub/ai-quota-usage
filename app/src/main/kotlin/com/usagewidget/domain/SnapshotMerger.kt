@@ -222,24 +222,7 @@ object SnapshotMerger {
         if (attempts.any { attempt -> sections.any { it.wireName == attempt.sectionId } }) return
         sections.forEach { section ->
             val previous = health.getValue(section.wireName)
-            if (previous.hasLastGood) {
-                val attempt = FetchAttempt.of(
-                    atEpochMs = nowMs,
-                    sectionId = section,
-                    outcome = FetchOutcome.AUTH_EXPIRED,
-                    message = "Sign-in expired"
-                )
-                attempts += attempt
-                health[section.wireName] = applyAttempt(
-                    previous = previous,
-                    attempt = attempt,
-                    newMeters = emptyList(),
-                    planLabel = null,
-                    signedIn = true
-                )
-            } else {
-                health[section.wireName] = unsigned(previous)
-            }
+            health[section.wireName] = unsigned(previous)
         }
     }
 

@@ -57,7 +57,7 @@ class UsageRepository private constructor(private val context: Context) {
     private val alerts = UsageAlertNotifier(context.applicationContext, settings)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    private val _snapshot = MutableStateFlow(loadCached() ?: UsageSnapshot.empty())
+    private val _snapshot = MutableStateFlow(sanitizeSignedOut(loadCached() ?: UsageSnapshot.empty()))
     val snapshot: StateFlow<UsageSnapshot> = _snapshot
 
     val refreshing = MutableStateFlow(false)
@@ -98,19 +98,34 @@ class UsageRepository private constructor(private val context: Context) {
         var latest = _snapshot.value
         try {
             val now = System.currentTimeMillis()
-            val previous = _snapshot.value
-            val wanted = { p: ProviderId -> only == null || p in only }
+            val previous = sanitizeSignedOut(_snapshot.value)
+            val wanted = { p: ProviderId -> (only == null || p in only) && cookies.hasSession(p) }
             // Fetch order Cursor, OpenAI, Gemini, Claude, Gemini Web; merge order Cursor, OpenAI, Claude, Gemini, Gemini Web.
             val results = mutableMapOf<ProviderId, ProviderResult>()
+            val expiredProviders = mutableListOf<ProviderId>()
             for (p in listOf(ProviderId.CURSOR, ProviderId.OPENAI, ProviderId.GEMINI, ProviderId.CLAUDE, ProviderId.GEMINI_WEB)) {
-                if (wanted(p)) results[p] = fetchProvider(p, allowHtmlFallback && p != ProviderId.GEMINI, now)
+                if (!wanted(p)) continue
+                val fetched = fetchProvider(p, allowHtmlFallback && p != ProviderId.GEMINI, now)
+                if (fetched is ProviderResult.NeedsSignIn) {
+                    cookies.clear(p)
+                    expiredProviders += p
+                } else {
+                    results[p] = fetched
+                }
             }
-            val combined = SnapshotMerger.merge(
-                previous = previous,
-                rounds = listOf(ProviderId.CURSOR, ProviderId.OPENAI, ProviderId.CLAUDE, ProviderId.GEMINI, ProviderId.GEMINI_WEB)
-                    .mapNotNull { p -> results[p]?.let { SnapshotMerger.ProviderRound(p, it, cookies.hasSession(p)) } },
-                nowMs = now
-            )
+            var combined = if (results.isNotEmpty()) {
+                SnapshotMerger.merge(
+                    previous = previous,
+                    rounds = listOf(ProviderId.CURSOR, ProviderId.OPENAI, ProviderId.CLAUDE, ProviderId.GEMINI, ProviderId.GEMINI_WEB)
+                        .mapNotNull { p -> results[p]?.let { SnapshotMerger.ProviderRound(p, it, cookies.hasSession(p)) } },
+                    nowMs = now
+                )
+            } else {
+                previous
+            }
+            for (p in expiredProviders) {
+                combined = SnapshotMerger.clearForSignOut(combined, p)
+            }
             persist(combined)
             _snapshot.value = combined
             runCatching {
@@ -140,10 +155,26 @@ class UsageRepository private constructor(private val context: Context) {
         val updated = SnapshotMerger.clearForSignOut(_snapshot.value, provider)
         persist(updated)
         _snapshot.value = updated
+        runCatching { com.usagewidget.refresh.AdaptiveRefreshScheduler.arm(context) }
         scope.launch {
             notifier.sync(updated)
             runCatching { WidgetPublisher.push(context, updated) }
         }
+    }
+
+    private fun sanitizeSignedOut(snapshot: UsageSnapshot): UsageSnapshot {
+        var current = snapshot
+        for (p in ProviderId.entries) {
+            if (!cookies.hasSession(p)) {
+                val sections = SnapshotMerger.sectionsOf(p)
+                val needsClear = current.provider(p)?.providerStatus != com.usagewidget.domain.ProviderStatus.UNSIGNED ||
+                    sections.any { current.health(it).signedIn || current.health(it).hasLastGood || current.health(it).outcomeEnum.isFailure }
+                if (needsClear) {
+                    current = SnapshotMerger.clearForSignOut(current, p)
+                }
+            }
+        }
+        return current
     }
 
     private suspend fun fetchProvider(

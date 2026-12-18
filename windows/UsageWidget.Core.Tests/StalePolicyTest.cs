@@ -99,6 +99,69 @@ public class StalePolicyTest
     }
 
     [Fact]
+    public void SignedOutWithPriorFailureOrAuthExpiredIsNotStale()
+    {
+        foreach (var outcome in new[] { "AUTH_EXPIRED", "NETWORK", "HTTP" })
+        {
+            var view = StalePolicy.Evaluate(new SectionHealth(
+                "cursor",
+                LastAttemptEpochMs: Now - 60_000L,
+                LastSuccessEpochMs: Now - 3 * 60 * 60_000L,
+                LastOutcome: outcome,
+                ShortReason: "Sign-in expired",
+                LastGoodMeters: Meters,
+                SignedIn: false), Now);
+            Assert.False(view.IsStale);
+            Assert.Equal(StaleSeverity.None, view.Severity);
+            Assert.False(view.ShouldNotify);
+        }
+    }
+
+    [Fact]
+    public void SignedOutProvidersAreNotQueriedAndStaleCacheIsCleared()
+    {
+        var cookies = new MemoryCookieStore();
+        cookies.Clear(ProviderId.Gemini); // mark Gemini explicitly signed out
+        var staleCached = new UsageSnapshot(
+            FetchedAtEpochMs: Now - 3 * 60 * 60_000L,
+            Providers: new[]
+            {
+                new ProviderSnapshot("cursor", "Cursor", "NEEDS_SIGN_IN", Error: "Cursor session expired.", Meters: Meters)
+            },
+            SectionHealth: new[]
+            {
+                new SectionHealth("cursor", LastAttemptEpochMs: Now - 60_000L, LastSuccessEpochMs: Now - 3 * 60 * 60_000L,
+                    LastOutcome: "AUTH_EXPIRED", ShortReason: "Sign-in expired", LastGoodMeters: Meters, SignedIn: true)
+            });
+        cookies.SaveSnapshotJson(System.Text.Json.JsonSerializer.Serialize(staleCached,
+            new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase }));
+
+        var httpCalls = 0;
+        var handler = new CountingHandler(() => httpCalls++);
+        var http = new AuthenticatedHttp(cookies, handler);
+        var repo = new UsageRepository(cookies, http: http);
+
+        // On load, signed-out Cursor must already be sanitized (no stale / no Sign-in expired).
+        Assert.False(repo.Snapshot.Health(SoftwareSectionId.Cursor).StaleView(Now).IsStale);
+        Assert.Equal(ProviderStatus.Unsigned, repo.Snapshot.Provider(ProviderId.Cursor)!.ProviderStatus);
+
+        // Refresh must not make any network calls for signed-out providers.
+        var after = repo.Refresh(allowHtmlFallback: false);
+        Assert.Equal(0, httpCalls);
+        Assert.False(after.Health(SoftwareSectionId.Cursor).StaleView(Now).IsStale);
+        Assert.Equal(ProviderStatus.Unsigned, after.Provider(ProviderId.Cursor)!.ProviderStatus);
+    }
+
+    private sealed class CountingHandler(Action onSend) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            onSend();
+            throw new InvalidOperationException("Signed-out provider should not be queried");
+        }
+    }
+
+    [Fact]
     public void ResetPassedSinceLastSuccessMarksAmberStaleUntilRefreshed()
     {
         var lastSuccess = Now - 10 * 60_000L;

@@ -114,9 +114,12 @@ class SnapshotMergerTest {
         assertTrue(cursor.hasLastGood)
         assertEquals("Sign-in expired", cursor.staleView(now).shortReason)
         assertEquals(StaleSeverity.RED, cursor.staleView(now).severity)
+        // Codex had no active session and no live AUTH_EXPIRED attempt: stays cleanly signed out.
         val codex = expired.health(SoftwareSectionId.CODEX)
-        assertTrue(codex.hasLastGood)
-        assertEquals("Sign-in expired", codex.staleView(now).shortReason)
+        assertFalse(codex.hasLastGood)
+        assertFalse(codex.signedIn)
+        assertFalse(codex.staleView(now).isStale)
+        assertNull(codex.staleView(now).shortReason)
     }
 
     @Test

@@ -38,7 +38,7 @@ public sealed class UsageRepository
         _gemini = new GeminiUsageClient(cookies);
         _geminiWeb = new GeminiWebUsageClient(_http, cookies);
         _html = html ?? new NullHtmlExtractor();
-        _snapshot = LoadCached() ?? UsageSnapshot.Empty(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        _snapshot = SanitizeSignedOut(LoadCached() ?? UsageSnapshot.Empty(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
         if (_history is { IsEmpty: true })
         {
             try
@@ -58,6 +58,9 @@ public sealed class UsageRepository
     public UsageSnapshot Snapshot { get { lock (_gate) return _snapshot; } }
     public bool Refreshing { get { lock (_gate) return _refreshing; } }
     public bool HasSession(ProviderId provider) => _cookies.HasSession(provider);
+    public bool HasActiveSession(ProviderId provider) => provider == ProviderId.Gemini
+        ? !_gemini.IsDisabled && (_cookies.HasSession(ProviderId.Gemini) || _gemini.HasCredentials())
+        : _cookies.HasSession(provider);
     public ICookieStore Cookies => _cookies;
 
     public void ConnectGemini() => _cookies.SaveCookies(GeminiOAuth.StorageKey, "disabled=0");
@@ -75,31 +78,41 @@ public sealed class UsageRepository
         long now;
         try
         {
-            previous = Snapshot;
+            previous = SanitizeSignedOut(Snapshot);
             now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             bool Wanted(ProviderId p)
             {
                 if (_settings is not null && WidgetBars.IsProviderHidden(p, _settings.HiddenWidgetBars, _settings.ShowCursorOnDemand, _settings.ShowGrokOnDemand))
                     return false;
+                if (!HasActiveSession(p)) return false;
                 return only is null || only.Contains(p);
             }
             var rounds = new List<SnapshotMerger.ProviderRound>();
+            var expiredProviders = new List<ProviderId>();
             foreach (var p in new[] { ProviderId.Cursor, ProviderId.OpenAi, ProviderId.Gemini, ProviderId.Claude, ProviderId.GeminiWeb })
             {
                 if (!Wanted(p)) continue;
-                if (p == ProviderId.Gemini)
+                var fetched = p == ProviderId.Gemini
+                    ? _gemini.Fetch(now)
+                    : FetchProvider(p, allowHtmlFallback, now);
+                if (fetched is ProviderResult.NeedsSignIn)
                 {
-                    var geminiResult = _gemini.Fetch(now);
-                    rounds.Add(new SnapshotMerger.ProviderRound(p, geminiResult, geminiResult is not ProviderResult.NeedsSignIn));
+                    _cookies.Clear(p);
+                    expiredProviders.Add(p);
                 }
                 else
                 {
-                    rounds.Add(new SnapshotMerger.ProviderRound(p, FetchProvider(p, allowHtmlFallback, now), _cookies.HasSession(p)));
+                    var signedIn = p == ProviderId.Gemini || _cookies.HasSession(p);
+                    rounds.Add(new SnapshotMerger.ProviderRound(p, fetched, signedIn));
                 }
             }
             // Same merge order as before: Cursor, OpenAI, Claude, Gemini, Gemini Web.
             var order = new[] { ProviderId.Cursor, ProviderId.OpenAi, ProviderId.Claude, ProviderId.Gemini, ProviderId.GeminiWeb };
-            var combined = SnapshotMerger.Merge(previous, rounds.OrderBy(r => Array.IndexOf(order, r.Provider)).ToList(), now);
+            var combined = rounds.Count > 0
+                ? SnapshotMerger.Merge(previous, rounds.OrderBy(r => Array.IndexOf(order, r.Provider)).ToList(), now)
+                : previous;
+            foreach (var p in expiredProviders)
+                combined = SnapshotMerger.ClearForSignOut(combined, p);
             Persist(combined);
             if (_history is not null)
             {
@@ -135,6 +148,25 @@ public sealed class UsageRepository
         Persist(updated);
         lock (_gate) _snapshot = updated;
         SnapshotChanged?.Invoke(updated);
+    }
+
+    private UsageSnapshot SanitizeSignedOut(UsageSnapshot snapshot)
+    {
+        var current = snapshot;
+        foreach (var p in new[] { ProviderId.Cursor, ProviderId.OpenAi, ProviderId.Claude, ProviderId.Gemini, ProviderId.GeminiWeb })
+        {
+            if (HasActiveSession(p)) continue;
+            var sections = SnapshotMerger.SectionsOf(p);
+            var needsClear = current.Provider(p)?.ProviderStatus != ProviderStatus.Unsigned ||
+                sections.Any(s =>
+                {
+                    var h = current.Health(s);
+                    return h.SignedIn || h.HasLastGood || h.OutcomeEnum.IsFailure();
+                });
+            if (needsClear)
+                current = SnapshotMerger.ClearForSignOut(current, p);
+        }
+        return current;
     }
 
     public bool ImportCookies(ProviderId provider, string raw)

@@ -102,6 +102,7 @@ public static class StalePolicy
 
     public static StaleView Evaluate(SectionHealth health, long nowMs)
     {
+        if (!health.SignedIn) return StaleView.Fresh;
         var hasLastGood = health.HasLastGood;
         var outcome = health.OutcomeEnum;
         var lastSuccess = health.LastSuccessEpochMs;

@@ -110,6 +110,27 @@ class StalePolicyTest {
     }
 
     @Test
+    fun signedOutWithPriorFailureOrAuthExpiredIsNotStale() {
+        for (outcome in listOf(FetchOutcome.AUTH_EXPIRED, FetchOutcome.NETWORK, FetchOutcome.HTTP)) {
+            val view = StalePolicy.evaluate(
+                SectionHealth(
+                    sectionId = "cursor",
+                    lastAttemptEpochMs = now - 60_000L,
+                    lastSuccessEpochMs = now - 3 * 60 * 60_000L,
+                    lastOutcome = outcome.name,
+                    shortReason = outcome.shortReason(503),
+                    lastGoodMeters = meters,
+                    signedIn = false
+                ),
+                now
+            )
+            assertFalse(view.isStale)
+            assertEquals(StaleSeverity.NONE, view.severity)
+            assertFalse(view.shouldNotify)
+        }
+    }
+
+    @Test
     fun resetPassedSinceLastSuccessMarksAmberStaleUntilRefreshed() {
         val lastSuccess = now - 10 * 60_000L
         val resetAt = now - 60_000L

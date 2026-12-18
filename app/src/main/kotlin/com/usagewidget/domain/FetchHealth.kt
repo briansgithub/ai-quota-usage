@@ -122,6 +122,7 @@ object StalePolicy {
     const val ATTEMPT_LOG_LIMIT = 24
 
     fun evaluate(health: SectionHealth, nowMs: Long): StaleView {
+        if (!health.signedIn) return StaleView.fresh
         val hasLastGood = health.hasLastGood
         val outcome = health.outcomeEnum
         val lastSuccess = health.lastSuccessEpochMs
