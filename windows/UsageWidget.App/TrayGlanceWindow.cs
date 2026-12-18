@@ -12,7 +12,8 @@ internal sealed class TrayGlanceWindow : Window
 {
     private static readonly Brush RowHoverBrush = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255));
     private const double IconSize = 16;
-    private const double IconGap = 5;
+    private const double IconGap = 4;
+    private const double RailStep = IconSize + IconGap;
     private readonly StackPanel _body = new();
 
     public TrayGlanceWindow()
@@ -57,70 +58,70 @@ internal sealed class TrayGlanceWindow : Window
             return;
         }
         string? currentGroup = null;
-        foreach (var line in model.Lines)
+        for (var i = 0; i < model.Lines.Count; i++)
         {
-            if (line.GroupTitle is not null && line.GroupTitle != currentGroup)
+            var line = model.Lines[i];
+            var newGroup = line.GroupTitle is not null && line.GroupTitle != currentGroup;
+            if (newGroup)
             {
-                var heading = Ui.T(line.GroupTitle, Theme.BrightBrush, 11.5, FontWeights.SemiBold);
+                var heading = Ui.T(line.GroupTitle!, Theme.BrightBrush, 11.5, FontWeights.SemiBold);
                 heading.Margin = new Thickness(0, currentGroup is null ? 0 : 12, 0, 4);
                 _body.Children.Add(heading);
                 currentGroup = line.GroupTitle;
             }
+            var extraTop = !newGroup && i > 0 && line.StatusFirst && line.ShowStatusIcon ? 4 : 0;
             var row = new DockPanel
             {
                 LastChildFill = true,
-                Margin = new Thickness(0, 0, 0, 4),
-                MinWidth = 200,
+                Margin = new Thickness(0, extraTop, 0, 4),
+                MinWidth = 212,
                 Background = Brushes.Transparent
             };
             row.MouseEnter += (_, _) => row.Background = RowHoverBrush;
             row.MouseLeave += (_, _) => row.Background = Brushes.Transparent;
-            var tipText = line.ResetHint is { } hint ? $"{line.Label} · {hint}" : line.Label;
-            row.ToolTip = new ToolTip
-            {
-                Content = tipText,
-                Background = Theme.ChromeBrush,
-                BorderBrush = Theme.OutlineBrush,
-                BorderThickness = new Thickness(1),
-                Foreground = Theme.TextBrush,
-                FontFamily = new FontFamily("Segoe UI"),
-                FontSize = 11,
-                Padding = new Thickness(6, 3, 6, 3),
-                IsHitTestVisible = false
-            };
-            ToolTipService.SetInitialShowDelay(row, 100);
-            ToolTipService.SetBetweenShowDelay(row, 0);
-            ToolTipService.SetShowDuration(row, 30_000);
+            var barTip = !string.IsNullOrEmpty(line.BarTooltip)
+                ? line.BarTooltip
+                : line.ResetHint is { } hint ? $"{line.Label} · {hint}" : line.Label;
+            WidgetView.AttachTooltip(row, barTip);
 
             var pct = Ui.T($"{line.UsedPercent}%", Theme.TextBrush, 11, FontWeights.SemiBold, wrap: TextWrapping.NoWrap);
             pct.MinWidth = 30;
             pct.TextAlignment = TextAlignment.Right;
-            pct.Margin = new Thickness(6, 0, 0, 0);
+            pct.Margin = new Thickness(5, 0, 0, 0);
             pct.VerticalAlignment = VerticalAlignment.Center;
+            WidgetView.AttachTooltip(pct, barTip);
             DockPanel.SetDock(pct, Dock.Right);
             row.Children.Add(pct);
 
-            if (ServiceLogos.BrandIcon(line.Section, IconSize) is { } logo)
+            var brandIcon = line.ShowBrandIcon ? ServiceLogos.BrandIcon(line.Section, IconSize) : null;
+            var statusIcon = line.ShowStatusIcon ? ServiceLogos.StatusIcon(line.StatusIcon, IconSize) : null;
+            var brandTip = WidgetRows.BrandTooltip(line.Section);
+            var statusTip = WidgetRows.StatusIconTooltip(line.StatusIcon);
+
+            var outerSlot = MakeRailSlot(line.StatusFirst ? statusIcon : brandIcon, line.StatusFirst ? statusTip : brandTip);
+            DockPanel.SetDock(outerSlot, Dock.Left);
+            row.Children.Add(outerSlot);
+
+            var innerSlot = MakeRailSlot(line.StatusFirst ? brandIcon : statusIcon, line.StatusFirst ? brandTip : statusTip);
+            DockPanel.SetDock(innerSlot, Dock.Left);
+            row.Children.Add(innerSlot);
+
+            if (line.IsOtherPool && ServiceLogos.OtherModelsIcon(IconSize) is { } otherIcon)
             {
-                logo.Margin = new Thickness(0, 0, IconGap, 0);
-                logo.VerticalAlignment = VerticalAlignment.Center;
-                DockPanel.SetDock(logo, Dock.Left);
-                row.Children.Add(logo);
-            }
-            if (line.StatusIcon != WidgetStatusIcon.None && ServiceLogos.StatusIcon(line.StatusIcon, IconSize) is { } status)
-            {
-                status.Margin = new Thickness(0, 0, IconGap, 0);
-                status.VerticalAlignment = VerticalAlignment.Center;
-                DockPanel.SetDock(status, Dock.Left);
-                row.Children.Add(status);
+                otherIcon.Margin = new Thickness(0, 0, IconGap, 0);
+                otherIcon.VerticalAlignment = VerticalAlignment.Center;
+                WidgetView.AttachTooltip(otherIcon, line.OtherTooltip);
+                DockPanel.SetDock(otherIcon, Dock.Left);
+                row.Children.Add(otherIcon);
             }
             if (!string.IsNullOrEmpty(line.DisplayTitle))
             {
                 var label = Ui.T(line.DisplayTitle, Theme.MutedBrush, 11, wrap: TextWrapping.NoWrap);
-                label.MaxWidth = 60;
+                label.MaxWidth = 58;
                 label.TextTrimming = TextTrimming.CharacterEllipsis;
                 label.Margin = new Thickness(0, 0, IconGap, 0);
                 label.VerticalAlignment = VerticalAlignment.Center;
+                WidgetView.AttachTooltip(label, barTip);
                 DockPanel.SetDock(label, Dock.Left);
                 row.Children.Add(label);
             }
@@ -132,11 +133,37 @@ internal sealed class TrayGlanceWindow : Window
                 capBar: line.IsCapBar,
                 shortWindow: line.ShortWindow);
             bar.VerticalAlignment = VerticalAlignment.Center;
-            row.Children.Add(bar);
+            var barHit = new Border
+            {
+                Background = Brushes.Transparent,
+                Padding = new Thickness(0, 4, 0, 4),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = bar
+            };
+            WidgetView.AttachTooltip(barHit, barTip);
+            row.Children.Add(barHit);
             _body.Children.Add(row);
         }
         if (_body.Children.Count > 0 && _body.Children[^1] is FrameworkElement last)
-            last.Margin = new Thickness(0);
+            last.Margin = new Thickness(last.Margin.Left, last.Margin.Top, last.Margin.Right, 0);
+    }
+
+    private static FrameworkElement MakeRailSlot(Image? icon, string? tooltip)
+    {
+        if (icon is not null)
+        {
+            icon.Margin = new Thickness(0, 0, IconGap, 0);
+            icon.VerticalAlignment = VerticalAlignment.Center;
+            WidgetView.AttachTooltip(icon, tooltip);
+            return icon;
+        }
+        return new Border
+        {
+            Width = RailStep,
+            Height = IconSize,
+            Background = Brushes.Transparent,
+            IsHitTestVisible = false
+        };
     }
 
     private double _placedWidth;

@@ -40,14 +40,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -116,6 +120,8 @@ import com.usagewidget.widget.PaceBarBitmap
 import com.usagewidget.widget.ResetCountdown
 import com.usagewidget.widget.WIDGET_DELIMITER
 import com.usagewidget.widget.WidgetRow
+import com.usagewidget.widget.brandTooltip
+import com.usagewidget.widget.statusIconTooltip
 import com.usagewidget.widget.widgetRowsFor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -513,7 +519,11 @@ private fun WidgetPreview(
                         }
                     }
                 }
-                is WidgetRow.Meter -> PreviewMeter(row)
+                is WidgetRow.Meter -> {
+                    val prev = rows.getOrNull(index - 1)
+                    val extraTop = prev != null && prev !is WidgetRow.Heading && row.statusFirst && row.showStatusIcon
+                    PreviewMeter(row, extraTop)
+                }
                 is WidgetRow.Reset -> PreviewReset(row, clock.longValue)
                 is WidgetRow.SignIn -> Text(
                     if (row.withSuffix) "${row.title} · Sign in" else row.title,
@@ -529,24 +539,82 @@ private fun WidgetPreview(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PreviewMeter(row: WidgetRow.Meter) {
-    val statusRes = NotificationIcons.statusDrawable(row.statusIcon)
-    Column(Modifier.fillMaxWidth().padding(start = if (row.indented) 8.dp else 0.dp)) {
+private fun PreviewHelpTip(
+    tip: String?,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    if (tip.isNullOrEmpty()) {
+        Box(modifier) { content() }
+    } else {
+        TooltipBox(
+            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+            tooltip = {
+                PlainTooltip(
+                    containerColor = WidgetChrome,
+                    contentColor = WidgetText
+                ) {
+                    Text(tip, fontSize = 11.sp)
+                }
+            },
+            state = rememberTooltipState(),
+            modifier = modifier
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun PreviewMeter(row: WidgetRow.Meter, extraTop: Boolean = false) {
+    val brandRes = if (row.showBrandIcon) NotificationIcons.brandDrawable(row.section) else null
+    val statusRes = if (row.showStatusIcon) NotificationIcons.statusDrawable(row.statusIcon) else null
+    val outerRes = if (row.statusFirst) statusRes else brandRes
+    val innerRes = if (row.statusFirst) brandRes else statusRes
+    val outerTip = if (row.statusFirst) statusIconTooltip(row.statusIcon) else brandTooltip(row.section)
+    val innerTip = if (row.statusFirst) brandTooltip(row.section) else statusIconTooltip(row.statusIcon)
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = if (row.indented) 8.dp else 0.dp, top = if (extraTop) 4.dp else 0.dp)
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Image(
-                painter = painterResource(NotificationIcons.brandDrawable(row.section)),
-                contentDescription = row.section.title,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(Modifier.width(6.dp))
-            if (statusRes != null) {
-                Image(
-                    painter = painterResource(statusRes),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(6.dp))
+            if (outerRes != null) {
+                PreviewHelpTip(outerTip) {
+                    Image(
+                        painter = painterResource(outerRes),
+                        contentDescription = outerTip,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(Modifier.width(5.dp))
+            } else {
+                Spacer(Modifier.width(23.dp))
+            }
+            if (innerRes != null) {
+                PreviewHelpTip(innerTip) {
+                    Image(
+                        painter = painterResource(innerRes),
+                        contentDescription = innerTip,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(Modifier.width(5.dp))
+            } else {
+                Spacer(Modifier.width(23.dp))
+            }
+            if (row.isOtherPool) {
+                PreviewHelpTip(row.otherTooltip) {
+                    Image(
+                        painter = painterResource(NotificationIcons.OTHER_MODELS_ICON),
+                        contentDescription = row.otherTooltip,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(Modifier.width(5.dp))
             }
             if (row.title.isNotEmpty()) {
                 Text(
@@ -555,22 +623,29 @@ private fun PreviewMeter(row: WidgetRow.Meter) {
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 68.dp).padding(end = 6.dp)
+                    modifier = Modifier.widthIn(max = 64.dp).padding(end = 5.dp)
                 )
             }
-            BoxWithConstraints(Modifier.weight(1f).height(9.dp)) {
-                val density = LocalDensity.current
-                val widthPx = with(density) { maxWidth.roundToPx() }.coerceAtLeast(8)
-                val heightPx = with(density) { 9.dp.roundToPx() }.coerceAtLeast(4)
-                val meter = row.meter
-                val used = meter.usedAmount() ?: 0.0
-                val expected = row.expectedUsedPercent
-                val bitmap = remember(meter, expected, widthPx, heightPx) {
-                    PaceBarBitmap.render(used, expected, widthPx, heightPx, meter).asImageBitmap()
+            PreviewHelpTip(row.barTooltip.ifEmpty { row.meter.usedLabel() }, modifier = Modifier.weight(1f)) {
+                BoxWithConstraints(Modifier.fillMaxWidth().height(9.dp)) {
+                    val density = LocalDensity.current
+                    val widthPx = with(density) { maxWidth.roundToPx() }.coerceAtLeast(8)
+                    val heightPx = with(density) { 9.dp.roundToPx() }.coerceAtLeast(4)
+                    val meter = row.meter
+                    val used = meter.usedAmount() ?: 0.0
+                    val expected = row.expectedUsedPercent
+                    val bitmap = remember(meter, expected, widthPx, heightPx) {
+                        PaceBarBitmap.render(used, expected, widthPx, heightPx, meter).asImageBitmap()
+                    }
+                    Image(
+                        bitmap,
+                        contentDescription = row.barTooltip.ifEmpty { meter.usedLabel() },
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.FillBounds
+                    )
                 }
-                Image(bitmap, contentDescription = meter.usedLabel(), modifier = Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
             }
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(5.dp))
             Text(
                 (if (row.stale) "~" else "") + "${row.meter.displayUsedPercent}%",
                 color = if (row.stale) WidgetAmber else WidgetText,
@@ -589,7 +664,7 @@ private fun PreviewMeter(row: WidgetRow.Meter) {
                 PacingPlanner.formatSlackWithWindows(slack, row.windowsNeeded),
                 color = color,
                 fontSize = 11.sp,
-                modifier = Modifier.padding(start = if (statusRes != null) 48.dp else 24.dp, top = 1.dp)
+                modifier = Modifier.padding(start = 46.dp, top = 1.dp)
             )
         }
     }
@@ -622,7 +697,7 @@ private fun PreviewReset(row: WidgetRow.Reset, now: Long) {
             }
         },
         maxLines = 1,
-        modifier = Modifier.padding(start = if (row.indented) 32.dp else 24.dp)
+        modifier = Modifier.padding(start = if (row.indented) 54.dp else 46.dp)
     )
 }
 

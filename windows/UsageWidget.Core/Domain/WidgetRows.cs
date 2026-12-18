@@ -27,7 +27,13 @@ public abstract record WidgetRow
     /// <summary><paramref name="ExpectedUsedPercent"/> is the even-pace marker; null for spending caps and unknown windows.</summary>
     public sealed record Meter(SoftwareSectionId Section, UsageMeter Value, string Title, bool Stale, bool Indented,
         long? SlackMs = null, int? WindowsNeeded = null, double? ExpectedUsedPercent = null,
-        WidgetStatusIcon StatusIcon = WidgetStatusIcon.None) : WidgetRow;
+        WidgetStatusIcon StatusIcon = WidgetStatusIcon.None,
+        bool StatusFirst = false,
+        bool ShowBrandIcon = true,
+        bool ShowStatusIcon = true,
+        bool IsOtherPool = false,
+        string BarTooltip = "",
+        string? OtherTooltip = null) : WidgetRow;
 
     /// <summary>Tappable warn row. <paramref name="WithSuffix"/> adds <c>· Sign in</c>; a section notice shows as is.</summary>
     public sealed record SignIn(string Title, ProviderId Provider, bool WithSuffix = true) : WidgetRow
@@ -143,6 +149,8 @@ public static class WidgetRows
                     CreditMeterId(visible[i]));
         }
 
+        ConsolidateIconRails(rows, groupByLimit);
+
         var signInProviders = new HashSet<ProviderId>();
         foreach (var section in visible)
         {
@@ -170,6 +178,118 @@ public static class WidgetRows
     public const string Delimiter = "·";
     public const string HeadingFiveHourLimits = "5hr Limits";
     public const string HeadingLongLimits = "Long Limits";
+
+    public static bool IsOtherPoolMeter(string meterId) =>
+        meterId is "cursor.other" or "gemini.3p-5h" or "gemini.3p-weekly";
+
+    public static string OtherPoolTooltip(string meterId) =>
+        meterId == "cursor.other" ? "Other models (non-Cursor)" : "3rd-party models (Claude / GPT)";
+
+    public static string BrandTooltip(SoftwareSectionId section) => section switch
+    {
+        SoftwareSectionId.Cursor => "Cursor",
+        SoftwareSectionId.GrokBot => "Grok Bot (xAI)",
+        SoftwareSectionId.Codex => "Codex (OpenAI)",
+        SoftwareSectionId.Claude => "Claude (Anthropic)",
+        SoftwareSectionId.Gemini => "Gemini (Antigravity)",
+        SoftwareSectionId.GeminiWeb => "Gemini (Web)",
+        _ => section.Title()
+    };
+
+    public static string? StatusIconTooltip(WidgetStatusIcon icon) => icon switch
+    {
+        WidgetStatusIcon.FiveHourActive => "5-hour session active",
+        WidgetStatusIcon.FiveHourIdle => "5-hour session idle (starts on next prompt)",
+        WidgetStatusIcon.LongCalendar => "Long limit (weekly / monthly)",
+        _ => null
+    };
+
+    private static string BuildBarTooltip(
+        SoftwareSectionId section,
+        UsageMeter meter,
+        bool stale,
+        WidgetStatusIcon statusIcon,
+        PacingResult? pace)
+    {
+        var pool = meter.Id switch
+        {
+            "cursor.models" => "Cursor Models",
+            "cursor.other" => "Cursor Other models",
+            "cursor.on_demand" => "Cursor On-demand",
+            "cursor.grok_bot" => "Grok Bot Weekly",
+            "cursor.grok_on_demand" => "Grok Bot On-demand",
+            "openai.five_hour" => "Codex 5-hour",
+            "openai.weekly" => "Codex Weekly",
+            "openai.thirty_day" => "Codex 30-day",
+            "openai.code_review" => "Codex Code review",
+            ClaudeMeterIds.FiveHour => "Claude 5-hour",
+            ClaudeMeterIds.Weekly => "Claude Weekly",
+            ClaudeMeterIds.WeeklySonnet => "Claude Sonnet Weekly",
+            ClaudeMeterIds.WeeklyOpus => "Claude Opus Weekly",
+            "gemini.gemini-5h" => "Antigravity Gemini 5-hour",
+            "gemini.gemini-weekly" => "Antigravity Gemini Weekly",
+            "gemini.3p-5h" => "Antigravity 3rd-party 5-hour",
+            "gemini.3p-weekly" => "Antigravity 3rd-party Weekly",
+            "gemini.argon-weekly" => "Antigravity Argon Weekly",
+            GeminiWebMeterIds.FiveHour => "Gemini Web 5-hour",
+            GeminiWebMeterIds.Weekly => "Gemini Web Weekly",
+            _ => string.IsNullOrWhiteSpace(meter.Title) ? section.Title() : $"{section.Title()} {meter.Title}"
+        };
+        var parts = new List<string> { pool };
+        if (meter.DisplayUsedPercent is { } pct)
+            parts.Add((stale ? "~" : "") + $"{pct}% used");
+        if (statusIcon == WidgetStatusIcon.FiveHourActive) parts.Add("Active");
+        else if (statusIcon == WidgetStatusIcon.FiveHourIdle) parts.Add("Idle");
+        if (pace is not null) parts.Add(PacingPlanner.FormatSlackWithWindows(pace.SlackMs, pace.WindowsNeeded));
+        if (meter.ResetsAtEpochMs is { } reset) parts.Add($"Resets {NyTime.FormatResetTime(reset)}");
+        return string.Join($" {Delimiter} ", parts);
+    }
+
+    private static void ConsolidateIconRails(List<WidgetRow> rows, bool groupByLimit)
+    {
+        WidgetStatusIcon? lastStatus = null;
+        SoftwareSectionId? lastBrand = null;
+        for (var i = 0; i < rows.Count; i++)
+        {
+            switch (rows[i])
+            {
+                case WidgetRow.Heading h when !h.Software:
+                    lastStatus = null;
+                    lastBrand = null;
+                    break;
+                case WidgetRow.Heading { Software: true, Section: { } sec }:
+                    lastBrand = sec;
+                    if (!groupByLimit) lastStatus = null;
+                    break;
+                case WidgetRow.Meter m:
+                    if (groupByLimit)
+                    {
+                        var showStatus = m.StatusIcon != WidgetStatusIcon.None && m.StatusIcon != lastStatus;
+                        if (showStatus)
+                        {
+                            lastStatus = m.StatusIcon;
+                            lastBrand = null;
+                        }
+                        var showBrand = m.Section != lastBrand;
+                        lastBrand = m.Section;
+                        rows[i] = m with { StatusFirst = true, ShowStatusIcon = showStatus, ShowBrandIcon = showBrand };
+                    }
+                    else
+                    {
+                        var showBrand = m.Section != lastBrand;
+                        if (showBrand)
+                        {
+                            lastBrand = m.Section;
+                            lastStatus = null;
+                        }
+                        var showStatus = m.StatusIcon != WidgetStatusIcon.None && m.StatusIcon != lastStatus;
+                        if (m.StatusIcon != WidgetStatusIcon.None) lastStatus = m.StatusIcon;
+                        rows[i] = m with { StatusFirst = false, ShowBrandIcon = showBrand, ShowStatusIcon = showStatus };
+                    }
+                    break;
+            }
+        }
+    }
 
     private static void AddSection(
         List<WidgetRow> rows,
@@ -221,14 +341,20 @@ public static class WidgetRows
             var isShort = !meter.IsCapBar && LimitGrouping.Classify(meter) == LimitKind.Short;
             var statusIcon = isShort
                 ? (LimitGrouping.IsShortWindowActive(meter, nowMs) ? WidgetStatusIcon.FiveHourActive : WidgetStatusIcon.FiveHourIdle)
-                : groupKind is null && !meter.IsCapBar
+                : groupKind == LimitKind.Long || (groupKind is null && !meter.IsCapBar)
                     ? WidgetStatusIcon.LongCalendar
                     : WidgetStatusIcon.None;
+            var otherPool = IsOtherPoolMeter(meter.Id);
+            var displayTitle = otherPool || meter.Id == "cursor.models" ? "" : name;
             pacingByMeter.TryGetValue(meter.Id, out var pace);
-            rows.Add(new WidgetRow.Meter(section.Id, meter, name, section.StaleValue.IsStale, softwareHeading,
+            rows.Add(new WidgetRow.Meter(section.Id, meter, displayTitle, section.StaleValue.IsStale, softwareHeading,
                 SlackMs: pace?.SlackMs, WindowsNeeded: pace?.WindowsNeeded,
                 ExpectedUsedPercent: meter.IsCapBar ? null : PaceWindows.ExpectedUsedPercent(meter, nowMs, hours),
-                StatusIcon: statusIcon));
+                StatusIcon: statusIcon,
+                StatusFirst: groupKind is not null,
+                IsOtherPool: otherPool,
+                BarTooltip: BuildBarTooltip(section.Id, meter, section.StaleValue.IsStale, statusIcon, pace),
+                OtherTooltip: otherPool ? OtherPoolTooltip(meter.Id) : null));
             // One caption beneath a run of bars with the same reset, in pace order.
             var next = index + 1 < meters.Count && !meters[index + 1].SpentShortWindow ? meters[index + 1].ResetsAtEpochMs : null;
             if (meter.ResetsAtEpochMs is { } reset && reset != next)

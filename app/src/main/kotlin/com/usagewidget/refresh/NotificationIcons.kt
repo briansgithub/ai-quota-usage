@@ -52,6 +52,10 @@ object NotificationIcons {
         WidgetStatusIcon.LONG_CALENDAR -> R.drawable.icon_calendar
     }
 
+    /** Normalized full-color icon for 3rd-party / other model pools. */
+    @DrawableRes
+    val OTHER_MODELS_ICON: Int = R.drawable.icon_other
+
     private fun brandColor(section: SoftwareSectionId): Int = when (section) {
         SoftwareSectionId.GEMINI, SoftwareSectionId.GEMINI_WEB -> Color.parseColor("#4285F4")
         SoftwareSectionId.CLAUDE -> Color.parseColor("#D97757")

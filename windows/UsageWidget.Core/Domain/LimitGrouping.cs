@@ -163,7 +163,20 @@ public static class LimitGrouping
                 .ToList();
 
         var orderedLong = new LimitGroup(LimitKind.Long, Ordered(longEntries));
-        var orderedShort = new LimitGroup(LimitKind.Short, MergeAdjacentSoftware(Ordered(shortEntries)));
+        var orderedShortList = shortEntries
+            .OrderBy(entry => entry.Meters.Any(m => IsShortWindowActive(m, nowMs)) ? 0 : 1)
+            .ThenBy(entry =>
+            {
+                var min = double.PositiveInfinity;
+                foreach (var meter in entry.Meters)
+                {
+                    if (PaceDelta(meter, nowMs, hours) is { } delta && delta < min)
+                        min = delta;
+                }
+                return min;
+            })
+            .ToList();
+        var orderedShort = new LimitGroup(LimitKind.Short, MergeAdjacentSoftware(orderedShortList));
 
         // Card-level lines (primary) land under each software's first displayed entry.
         var groups = new List<LimitGroup>(3);
