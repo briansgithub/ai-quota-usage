@@ -59,6 +59,22 @@ object LimitGrouping {
     }
 
     /**
+     * True when a 5-hour/short session window has started and has not yet expired.
+     * Expired resets are idle; positive usage in a live window is active; at 0% used,
+     * Claude/Antigravity/Gemini Web omit reset times until a session starts, whereas
+     * Codex WHAM always returns a sliding future reset_at even when untouched.
+     */
+    fun isShortWindowActive(meter: UsageMeter, nowMs: Long): Boolean {
+        val reset = meter.resetsAtEpochMs
+        if (reset != null && reset <= nowMs) return false
+        if (meter.spentShortWindow) return true
+        val used = meter.usedAmount() ?: 0.0
+        if (used > 0.0) return true
+        if (meter.id.startsWith("openai.")) return false
+        return reset != null && reset > nowMs
+    }
+
+    /**
      * Used-% minus the even-pace expected-%. A negative delta means less quota has been used
      * than the elapsed share of the window. Null when
      * there is no pace marker: spend caps, unknown windows, or no used figure.

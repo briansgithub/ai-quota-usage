@@ -11,6 +11,7 @@ namespace UsageWidget.App;
 internal sealed class TrayGlanceWindow : Window
 {
     private static readonly Brush RowHoverBrush = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255));
+    private static readonly FontFamily EmojiFont = new("Segoe UI Emoji, Segoe UI");
     private readonly StackPanel _body = new();
 
     public TrayGlanceWindow()
@@ -59,8 +60,9 @@ internal sealed class TrayGlanceWindow : Window
         {
             if (line.GroupTitle is not null && line.GroupTitle != currentGroup)
             {
-                var heading = Ui.T(line.GroupTitle, Theme.BrightBrush, 11, FontWeights.SemiBold);
-                heading.Margin = new Thickness(0, currentGroup is null ? 0 : 5, 0, 3);
+                var heading = Ui.T(line.GroupTitle, Theme.BrightBrush, 13, FontWeights.SemiBold);
+                heading.FontFamily = EmojiFont;
+                heading.Margin = new Thickness(0, currentGroup is null ? 0 : 12, 0, 3);
                 _body.Children.Add(heading);
                 currentGroup = line.GroupTitle;
             }
@@ -73,32 +75,48 @@ internal sealed class TrayGlanceWindow : Window
             };
             row.MouseEnter += (_, _) => row.Background = RowHoverBrush;
             row.MouseLeave += (_, _) => row.Background = Brushes.Transparent;
-            if (line.ResetHint is { } hint)
+            var tipText = line.ResetHint is { } hint ? $"{line.Label} · {hint}" : line.Label;
+            row.ToolTip = new ToolTip
             {
-                row.ToolTip = new ToolTip
-                {
-                    Content = hint,
-                    Background = Theme.ChromeBrush,
-                    BorderBrush = Theme.OutlineBrush,
-                    BorderThickness = new Thickness(1),
-                    Foreground = Theme.TextBrush,
-                    FontFamily = new FontFamily("Segoe UI"),
-                    FontSize = 11,
-                    Padding = new Thickness(6, 3, 6, 3),
-                    IsHitTestVisible = false
-                };
-                ToolTipService.SetInitialShowDelay(row, 100);
-                ToolTipService.SetBetweenShowDelay(row, 0);
-                ToolTipService.SetShowDuration(row, 30_000);
-            }
+                Content = tipText,
+                Background = Theme.ChromeBrush,
+                BorderBrush = Theme.OutlineBrush,
+                BorderThickness = new Thickness(1),
+                Foreground = Theme.TextBrush,
+                FontFamily = new FontFamily("Segoe UI"),
+                FontSize = 11,
+                Padding = new Thickness(6, 3, 6, 3),
+                IsHitTestVisible = false
+            };
+            ToolTipService.SetInitialShowDelay(row, 100);
+            ToolTipService.SetBetweenShowDelay(row, 0);
+            ToolTipService.SetShowDuration(row, 30_000);
             var pct = Ui.T(line.UsedLabel, Theme.TextBrush, 11, FontWeights.SemiBold);
             DockPanel.SetDock(pct, Dock.Right);
             pct.Margin = new Thickness(8, 0, 0, 0);
+            pct.VerticalAlignment = VerticalAlignment.Center;
             row.Children.Add(pct);
-            var label = Ui.T(line.Label, Theme.MutedBrush, 11);
-            label.Margin = new Thickness(0, 0, 0, 1);
+            var header = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Margin = new Thickness(0, 0, 0, 2)
+            };
+            if (ServiceLogos.BrandIcon(line.Section, 13) is { } logo)
+            {
+                logo.VerticalAlignment = VerticalAlignment.Center;
+                if (!string.IsNullOrEmpty(line.DisplayTitle)) logo.Margin = new Thickness(0, 0, 5, 0);
+                header.Children.Add(logo);
+            }
+            var displayTitle = line.DisplayTitle ?? line.Label;
+            if (!string.IsNullOrEmpty(displayTitle))
+            {
+                var label = Ui.T(displayTitle, Theme.MutedBrush, 11, wrap: TextWrapping.NoWrap);
+                label.FontFamily = EmojiFont;
+                label.VerticalAlignment = VerticalAlignment.Center;
+                header.Children.Add(label);
+            }
             var stack = new StackPanel();
-            stack.Children.Add(label);
+            stack.Children.Add(header);
             stack.Children.Add(Ui.UsageBar(
                 line.UsedPercent,
                 height: 4,

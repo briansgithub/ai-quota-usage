@@ -14,7 +14,7 @@ namespace UsageWidget.App;
 internal static class ToastIcons
 {
     private const int SizePx = 192;
-    private const string Version = "v1"; // bump when the artwork changes so stale PNGs are replaced
+    private const string Version = "v2"; // bump when the artwork changes so stale PNGs are replaced
     private static readonly object Gate = new();
 
     private static Color BrandColor(SoftwareSectionId section) => section switch

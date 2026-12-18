@@ -7,7 +7,9 @@ public sealed record GlanceLine(
     bool IsCapBar = false,
     string? GroupTitle = null,
     bool ShortWindow = false,
-    string? ResetHint = null)
+    string? ResetHint = null,
+    SoftwareSectionId Section = default,
+    string? DisplayTitle = null)
 {
     public string UsedLabel => $"{UsedPercent}% used";
 }
@@ -70,7 +72,7 @@ public static class GlanceUsage
                 ? NyTime.FormatResetDateTime(resetAt, nowMs)
                 : null;
             lines.Add(new GlanceLine(Label(bar.Section, meter), used, expected, meter.IsCapBar, groupTitle,
-                LimitGrouping.Classify(meter) == LimitKind.Short, resetHint));
+                LimitGrouping.Classify(meter) == LimitKind.Short, resetHint, bar.Section, bar.Title));
         }
 
         var emptyMessage = display.OnlyUsageRemaining ? "No visible limits" : "No usage data";

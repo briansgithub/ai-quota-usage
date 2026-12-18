@@ -17,14 +17,16 @@ namespace UsageWidget.App;
 internal static class WidgetView
 {
     private const double Indent = 8;
+    private static readonly FontFamily EmojiFont = new("Segoe UI Emoji, Segoe UI");
 
     public static void Render(Panel target, IReadOnlyList<WidgetRow> rows, long nowMs, bool inlineSlack, Action<ProviderId> onSignIn)
     {
-        foreach (var row in rows)
+        for (var index = 0; index < rows.Count; index++)
         {
+            var row = rows[index];
             var element = row switch
             {
-                WidgetRow.Heading h => Heading(h),
+                WidgetRow.Heading h => Heading(h, index),
                 WidgetRow.Meter m => MeterRow(m, nowMs, inlineSlack),
                 WidgetRow.Reset r => ResetCaption(r, nowMs),
                 WidgetRow.SignIn s => SignInRow(s, onSignIn),
@@ -39,11 +41,46 @@ internal static class WidgetView
             last.Margin = new Thickness(last.Margin.Left, last.Margin.Top, last.Margin.Right, 0);
     }
 
-    private static FrameworkElement Heading(WidgetRow.Heading h)
+    private static FrameworkElement Heading(WidgetRow.Heading h, int index)
     {
-        var text = Ui.T(h.Title, Theme.BrightBrush, h.Software ? 12 : 15, FontWeights.Bold);
-        text.Padding = new Thickness(0, h.Software ? 1 : 4, 0, 0);
-        return text;
+        var top = h.Software ? 2 : index > 0 ? 14 : 2;
+        var label = h.AccessibilityLabel ?? h.Title;
+        FrameworkElement element;
+        if (h.Section is { } section)
+        {
+            var row = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Margin = new Thickness(0, top, 0, 0)
+            };
+            if (ServiceLogos.BrandIcon(section, 14) is { } icon)
+            {
+                icon.VerticalAlignment = VerticalAlignment.Center;
+                if (h.Title.Length > 0) icon.Margin = new Thickness(0, 0, 6, 0);
+                row.Children.Add(icon);
+            }
+            if (h.Title.Length > 0)
+            {
+                var text = Ui.T(h.Title, Theme.BrightBrush, 12, FontWeights.Bold);
+                text.FontFamily = EmojiFont;
+                text.VerticalAlignment = VerticalAlignment.Center;
+                row.Children.Add(text);
+            }
+            element = row;
+        }
+        else
+        {
+            var text = Ui.T(h.Title, Theme.BrightBrush, h.Software ? 12 : 16, FontWeights.Bold);
+            text.FontFamily = EmojiFont;
+            text.Padding = new Thickness(0, top, 0, 0);
+            element = text;
+        }
+        if (!string.IsNullOrEmpty(label))
+        {
+            element.ToolTip = label;
+            System.Windows.Automation.AutomationProperties.SetName(element, label);
+        }
+        return element;
     }
 
     private static FrameworkElement Indented(FrameworkElement element, bool indented)
@@ -68,7 +105,17 @@ internal static class WidgetView
             DockPanel.SetDock(slack, Dock.Right);
             line.Children.Add(slack);
         }
+        if (ServiceLogos.BrandIcon(row.Section, 15) is { } logo)
+        {
+            logo.Margin = new Thickness(0, 0, 6, 0);
+            logo.VerticalAlignment = VerticalAlignment.Center;
+            logo.ToolTip = row.Section.Title();
+            DockPanel.SetDock(logo, Dock.Left);
+            line.Children.Add(logo);
+        }
         var title = Ui.T(row.Title, Theme.TextBrush, 13, wrap: TextWrapping.NoWrap);
+        title.FontFamily = EmojiFont;
+        title.VerticalAlignment = VerticalAlignment.Center;
         title.TextTrimming = TextTrimming.CharacterEllipsis;
         line.Children.Add(title);
         col.Children.Add(line);

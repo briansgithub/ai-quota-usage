@@ -17,8 +17,8 @@ class NotificationIconPathTest {
     @Test
     fun logoArcsHaveSevenSeparatedValuesEach() {
         val dir = listOf("src/main/res/drawable", "app/src/main/res/drawable").map(::File).first { it.isDirectory }
-        val files = dir.listFiles { f -> f.name.startsWith("ic_notify_") }.orEmpty()
-        assertTrue("logo drawables present", files.size >= 4)
+        val files = dir.listFiles { f -> f.name.startsWith("ic_notify_") || f.name.startsWith("ic_brand_") }.orEmpty()
+        assertTrue("logo drawables present", files.size >= 10)
         files.forEach { file ->
             Regex("""android:pathData="([^"]+)"""").findAll(file.readText()).forEach { path ->
                 arc.findAll(path.groupValues[1]).forEach { m ->
