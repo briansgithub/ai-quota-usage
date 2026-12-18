@@ -11,7 +11,8 @@ namespace UsageWidget.App;
 internal sealed class TrayGlanceWindow : Window
 {
     private static readonly Brush RowHoverBrush = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255));
-    private static readonly FontFamily EmojiFont = new("Segoe UI Emoji, Segoe UI");
+    private const double IconSize = 16;
+    private const double IconGap = 5;
     private readonly StackPanel _body = new();
 
     public TrayGlanceWindow()
@@ -60,17 +61,16 @@ internal sealed class TrayGlanceWindow : Window
         {
             if (line.GroupTitle is not null && line.GroupTitle != currentGroup)
             {
-                var heading = Ui.T(line.GroupTitle, Theme.BrightBrush, 13, FontWeights.SemiBold);
-                heading.FontFamily = EmojiFont;
-                heading.Margin = new Thickness(0, currentGroup is null ? 0 : 12, 0, 3);
+                var heading = Ui.T(line.GroupTitle, Theme.BrightBrush, 11.5, FontWeights.SemiBold);
+                heading.Margin = new Thickness(0, currentGroup is null ? 0 : 12, 0, 4);
                 _body.Children.Add(heading);
                 currentGroup = line.GroupTitle;
             }
             var row = new DockPanel
             {
                 LastChildFill = true,
-                Margin = new Thickness(0, 0, 0, 3),
-                MinWidth = 168,
+                Margin = new Thickness(0, 0, 0, 4),
+                MinWidth = 200,
                 Background = Brushes.Transparent
             };
             row.MouseEnter += (_, _) => row.Background = RowHoverBrush;
@@ -91,39 +91,48 @@ internal sealed class TrayGlanceWindow : Window
             ToolTipService.SetInitialShowDelay(row, 100);
             ToolTipService.SetBetweenShowDelay(row, 0);
             ToolTipService.SetShowDuration(row, 30_000);
-            var pct = Ui.T(line.UsedLabel, Theme.TextBrush, 11, FontWeights.SemiBold);
-            DockPanel.SetDock(pct, Dock.Right);
-            pct.Margin = new Thickness(8, 0, 0, 0);
+
+            var pct = Ui.T($"{line.UsedPercent}%", Theme.TextBrush, 11, FontWeights.SemiBold, wrap: TextWrapping.NoWrap);
+            pct.MinWidth = 30;
+            pct.TextAlignment = TextAlignment.Right;
+            pct.Margin = new Thickness(6, 0, 0, 0);
             pct.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel.SetDock(pct, Dock.Right);
             row.Children.Add(pct);
-            var header = new StackPanel
+
+            if (ServiceLogos.BrandIcon(line.Section, IconSize) is { } logo)
             {
-                Orientation = Orientation.Horizontal,
-                Margin = new Thickness(0, 0, 0, 2)
-            };
-            if (ServiceLogos.BrandIcon(line.Section, 13) is { } logo)
-            {
+                logo.Margin = new Thickness(0, 0, IconGap, 0);
                 logo.VerticalAlignment = VerticalAlignment.Center;
-                if (!string.IsNullOrEmpty(line.DisplayTitle)) logo.Margin = new Thickness(0, 0, 5, 0);
-                header.Children.Add(logo);
+                DockPanel.SetDock(logo, Dock.Left);
+                row.Children.Add(logo);
             }
-            var displayTitle = line.DisplayTitle ?? line.Label;
-            if (!string.IsNullOrEmpty(displayTitle))
+            if (line.StatusIcon != WidgetStatusIcon.None && ServiceLogos.StatusIcon(line.StatusIcon, IconSize) is { } status)
             {
-                var label = Ui.T(displayTitle, Theme.MutedBrush, 11, wrap: TextWrapping.NoWrap);
-                label.FontFamily = EmojiFont;
-                label.VerticalAlignment = VerticalAlignment.Center;
-                header.Children.Add(label);
+                status.Margin = new Thickness(0, 0, IconGap, 0);
+                status.VerticalAlignment = VerticalAlignment.Center;
+                DockPanel.SetDock(status, Dock.Left);
+                row.Children.Add(status);
             }
-            var stack = new StackPanel();
-            stack.Children.Add(header);
-            stack.Children.Add(Ui.UsageBar(
+            if (!string.IsNullOrEmpty(line.DisplayTitle))
+            {
+                var label = Ui.T(line.DisplayTitle, Theme.MutedBrush, 11, wrap: TextWrapping.NoWrap);
+                label.MaxWidth = 60;
+                label.TextTrimming = TextTrimming.CharacterEllipsis;
+                label.Margin = new Thickness(0, 0, IconGap, 0);
+                label.VerticalAlignment = VerticalAlignment.Center;
+                DockPanel.SetDock(label, Dock.Left);
+                row.Children.Add(label);
+            }
+
+            var bar = Ui.UsageBar(
                 line.UsedPercent,
-                height: 4,
+                height: 6,
                 expectedUsedPercent: line.IsCapBar ? null : line.ExpectedUsedPercent,
                 capBar: line.IsCapBar,
-                shortWindow: line.ShortWindow));
-            row.Children.Add(stack);
+                shortWindow: line.ShortWindow);
+            bar.VerticalAlignment = VerticalAlignment.Center;
+            row.Children.Add(bar);
             _body.Children.Add(row);
         }
         if (_body.Children.Count > 0 && _body.Children[^1] is FrameworkElement last)

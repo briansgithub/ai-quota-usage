@@ -10,6 +10,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.DrawableCompat
 import com.usagewidget.R
 import com.usagewidget.domain.SoftwareSectionId
+import com.usagewidget.widget.WidgetStatusIcon
 
 /**
  * Notification branding. The small icon (status bar) is always the Usage Widget gauge, so
@@ -31,15 +32,24 @@ object NotificationIcons {
         SoftwareSectionId.GEMINI_WEB -> R.drawable.ic_notify_gemini
     }
 
-    /** Brand-colored vector drawable sized for dark widget surfaces. */
+    /** Normalized full-color brand logo PNG sized for dark widget surfaces. */
     @DrawableRes
     fun brandDrawable(section: SoftwareSectionId): Int = when (section) {
-        SoftwareSectionId.CURSOR -> R.drawable.ic_brand_cursor
-        SoftwareSectionId.GROK_BOT -> R.drawable.ic_brand_grok
-        SoftwareSectionId.CODEX -> R.drawable.ic_brand_openai
-        SoftwareSectionId.CLAUDE -> R.drawable.ic_brand_claude
-        SoftwareSectionId.GEMINI -> R.drawable.ic_brand_antigravity
-        SoftwareSectionId.GEMINI_WEB -> R.drawable.ic_brand_gemini
+        SoftwareSectionId.CURSOR -> R.drawable.brand_cursor
+        SoftwareSectionId.GROK_BOT -> R.drawable.brand_grok
+        SoftwareSectionId.CODEX -> R.drawable.brand_openai
+        SoftwareSectionId.CLAUDE -> R.drawable.brand_claude
+        SoftwareSectionId.GEMINI -> R.drawable.brand_antigravity
+        SoftwareSectionId.GEMINI_WEB -> R.drawable.brand_gemini
+    }
+
+    /** Normalized full-color emoji status icon PNG (stopwatch, 5-o'clock, calendar). */
+    @DrawableRes
+    internal fun statusDrawable(icon: WidgetStatusIcon): Int? = when (icon) {
+        WidgetStatusIcon.NONE -> null
+        WidgetStatusIcon.FIVE_HOUR_ACTIVE -> R.drawable.icon_stopwatch
+        WidgetStatusIcon.FIVE_HOUR_IDLE -> R.drawable.icon_clock5
+        WidgetStatusIcon.LONG_CALENDAR -> R.drawable.icon_calendar
     }
 
     private fun brandColor(section: SoftwareSectionId): Int = when (section) {

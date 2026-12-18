@@ -14,7 +14,7 @@ namespace UsageWidget.App;
 internal static class ToastIcons
 {
     private const int SizePx = 192;
-    private const string Version = "v2"; // bump when the artwork changes so stale PNGs are replaced
+    private const string Version = "v3"; // bump when the artwork changes so stale PNGs are replaced
     private static readonly object Gate = new();
 
     private static Color BrandColor(SoftwareSectionId section) => section switch
@@ -66,24 +66,34 @@ internal static class ToastIcons
 
     internal static byte[]? Render(SoftwareSectionId section)
     {
-        var geometry = ServiceLogos.Geometry(section);
-        if (geometry is null) return null;
+        var brandImg = ServiceLogos.BrandImage(section);
         var visual = new DrawingVisual();
+        RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.HighQuality);
         using (var dc = visual.RenderOpen())
         {
-            dc.DrawEllipse(Brushes.White, null, new Point(SizePx / 2.0, SizePx / 2.0), SizePx / 2.0, SizePx / 2.0);
-            // Fit the 24x24 logo into the disc with a 20% inset, as on Android.
-            var inset = SizePx * 0.2;
-            var box = SizePx - 2 * inset;
-            var bounds = geometry.Bounds;
-            var scale = Math.Min(box / bounds.Width, box / bounds.Height);
-            var dx = inset + (box - bounds.Width * scale) / 2 - bounds.X * scale;
-            var dy = inset + (box - bounds.Height * scale) / 2 - bounds.Y * scale;
-            dc.PushTransform(new MatrixTransform(scale, 0, 0, scale, dx, dy));
-            var fill = new SolidColorBrush(BrandColor(section));
-            fill.Freeze();
-            dc.DrawGeometry(fill, null, geometry);
-            dc.Pop();
+            if (brandImg is not null)
+            {
+                dc.DrawEllipse(Theme.ChromeBrush, null, new Point(SizePx / 2.0, SizePx / 2.0), SizePx / 2.0, SizePx / 2.0);
+                var inset = SizePx * 0.14;
+                dc.DrawImage(brandImg, new Rect(inset, inset, SizePx - 2 * inset, SizePx - 2 * inset));
+            }
+            else
+            {
+                var geometry = ServiceLogos.Geometry(section);
+                if (geometry is null) return null;
+                dc.DrawEllipse(Brushes.White, null, new Point(SizePx / 2.0, SizePx / 2.0), SizePx / 2.0, SizePx / 2.0);
+                var inset = SizePx * 0.2;
+                var box = SizePx - 2 * inset;
+                var bounds = geometry.Bounds;
+                var scale = Math.Min(box / bounds.Width, box / bounds.Height);
+                var dx = inset + (box - bounds.Width * scale) / 2 - bounds.X * scale;
+                var dy = inset + (box - bounds.Height * scale) / 2 - bounds.Y * scale;
+                dc.PushTransform(new MatrixTransform(scale, 0, 0, scale, dx, dy));
+                var fill = new SolidColorBrush(BrandColor(section));
+                fill.Freeze();
+                dc.DrawGeometry(fill, null, geometry);
+                dc.Pop();
+            }
         }
         var bitmap = new RenderTargetBitmap(SizePx, SizePx, 96, 96, PixelFormats.Pbgra32);
         bitmap.Render(visual);

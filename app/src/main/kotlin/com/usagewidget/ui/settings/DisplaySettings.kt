@@ -1,5 +1,6 @@
 package com.usagewidget.ui.settings
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -185,11 +187,10 @@ private fun ServiceHeader(
     onMoveDown: () -> Unit
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-            painter = painterResource(NotificationIcons.forSection(section)),
+        Image(
+            painter = painterResource(NotificationIcons.brandDrawable(section)),
             contentDescription = null,
-            tint = if (allHidden) CursorMuted else CursorText,
-            modifier = Modifier.size(16.dp)
+            modifier = Modifier.size(18.dp).alpha(if (allHidden) 0.45f else 1f)
         )
         Spacer(Modifier.width(8.dp))
         Text(

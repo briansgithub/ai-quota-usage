@@ -13,47 +13,55 @@
 
         <ImageView
             android:id="@+id/meter_logo"
-            android:layout_width="15dp"
-            android:layout_height="15dp"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
             android:layout_marginEnd="6dp"
             android:scaleType="fitCenter" />
 
-        <TextView
-            android:id="@+id/meter_title"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:textColor="#FFE8E8E8"
-            android:textSize="13sp" />
+        <ImageView
+            android:id="@+id/meter_status_icon"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:layout_marginEnd="6dp"
+            android:scaleType="fitCenter"
+            android:visibility="gone" />
 
         <TextView
-            android:id="@+id/meter_slack_inline"
+            android:id="@+id/meter_title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="8dp"
-            android:textSize="11sp"
+            android:layout_marginEnd="6dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:maxWidth="68dp"
+            android:textColor="#FFE8E8E8"
+            android:textSize="12sp"
             android:visibility="gone" />
+
+        <ImageView
+            android:id="@+id/meter_bar"
+            android:layout_width="0dp"
+            android:layout_height="9dp"
+            android:layout_weight="1"
+            android:scaleType="fitXY" />
 
         <TextView
             android:id="@+id/meter_percent"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:gravity="end"
+            android:minWidth="32dp"
             android:textColor="#FFE8E8E8"
-            android:textSize="13sp" />
+            android:textSize="12sp" />
     </LinearLayout>
-
-    <ImageView
-        android:id="@+id/meter_bar"
-        android:layout_width="match_parent"
-        android:layout_height="7dp"
-        android:layout_marginTop="2dp"
-        android:scaleType="fitXY" />
 
     <TextView
         android:id="@+id/meter_slack_below"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:paddingTop="2dp"
+        android:paddingStart="24dp"
+        android:paddingTop="1dp"
         android:textSize="11sp"
         android:visibility="gone" />
 </LinearLayout>

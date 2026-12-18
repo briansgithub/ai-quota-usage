@@ -8,16 +8,17 @@ using UsageWidget;
 namespace UsageWidget.App;
 
 /// <summary>
-/// Draws <see cref="WidgetRows"/> the way the Android home-screen widget does: group and software
-/// headings, one line per bar (title, optional weekly slack with its 5-hour window count, used %), a
-/// thin pace bar, a one-line reset caption under a run of bars (<c>Wed 1 PM · 1d 15h · [1] 12/10</c>),
-/// plan resets, and sign-in or notice rows. Used by the mini panel and the dashboard's widget
-/// preview, so the two always match.
+/// Draws <see cref="WidgetRows"/> the way the Android home-screen widget does: group headings
+/// ("5hr Limits" / "Long Limits"), single-row bars with normalized full-color brand and status icons
+/// to the left of each bar, weekly slack aligned beneath the bar, compact reset captions, and sign-in
+/// rows. Used by the mini panel and the dashboard's widget preview, so the two always match.
 /// </summary>
 internal static class WidgetView
 {
+    private const double IconSize = 18;
+    private const double IconGap = 6;
+    private const double BarStart = IconSize + IconGap; // 24 DIP
     private const double Indent = 8;
-    private static readonly FontFamily EmojiFont = new("Segoe UI Emoji, Segoe UI");
 
     public static void Render(Panel target, IReadOnlyList<WidgetRow> rows, long nowMs, bool inlineSlack, Action<ProviderId> onSignIn)
     {
@@ -27,14 +28,14 @@ internal static class WidgetView
             var element = row switch
             {
                 WidgetRow.Heading h => Heading(h, index),
-                WidgetRow.Meter m => MeterRow(m, nowMs, inlineSlack),
+                WidgetRow.Meter m => MeterRow(m, nowMs),
                 WidgetRow.Reset r => ResetCaption(r, nowMs),
                 WidgetRow.SignIn s => SignInRow(s, onSignIn),
                 WidgetRow.Message m => Ui.T(m.Text, Theme.MutedBrush, 12),
                 _ => null
             };
             if (element is null) continue;
-            element.Margin = new Thickness(element.Margin.Left, element.Margin.Top, element.Margin.Right, row is WidgetRow.Meter ? 3 : 5);
+            element.Margin = new Thickness(element.Margin.Left, element.Margin.Top, element.Margin.Right, row is WidgetRow.Meter ? 4 : 5);
             target.Children.Add(element);
         }
         if (target.Children.Count > 0 && target.Children[^1] is FrameworkElement last)
@@ -53,16 +54,15 @@ internal static class WidgetView
                 Orientation = Orientation.Horizontal,
                 Margin = new Thickness(0, top, 0, 0)
             };
-            if (ServiceLogos.BrandIcon(section, 14) is { } icon)
+            if (ServiceLogos.BrandIcon(section, IconSize) is { } icon)
             {
                 icon.VerticalAlignment = VerticalAlignment.Center;
-                if (h.Title.Length > 0) icon.Margin = new Thickness(0, 0, 6, 0);
+                if (h.Title.Length > 0) icon.Margin = new Thickness(0, 0, IconGap, 0);
                 row.Children.Add(icon);
             }
             if (h.Title.Length > 0)
             {
                 var text = Ui.T(h.Title, Theme.BrightBrush, 12, FontWeights.Bold);
-                text.FontFamily = EmojiFont;
                 text.VerticalAlignment = VerticalAlignment.Center;
                 row.Children.Add(text);
             }
@@ -70,8 +70,7 @@ internal static class WidgetView
         }
         else
         {
-            var text = Ui.T(h.Title, Theme.BrightBrush, h.Software ? 12 : 16, FontWeights.Bold);
-            text.FontFamily = EmojiFont;
+            var text = Ui.T(h.Title, Theme.BrightBrush, h.Software ? 12 : 14, FontWeights.Bold);
             text.Padding = new Thickness(0, top, 0, 0);
             element = text;
         }
@@ -83,56 +82,73 @@ internal static class WidgetView
         return element;
     }
 
-    private static FrameworkElement Indented(FrameworkElement element, bool indented)
-    {
-        if (indented) element.Margin = new Thickness(Indent, 0, 0, 0);
-        return element;
-    }
-
-    private static FrameworkElement MeterRow(WidgetRow.Meter row, long nowMs, bool inlineSlack)
+    private static FrameworkElement MeterRow(WidgetRow.Meter row, long nowMs)
     {
         var meter = row.Value;
         var col = new StackPanel();
         var line = new DockPanel { LastChildFill = true };
-        var pct = Ui.T((row.Stale ? "~" : "") + $"{meter.DisplayUsedPercent}%", row.Stale ? Theme.AmberBrush : Theme.TextBrush, 13, wrap: TextWrapping.NoWrap);
+
+        var pct = Ui.T((row.Stale ? "~" : "") + $"{meter.DisplayUsedPercent}%", row.Stale ? Theme.AmberBrush : Theme.TextBrush, 12, wrap: TextWrapping.NoWrap);
+        pct.MinWidth = 32;
+        pct.TextAlignment = TextAlignment.Right;
+        pct.Margin = new Thickness(IconGap, 0, 0, 0);
+        pct.VerticalAlignment = VerticalAlignment.Center;
         DockPanel.SetDock(pct, Dock.Right);
         line.Children.Add(pct);
-        if (row.SlackMs is { } inlineValue && inlineSlack)
+
+        if (ServiceLogos.BrandIcon(row.Section, IconSize) is { } logo)
         {
-            var slack = SlackLabel(inlineValue, row.WindowsNeeded);
-            slack.Margin = new Thickness(6, 0, 8, 0);
-            slack.VerticalAlignment = VerticalAlignment.Center;
-            DockPanel.SetDock(slack, Dock.Right);
-            line.Children.Add(slack);
-        }
-        if (ServiceLogos.BrandIcon(row.Section, 15) is { } logo)
-        {
-            logo.Margin = new Thickness(0, 0, 6, 0);
+            logo.Margin = new Thickness(0, 0, IconGap, 0);
             logo.VerticalAlignment = VerticalAlignment.Center;
             logo.ToolTip = row.Section.Title();
             DockPanel.SetDock(logo, Dock.Left);
             line.Children.Add(logo);
         }
-        var title = Ui.T(row.Title, Theme.TextBrush, 13, wrap: TextWrapping.NoWrap);
-        title.FontFamily = EmojiFont;
-        title.VerticalAlignment = VerticalAlignment.Center;
-        title.TextTrimming = TextTrimming.CharacterEllipsis;
-        line.Children.Add(title);
-        col.Children.Add(line);
+
+        var hasStatus = row.StatusIcon != WidgetStatusIcon.None;
+        if (hasStatus && ServiceLogos.StatusIcon(row.StatusIcon, IconSize) is { } status)
+        {
+            status.Margin = new Thickness(0, 0, IconGap, 0);
+            status.VerticalAlignment = VerticalAlignment.Center;
+            status.ToolTip = row.StatusIcon switch
+            {
+                WidgetStatusIcon.FiveHourActive => "5-hour session active",
+                WidgetStatusIcon.FiveHourIdle => "5-hour session ready",
+                WidgetStatusIcon.LongCalendar => "Long limit",
+                _ => null
+            };
+            DockPanel.SetDock(status, Dock.Left);
+            line.Children.Add(status);
+        }
+
+        if (!string.IsNullOrEmpty(row.Title))
+        {
+            var title = Ui.T(row.Title, Theme.TextBrush, 12, wrap: TextWrapping.NoWrap);
+            title.MaxWidth = 68;
+            title.TextTrimming = TextTrimming.CharacterEllipsis;
+            title.Margin = new Thickness(0, 0, IconGap, 0);
+            title.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel.SetDock(title, Dock.Left);
+            line.Children.Add(title);
+        }
 
         var used = meter.UsedPercent ?? meter.DisplayUsedPercent ?? 0.0;
         var expected = row.ExpectedUsedPercent;
-        var bar = Ui.UsageBar(used, height: 7, expectedUsedPercent: expected, capBar: meter.IsCapBar,
+        var bar = Ui.UsageBar(used, height: 9, expectedUsedPercent: expected, capBar: meter.IsCapBar,
             shortWindow: !meter.IsCapBar && LimitGrouping.Classify(meter) == LimitKind.Short);
-        bar.Margin = new Thickness(0, 2, 0, 0);
-        col.Children.Add(bar);
-        if (row.SlackMs is { } belowValue && !inlineSlack)
+        bar.VerticalAlignment = VerticalAlignment.Center;
+        line.Children.Add(bar);
+        col.Children.Add(line);
+
+        if (row.SlackMs is { } slackValue)
         {
-            var slack = SlackLabel(belowValue, row.WindowsNeeded);
-            slack.Margin = new Thickness(0, 2, 0, 0);
+            var slack = SlackLabel(slackValue, row.WindowsNeeded);
+            slack.Margin = new Thickness(hasStatus ? BarStart * 2 : BarStart, 1, 0, 0);
             col.Children.Add(slack);
         }
-        return Indented(col, row.Indented);
+
+        if (row.Indented) col.Margin = new Thickness(Indent, 0, 0, 0);
+        return col;
     }
 
     /// <summary><c>2 windows · 12h slack</c>: orange when critical, amber when tight, muted otherwise.</summary>
@@ -156,7 +172,8 @@ internal static class WidgetView
         {
             TextWrapping = TextWrapping.NoWrap,
             TextTrimming = TextTrimming.CharacterEllipsis,
-            FontFamily = new FontFamily("Segoe UI")
+            FontFamily = new FontFamily("Segoe UI"),
+            Margin = new Thickness(row.Indented ? BarStart + Indent : BarStart, 0, 0, 0)
         };
         tb.Inlines.Add(new Run(row.Title) { Foreground = Theme.MutedBrush, FontSize = 11 });
         tb.Inlines.Add(Delimiter());
@@ -171,7 +188,7 @@ internal static class WidgetView
             tb.Inlines.Add(Delimiter());
             tb.Inlines.Add(new Run(credits) { Foreground = Theme.MutedBrush, FontSize = 11 });
         }
-        return Indented(tb, row.Indented);
+        return tb;
     }
 
     private static Run Delimiter() =>

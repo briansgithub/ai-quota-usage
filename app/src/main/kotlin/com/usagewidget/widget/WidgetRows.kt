@@ -39,6 +39,13 @@ internal fun updatedAgoLabel(
     return if (compact) ago else "updated $ago"
 }
 
+internal enum class WidgetStatusIcon {
+    NONE,
+    FIVE_HOUR_ACTIVE,
+    FIVE_HOUR_IDLE,
+    LONG_CALENDAR
+}
+
 internal sealed class WidgetRow {
     data class Heading(
         val title: String,
@@ -64,7 +71,8 @@ internal sealed class WidgetRow {
         val slackMs: Long? = null,
         val windowsNeeded: Int? = null,
         /** Even-pace marker position; null for spending caps and unknown windows. */
-        val expectedUsedPercent: Double? = null
+        val expectedUsedPercent: Double? = null,
+        val statusIcon: WidgetStatusIcon = WidgetStatusIcon.NONE
     ) : WidgetRow()
     data class SignIn(val title: String, val providerId: String, val withSuffix: Boolean = true) : WidgetRow()
     data class Message(val text: String) : WidgetRow()
@@ -142,15 +150,10 @@ internal fun widgetRows(
                 val heading = when {
                     group.kind == LimitKind.SHORT && window == "Daily" ->
                         WidgetRow.Heading("Daily", accessibilityLabel = "Daily limits")
-                    group.kind == LimitKind.SHORT -> {
-                        val anyActive = groupMeters.any { LimitGrouping.isShortWindowActive(it, nowMs) }
-                        WidgetRow.Heading(
-                            title = if (anyActive) EMOJI_ACTIVE_FIVE_HOUR else EMOJI_IDLE_FIVE_HOUR,
-                            accessibilityLabel = if (anyActive) "5-hour limits (active)" else "5-hour limits"
-                        )
-                    }
+                    group.kind == LimitKind.SHORT ->
+                        WidgetRow.Heading(HEADING_FIVE_HOUR_LIMITS, accessibilityLabel = HEADING_FIVE_HOUR_LIMITS)
                     group.kind == LimitKind.LONG ->
-                        WidgetRow.Heading(EMOJI_LONG_LIMIT, accessibilityLabel = "Long limits")
+                        WidgetRow.Heading(HEADING_LONG_LIMITS, accessibilityLabel = HEADING_LONG_LIMITS)
                     else ->
                         WidgetRow.Heading(group.kind.title, accessibilityLabel = group.kind.title)
                 }
@@ -250,23 +253,23 @@ private fun MutableList<WidgetRow>.addSection(
             return@forEachIndexed
         }
         val isShort = !meter.isCapBar && LimitGrouping.classify(meter) == LimitKind.SHORT
-        val title = when {
-            isShort -> {
-                val emoji = if (LimitGrouping.isShortWindowActive(meter, nowMs)) EMOJI_ACTIVE_FIVE_HOUR else EMOJI_IDLE_FIVE_HOUR
-                listOfNotNull(name.ifEmpty { null }, emoji).joinToString(" ")
+        val statusIcon = when {
+            isShort -> if (LimitGrouping.isShortWindowActive(meter, nowMs)) {
+                WidgetStatusIcon.FIVE_HOUR_ACTIVE
+            } else {
+                WidgetStatusIcon.FIVE_HOUR_IDLE
             }
-            groupKind == null && !meter.isCapBar -> {
-                listOfNotNull(EMOJI_LONG_LIMIT, name.ifEmpty { null }).joinToString(" ")
-            }
-            else -> name
+            groupKind == null && !meter.isCapBar -> WidgetStatusIcon.LONG_CALENDAR
+            else -> WidgetStatusIcon.NONE
         }
         val pace = pacingByMeter[meter.id]
         add(
             WidgetRow.Meter(
-                section.id, meter, title, section.stale.isStale, softwareHeading,
+                section.id, meter, name, section.stale.isStale, softwareHeading,
                 slackMs = pace?.slackMs,
                 windowsNeeded = pace?.windowsNeeded,
-                expectedUsedPercent = if (meter.isCapBar) null else PaceWindows.expectedUsedPercent(meter, nowMs, hours)
+                expectedUsedPercent = if (meter.isCapBar) null else PaceWindows.expectedUsedPercent(meter, nowMs, hours),
+                statusIcon = statusIcon
             )
         )
         val reset = meter.resetsAtEpochMs
@@ -337,9 +340,8 @@ private fun widgetMeterName(
 
 /** Quiet separator between values on one widget line (same as R.string.widget_delimiter). */
 internal const val WIDGET_DELIMITER = "·"
-internal const val EMOJI_ACTIVE_FIVE_HOUR = "⏱️"
-internal const val EMOJI_IDLE_FIVE_HOUR = "🕔"
-internal const val EMOJI_LONG_LIMIT = "📅"
+internal const val HEADING_FIVE_HOUR_LIMITS = "5hr Limits"
+internal const val HEADING_LONG_LIMITS = "Long Limits"
 
 private fun ManualResets.widgetCredits(): String? {
     val count = availableCreditCount

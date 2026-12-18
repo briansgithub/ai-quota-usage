@@ -483,10 +483,11 @@ internal sealed class DisplaySettingsPanel : StackPanel
             DockPanel.SetDock(tag, Dock.Right);
             row.Children.Add(tag);
         }
-        if (ServiceLogos.Icon(section, brush) is { } logo)
+        if (ServiceLogos.BrandIcon(section, 18) is { } logo)
         {
             logo.Margin = new Thickness(0, 0, 8, 0);
             logo.VerticalAlignment = VerticalAlignment.Center;
+            logo.Opacity = allHidden ? 0.45 : 1.0;
             DockPanel.SetDock(logo, Dock.Left);
             row.Children.Add(logo);
         }
