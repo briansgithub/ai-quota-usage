@@ -1,5 +1,13 @@
 namespace UsageWidget;
 
+public enum WidgetStatusIcon
+{
+    None,
+    FiveHourActive,
+    FiveHourIdle,
+    LongCalendar
+}
+
 /// <summary>One line of the glance widget (mini panel) and its preview. Mirrors Android <c>WidgetRow</c>.</summary>
 public abstract record WidgetRow
 {
@@ -18,7 +26,8 @@ public abstract record WidgetRow
 
     /// <summary><paramref name="ExpectedUsedPercent"/> is the even-pace marker; null for spending caps and unknown windows.</summary>
     public sealed record Meter(SoftwareSectionId Section, UsageMeter Value, string Title, bool Stale, bool Indented,
-        long? SlackMs = null, int? WindowsNeeded = null, double? ExpectedUsedPercent = null) : WidgetRow;
+        long? SlackMs = null, int? WindowsNeeded = null, double? ExpectedUsedPercent = null,
+        WidgetStatusIcon StatusIcon = WidgetStatusIcon.None) : WidgetRow;
 
     /// <summary>Tappable warn row. <paramref name="WithSuffix"/> adds <c>· Sign in</c>; a section notice shows as is.</summary>
     public sealed record SignIn(string Title, ProviderId Provider, bool WithSuffix = true) : WidgetRow
@@ -111,14 +120,9 @@ public static class WidgetRows
                     if (group.Kind == LimitKind.Short && window == "Daily")
                         heading = new WidgetRow.Heading("Daily", AccessibilityLabel: "Daily limits");
                     else if (group.Kind == LimitKind.Short)
-                    {
-                        var anyActive = groupMeters.Any(m => LimitGrouping.IsShortWindowActive(m, nowMs));
-                        heading = new WidgetRow.Heading(
-                            anyActive ? EmojiActiveFiveHour : EmojiIdleFiveHour,
-                            AccessibilityLabel: anyActive ? "5-hour limits (active)" : "5-hour limits");
-                    }
+                        heading = new WidgetRow.Heading(HeadingFiveHourLimits, AccessibilityLabel: HeadingFiveHourLimits);
                     else if (group.Kind == LimitKind.Long)
-                        heading = new WidgetRow.Heading(EmojiLongLimit, AccessibilityLabel: "Long limits");
+                        heading = new WidgetRow.Heading(HeadingLongLimits, AccessibilityLabel: HeadingLongLimits);
                     else
                         heading = new WidgetRow.Heading(group.Kind.Title(), AccessibilityLabel: group.Kind.Title());
                     rows.Add(heading);
@@ -164,9 +168,8 @@ public static class WidgetRows
 
     /// <summary>Quiet separator between values on one widget line (Android <c>WIDGET_DELIMITER</c>).</summary>
     public const string Delimiter = "·";
-    public const string EmojiActiveFiveHour = "⏱️";
-    public const string EmojiIdleFiveHour = "🕔";
-    public const string EmojiLongLimit = "📅";
+    public const string HeadingFiveHourLimits = "5hr Limits";
+    public const string HeadingLongLimits = "Long Limits";
 
     private static void AddSection(
         List<WidgetRow> rows,
@@ -216,24 +219,16 @@ public static class WidgetRows
                 continue;
             }
             var isShort = !meter.IsCapBar && LimitGrouping.Classify(meter) == LimitKind.Short;
-            string title;
-            if (isShort)
-            {
-                var emoji = LimitGrouping.IsShortWindowActive(meter, nowMs) ? EmojiActiveFiveHour : EmojiIdleFiveHour;
-                title = name.Length == 0 ? emoji : $"{name} {emoji}";
-            }
-            else if (groupKind is null && !meter.IsCapBar)
-            {
-                title = name.Length == 0 ? EmojiLongLimit : $"{EmojiLongLimit} {name}";
-            }
-            else
-            {
-                title = name;
-            }
+            var statusIcon = isShort
+                ? (LimitGrouping.IsShortWindowActive(meter, nowMs) ? WidgetStatusIcon.FiveHourActive : WidgetStatusIcon.FiveHourIdle)
+                : groupKind is null && !meter.IsCapBar
+                    ? WidgetStatusIcon.LongCalendar
+                    : WidgetStatusIcon.None;
             pacingByMeter.TryGetValue(meter.Id, out var pace);
-            rows.Add(new WidgetRow.Meter(section.Id, meter, title, section.StaleValue.IsStale, softwareHeading,
+            rows.Add(new WidgetRow.Meter(section.Id, meter, name, section.StaleValue.IsStale, softwareHeading,
                 SlackMs: pace?.SlackMs, WindowsNeeded: pace?.WindowsNeeded,
-                ExpectedUsedPercent: meter.IsCapBar ? null : PaceWindows.ExpectedUsedPercent(meter, nowMs, hours)));
+                ExpectedUsedPercent: meter.IsCapBar ? null : PaceWindows.ExpectedUsedPercent(meter, nowMs, hours),
+                StatusIcon: statusIcon));
             // One caption beneath a run of bars with the same reset, in pace order.
             var next = index + 1 < meters.Count && !meters[index + 1].SpentShortWindow ? meters[index + 1].ResetsAtEpochMs : null;
             if (meter.ResetsAtEpochMs is { } reset && reset != next)

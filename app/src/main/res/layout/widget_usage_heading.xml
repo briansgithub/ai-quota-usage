@@ -8,8 +8,8 @@
 
     <ImageView
         android:id="@+id/heading_logo"
-        android:layout_width="14dp"
-        android:layout_height="14dp"
+        android:layout_width="18dp"
+        android:layout_height="18dp"
         android:layout_marginEnd="6dp"
         android:scaleType="fitCenter"
         android:visibility="gone" />
@@ -20,6 +20,6 @@
         android:layout_height="wrap_content"
         android:layout_weight="1"
         android:textColor="#FFF5F5F5"
-        android:textSize="15sp"
+        android:textSize="14sp"
         android:textStyle="bold" />
 </LinearLayout>

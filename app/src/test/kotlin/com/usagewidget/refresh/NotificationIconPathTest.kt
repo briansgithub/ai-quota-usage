@@ -17,8 +17,8 @@ class NotificationIconPathTest {
     @Test
     fun logoArcsHaveSevenSeparatedValuesEach() {
         val dir = listOf("src/main/res/drawable", "app/src/main/res/drawable").map(::File).first { it.isDirectory }
-        val files = dir.listFiles { f -> f.name.startsWith("ic_notify_") || f.name.startsWith("ic_brand_") }.orEmpty()
-        assertTrue("logo drawables present", files.size >= 10)
+        val files = dir.listFiles { f -> f.name.startsWith("ic_notify_") }.orEmpty()
+        assertTrue("logo drawables present", files.size >= 6)
         files.forEach { file ->
             Regex("""android:pathData="([^"]+)"""").findAll(file.readText()).forEach { path ->
                 arc.findAll(path.groupValues[1]).forEach { m ->
@@ -27,6 +27,20 @@ class NotificationIconPathTest {
                     assertFalse("${file.name}: compact flags", Regex("""\s[01][01][-.\d]""").containsMatchIn(m.groupValues[1]))
                 }
             }
+        }
+    }
+
+    @Test
+    fun normalizedFullColorBrandAndStatusPngsExist() {
+        val nodpi = listOf("src/main/res/drawable-nodpi", "app/src/main/res/drawable-nodpi").map(::File).first { it.isDirectory }
+        val expected = listOf(
+            "brand_antigravity.png", "brand_claude.png", "brand_cursor.png",
+            "brand_gemini.png", "brand_grok.png", "brand_openai.png",
+            "icon_stopwatch.png", "icon_clock5.png", "icon_calendar.png"
+        )
+        expected.forEach { name ->
+            val file = File(nodpi, name)
+            assertTrue("missing $name", file.isFile && file.length() > 100)
         }
     }
 }

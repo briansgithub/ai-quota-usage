@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -74,6 +75,8 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -490,7 +493,7 @@ private fun WidgetPreview(
                             Image(
                                 painter = painterResource(NotificationIcons.brandDrawable(section)),
                                 contentDescription = section.title,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                             if (row.title.isNotEmpty()) Spacer(Modifier.width(6.dp))
                         }
@@ -498,7 +501,7 @@ private fun WidgetPreview(
                             Text(
                                 row.title,
                                 color = WidgetBright,
-                                fontSize = if (row.software) 12.sp else 16.sp,
+                                fontSize = if (row.software) 12.sp else 14.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -515,48 +518,73 @@ private fun WidgetPreview(
                 )
                 is WidgetRow.Message -> Text(row.text, color = WidgetMuted, fontSize = 12.sp)
             }
-            Spacer(Modifier.height(if (row is WidgetRow.Meter) 3.dp else 5.dp))
+            Spacer(Modifier.height(if (row is WidgetRow.Meter) 4.dp else 5.dp))
         }
     }
 }
 
 @Composable
 private fun PreviewMeter(row: WidgetRow.Meter) {
+    val statusRes = NotificationIcons.statusDrawable(row.statusIcon)
     Column(Modifier.fillMaxWidth().padding(start = if (row.indented) 8.dp else 0.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Image(
                 painter = painterResource(NotificationIcons.brandDrawable(row.section)),
                 contentDescription = row.section.title,
-                modifier = Modifier.size(15.dp)
+                modifier = Modifier.size(18.dp)
             )
             Spacer(Modifier.width(6.dp))
-            Text(row.title, color = WidgetText, fontSize = 13.sp, modifier = Modifier.weight(1f))
-            row.slackMs?.let { slack ->
-                val color = when {
-                    slack <= PacingPolicy.CRITICAL_SLACK_MS -> WidgetOrange
-                    slack <= PacingPolicy.TIGHT_SLACK_MS -> WidgetAmber
-                    else -> WidgetMuted
-                }
-                Text(PacingPlanner.formatSlackWithWindows(slack, row.windowsNeeded), color = color, fontSize = 11.sp, modifier = Modifier.padding(end = 8.dp))
+            if (statusRes != null) {
+                Image(
+                    painter = painterResource(statusRes),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
             }
+            if (row.title.isNotEmpty()) {
+                Text(
+                    row.title,
+                    color = WidgetText,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 68.dp).padding(end = 6.dp)
+                )
+            }
+            BoxWithConstraints(Modifier.weight(1f).height(9.dp)) {
+                val density = LocalDensity.current
+                val widthPx = with(density) { maxWidth.roundToPx() }.coerceAtLeast(8)
+                val heightPx = with(density) { 9.dp.roundToPx() }.coerceAtLeast(4)
+                val meter = row.meter
+                val used = meter.usedAmount() ?: 0.0
+                val expected = row.expectedUsedPercent
+                val bitmap = remember(meter, expected, widthPx, heightPx) {
+                    PaceBarBitmap.render(used, expected, widthPx, heightPx, meter).asImageBitmap()
+                }
+                Image(bitmap, contentDescription = meter.usedLabel(), modifier = Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+            }
+            Spacer(Modifier.width(6.dp))
             Text(
                 (if (row.stale) "~" else "") + "${row.meter.displayUsedPercent}%",
                 color = if (row.stale) WidgetAmber else WidgetText,
-                fontSize = 13.sp
+                fontSize = 12.sp,
+                textAlign = TextAlign.End,
+                modifier = Modifier.widthIn(min = 32.dp)
             )
         }
-        Spacer(Modifier.height(2.dp))
-        BoxWithConstraints(Modifier.fillMaxWidth().height(7.dp)) {
-            val density = LocalDensity.current
-            val widthPx = with(density) { maxWidth.roundToPx() }.coerceAtLeast(8)
-            val heightPx = with(density) { 7.dp.roundToPx() }.coerceAtLeast(4)
-            val meter = row.meter
-            val used = meter.usedAmount() ?: 0.0
-            val expected = row.expectedUsedPercent
-            val bitmap = remember(meter, expected, widthPx, heightPx) {
-                PaceBarBitmap.render(used, expected, widthPx, heightPx, meter).asImageBitmap()
+        row.slackMs?.let { slack ->
+            val color = when {
+                slack <= PacingPolicy.CRITICAL_SLACK_MS -> WidgetOrange
+                slack <= PacingPolicy.TIGHT_SLACK_MS -> WidgetAmber
+                else -> WidgetMuted
             }
-            Image(bitmap, contentDescription = meter.usedLabel(), modifier = Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+            Text(
+                PacingPlanner.formatSlackWithWindows(slack, row.windowsNeeded),
+                color = color,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(start = if (statusRes != null) 48.dp else 24.dp, top = 1.dp)
+            )
         }
     }
 }
@@ -588,7 +616,7 @@ private fun PreviewReset(row: WidgetRow.Reset, now: Long) {
             }
         },
         maxLines = 1,
-        modifier = Modifier.padding(start = if (row.indented) 8.dp else 0.dp)
+        modifier = Modifier.padding(start = if (row.indented) 32.dp else 24.dp)
     )
 }
 

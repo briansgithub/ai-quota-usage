@@ -34,10 +34,11 @@ class WidgetRowsTest {
             meters = listOf(meter("openai.weekly", "Weekly", 1000))
         )
         val rows = widgetRows(listOf(section), nowMs = 0, groupByLimit = true)
-        assertEquals(listOf(EMOJI_LONG_LIMIT), rows.filterIsInstance<WidgetRow.Heading>().map { it.title })
+        assertEquals(listOf(HEADING_LONG_LIMITS), rows.filterIsInstance<WidgetRow.Heading>().map { it.title })
         val bar = rows.filterIsInstance<WidgetRow.Meter>().single()
         assertEquals(SoftwareSectionId.CODEX, bar.section)
         assertEquals("", bar.title)
+        assertEquals(WidgetStatusIcon.NONE, bar.statusIcon)
         assertEquals(1000L, rows.filterIsInstance<WidgetRow.Reset>().single().at)
     }
 
@@ -52,7 +53,7 @@ class WidgetRowsTest {
             meters = listOf(spent, meter("openai.weekly", "Weekly", 5000).copy(windowLengthMs = 7 * 24 * 3_600_000L))
         )
         val rows = widgetRows(listOf(section), nowMs = 0, groupByLimit = true)
-        val five = rows.indexOfFirst { it is WidgetRow.Heading && !it.software && it.title == EMOJI_ACTIVE_FIVE_HOUR }
+        val five = rows.indexOfFirst { it is WidgetRow.Heading && !it.software && it.title == HEADING_FIVE_HOUR_LIMITS }
         assertTrue(five >= 0)
         assertEquals(
             WidgetRow.Heading("", software = true, section = SoftwareSectionId.CODEX, accessibilityLabel = "Codex"),
@@ -99,18 +100,22 @@ class WidgetRowsTest {
         val thirdParty = rows.filterIsInstance<WidgetRow.Meter>().single { it.meter.id == "gemini.3p-5h" }
         assertEquals(false, thirdParty.indented)
         assertEquals(SoftwareSectionId.GEMINI, thirdParty.section)
-        assertEquals("3rd-party $EMOJI_ACTIVE_FIVE_HOUR", thirdParty.title)
-        val shortHeading = rows.indexOfFirst { it is WidgetRow.Heading && it.title == EMOJI_ACTIVE_FIVE_HOUR }
-        assertEquals(EMOJI_ACTIVE_FIVE_HOUR, (rows[shortHeading + 1] as WidgetRow.Meter).title)
+        assertEquals("3rd-party", thirdParty.title)
+        assertEquals(WidgetStatusIcon.FIVE_HOUR_ACTIVE, thirdParty.statusIcon)
+        val shortHeading = rows.indexOfFirst { it is WidgetRow.Heading && it.title == HEADING_FIVE_HOUR_LIMITS }
+        val googleBar = rows[shortHeading + 1] as WidgetRow.Meter
+        assertEquals("", googleBar.title)
+        assertEquals(WidgetStatusIcon.FIVE_HOUR_ACTIVE, googleBar.statusIcon)
         assertEquals(thirdParty, rows[shortHeading + 2])
         assertEquals(listOf(2000L, 1000L), rows.filterIsInstance<WidgetRow.Reset>().map { it.at })
 
         val thirdPartyOnly = section.copy(meters = listOf(thirdParty.meter))
         val singleRows = widgetRows(listOf(thirdPartyOnly), nowMs = 0, groupByLimit = true)
-        assertEquals(EMOJI_ACTIVE_FIVE_HOUR, (singleRows[0] as WidgetRow.Heading).title)
+        assertEquals(HEADING_FIVE_HOUR_LIMITS, (singleRows[0] as WidgetRow.Heading).title)
         val singleBar = singleRows[1] as WidgetRow.Meter
         assertEquals(SoftwareSectionId.GEMINI, singleBar.section)
-        assertEquals("3rd-party $EMOJI_ACTIVE_FIVE_HOUR", singleBar.title)
+        assertEquals("3rd-party", singleBar.title)
+        assertEquals(WidgetStatusIcon.FIVE_HOUR_ACTIVE, singleBar.statusIcon)
     }
 
     @Test fun thirdPartyBarKeepsItsGeminiSectionWhenPaceSeparatesItFromGoogle() {
@@ -131,9 +136,10 @@ class WidgetRowsTest {
         val rows = widgetRows(listOf(gemini, codex), nowMs = now, groupByLimit = true)
         val bars = rows.filterIsInstance<WidgetRow.Meter>()
         assertEquals(listOf("gemini.3p-5h", "openai.five_hour", "gemini.gemini-5h"), bars.map { it.meter.id })
-        assertEquals(listOf(EMOJI_ACTIVE_FIVE_HOUR), rows.filterIsInstance<WidgetRow.Heading>().map { it.title })
+        assertEquals(listOf(HEADING_FIVE_HOUR_LIMITS), rows.filterIsInstance<WidgetRow.Heading>().map { it.title })
         assertEquals(SoftwareSectionId.GEMINI, bars.first().section)
-        assertEquals("3rd-party $EMOJI_ACTIVE_FIVE_HOUR", bars.first().title)
+        assertEquals("3rd-party", bars.first().title)
+        assertEquals(WidgetStatusIcon.FIVE_HOUR_ACTIVE, bars.first().statusIcon)
     }
 
     @Test fun manualResetCreditsAppearOnWeeklyCaptionInBothLayouts() {
@@ -168,7 +174,9 @@ class WidgetRowsTest {
         val captions = rows.filterIsInstance<WidgetRow.Reset>()
         assertEquals(listOf(1000L, 2000L), captions.map { it.at })
         assertEquals(listOf("[2]", null), captions.map { it.credits })
-        assertEquals("$EMOJI_LONG_LIMIT Review", (rows[rows.indexOf(captions.first()) - 1] as WidgetRow.Meter).title)
+        val reviewBar = rows[rows.indexOf(captions.first()) - 1] as WidgetRow.Meter
+        assertEquals("Review", reviewBar.title)
+        assertEquals(WidgetStatusIcon.LONG_CALENDAR, reviewBar.statusIcon)
     }
 
     @Test fun creditsUseVisibleSessionWhenWeeklyResetIsUnavailable() {
@@ -319,7 +327,7 @@ class WidgetRowsTest {
         assertEquals(20 * hour, thirdPartyWeekly.slackMs)
     }
 
-    @Test fun fiveHourEmojiSwitchesBetweenActiveStopwatchAndIdleClock() {
+    @Test fun fiveHourStatusIconSwitchesBetweenActiveStopwatchAndIdleClock() {
         val hour = 3_600_000L
         val now = 100 * hour
         val activeClaude = SoftwareSection(
@@ -339,21 +347,19 @@ class WidgetRowsTest {
             meters = listOf(UsageMeter("gemini_web.five_hour", "5-hour", usedPercent = 25.0, resetsAtEpochMs = now - 1000))
         )
 
-        // When all 5-hour windows are idle/expired, the group heading uses the 5-o'clock emoji.
         val allIdle = widgetRows(listOf(idleAntigravity, idleCodex, expiredGeminiWeb), nowMs = now, groupByLimit = true)
-        assertEquals(listOf(EMOJI_IDLE_FIVE_HOUR), allIdle.filterIsInstance<WidgetRow.Heading>().map { it.title })
-        assertTrue(allIdle.filterIsInstance<WidgetRow.Meter>().all { it.title == EMOJI_IDLE_FIVE_HOUR })
+        assertEquals(listOf(HEADING_FIVE_HOUR_LIMITS), allIdle.filterIsInstance<WidgetRow.Heading>().map { it.title })
+        assertTrue(allIdle.filterIsInstance<WidgetRow.Meter>().all { it.statusIcon == WidgetStatusIcon.FIVE_HOUR_IDLE && it.title.isEmpty() })
 
-        // Once any 5-hour session is active, the group heading switches to stopwatch while idle models keep 5-o'clock.
         val mixed = widgetRows(listOf(activeClaude, idleAntigravity, idleCodex), nowMs = now, groupByLimit = true)
-        assertEquals(listOf(EMOJI_ACTIVE_FIVE_HOUR), mixed.filterIsInstance<WidgetRow.Heading>().map { it.title })
-        val bySection = mixed.filterIsInstance<WidgetRow.Meter>().associate { it.section to it.title }
-        assertEquals(EMOJI_ACTIVE_FIVE_HOUR, bySection[SoftwareSectionId.CLAUDE])
-        assertEquals(EMOJI_IDLE_FIVE_HOUR, bySection[SoftwareSectionId.GEMINI])
-        assertEquals(EMOJI_IDLE_FIVE_HOUR, bySection[SoftwareSectionId.CODEX])
+        assertEquals(listOf(HEADING_FIVE_HOUR_LIMITS), mixed.filterIsInstance<WidgetRow.Heading>().map { it.title })
+        val bySection = mixed.filterIsInstance<WidgetRow.Meter>().associate { it.section to it.statusIcon }
+        assertEquals(WidgetStatusIcon.FIVE_HOUR_ACTIVE, bySection[SoftwareSectionId.CLAUDE])
+        assertEquals(WidgetStatusIcon.FIVE_HOUR_IDLE, bySection[SoftwareSectionId.GEMINI])
+        assertEquals(WidgetStatusIcon.FIVE_HOUR_IDLE, bySection[SoftwareSectionId.CODEX])
     }
 
-    @Test fun mixedLongLimitsUseCalendarHeadingAndCompactSubPoolLabels() {
+    @Test fun mixedLongLimitsUseLongLimitsHeadingAndCompactSubPoolLabels() {
         val now = 1_000L
         val cursor = SoftwareSection(
             SoftwareSectionId.CURSOR, ProviderId.CURSOR, ProviderStatus.OK,
@@ -367,7 +373,7 @@ class WidgetRowsTest {
             meters = listOf(UsageMeter("openai.weekly", "Weekly", usedPercent = 40.0, resetsAtEpochMs = now + 20_000))
         )
         val rows = widgetRows(listOf(cursor, codex), nowMs = now, groupByLimit = true)
-        assertEquals(listOf(EMOJI_LONG_LIMIT), rows.filterIsInstance<WidgetRow.Heading>().map { it.title })
+        assertEquals(listOf(HEADING_LONG_LIMITS), rows.filterIsInstance<WidgetRow.Heading>().map { it.title })
         val titles = rows.filterIsInstance<WidgetRow.Meter>().map { it.section to it.title }
         assertEquals(
             listOf(
@@ -377,5 +383,6 @@ class WidgetRowsTest {
             ),
             titles
         )
+        assertTrue(rows.filterIsInstance<WidgetRow.Meter>().all { it.statusIcon == WidgetStatusIcon.NONE })
     }
 }

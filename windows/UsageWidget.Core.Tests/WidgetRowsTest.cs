@@ -18,10 +18,11 @@ public class WidgetRowsTest
     {
         var section = Section(SoftwareSectionId.Codex, ProviderId.OpenAi, new[] { M("openai.weekly", "Weekly", 1000) });
         var rows = WidgetRows.Build(new[] { section }, 0, groupByLimit: true);
-        Assert.Equal(new[] { WidgetRows.EmojiLongLimit }, rows.OfType<WidgetRow.Heading>().Select(h => h.Title));
+        Assert.Equal(new[] { WidgetRows.HeadingLongLimits }, rows.OfType<WidgetRow.Heading>().Select(h => h.Title));
         var bar = rows.OfType<WidgetRow.Meter>().Single();
         Assert.Equal(SoftwareSectionId.Codex, bar.Section);
         Assert.Equal("", bar.Title);
+        Assert.Equal(WidgetStatusIcon.None, bar.StatusIcon);
         Assert.Equal(1000L, rows.OfType<WidgetRow.Reset>().Single().At);
     }
 
@@ -32,7 +33,7 @@ public class WidgetRowsTest
         var weekly = M("openai.weekly", "Weekly", 5000) with { WindowLengthMs = 7 * 24 * Hour };
         var section = Section(SoftwareSectionId.Codex, ProviderId.OpenAi, new[] { spent, weekly });
         var rows = WidgetRows.Build(new[] { section }, 0, groupByLimit: true).ToList();
-        var five = rows.FindIndex(r => r is WidgetRow.Heading { Software: false, Title: WidgetRows.EmojiActiveFiveHour });
+        var five = rows.FindIndex(r => r is WidgetRow.Heading { Software: false, Title: WidgetRows.HeadingFiveHourLimits });
         Assert.True(five >= 0);
         Assert.Equal(new WidgetRow.Heading("", Software: true, Section: SoftwareSectionId.Codex, AccessibilityLabel: "Codex"), rows[five + 1]);
         Assert.Equal(new WidgetRow.Reset(1000, Indented: true), rows[five + 2]);
@@ -54,17 +55,21 @@ public class WidgetRowsTest
         var thirdParty = rows.OfType<WidgetRow.Meter>().Single(m => m.Value.Id == "gemini.3p-5h");
         Assert.False(thirdParty.Indented);
         Assert.Equal(SoftwareSectionId.Gemini, thirdParty.Section);
-        Assert.Equal($"3rd-party {WidgetRows.EmojiActiveFiveHour}", thirdParty.Title);
-        var shortHeading = rows.FindIndex(r => r is WidgetRow.Heading { Title: WidgetRows.EmojiActiveFiveHour });
-        Assert.Equal(WidgetRows.EmojiActiveFiveHour, ((WidgetRow.Meter)rows[shortHeading + 1]).Title);
+        Assert.Equal("3rd-party", thirdParty.Title);
+        Assert.Equal(WidgetStatusIcon.FiveHourActive, thirdParty.StatusIcon);
+        var shortHeading = rows.FindIndex(r => r is WidgetRow.Heading { Title: WidgetRows.HeadingFiveHourLimits });
+        var googleBar = (WidgetRow.Meter)rows[shortHeading + 1];
+        Assert.Equal("", googleBar.Title);
+        Assert.Equal(WidgetStatusIcon.FiveHourActive, googleBar.StatusIcon);
         Assert.Equal(thirdParty, rows[shortHeading + 2]);
         Assert.Equal(new[] { 2000L, 1000L }, rows.OfType<WidgetRow.Reset>().Select(r => r.At));
 
         var single = WidgetRows.Build(new[] { section with { Meters = new[] { thirdParty.Value } } }, 0, groupByLimit: true);
-        Assert.Equal(WidgetRows.EmojiActiveFiveHour, ((WidgetRow.Heading)single[0]).Title);
+        Assert.Equal(WidgetRows.HeadingFiveHourLimits, ((WidgetRow.Heading)single[0]).Title);
         var singleBar = (WidgetRow.Meter)single[1];
         Assert.Equal(SoftwareSectionId.Gemini, singleBar.Section);
-        Assert.Equal($"3rd-party {WidgetRows.EmojiActiveFiveHour}", singleBar.Title);
+        Assert.Equal("3rd-party", singleBar.Title);
+        Assert.Equal(WidgetStatusIcon.FiveHourActive, singleBar.StatusIcon);
     }
 
     [Fact]
@@ -89,9 +94,10 @@ public class WidgetRowsTest
         var bars = rows.OfType<WidgetRow.Meter>().ToArray();
 
         Assert.Equal(new[] { "gemini.3p-5h", "openai.five_hour", "gemini.gemini-5h" }, bars.Select(bar => bar.Value.Id));
-        Assert.Equal(new[] { WidgetRows.EmojiActiveFiveHour }, rows.OfType<WidgetRow.Heading>().Select(h => h.Title));
+        Assert.Equal(new[] { WidgetRows.HeadingFiveHourLimits }, rows.OfType<WidgetRow.Heading>().Select(h => h.Title));
         Assert.Equal(SoftwareSectionId.Gemini, bars[0].Section);
-        Assert.Equal($"3rd-party {WidgetRows.EmojiActiveFiveHour}", bars[0].Title);
+        Assert.Equal("3rd-party", bars[0].Title);
+        Assert.Equal(WidgetStatusIcon.FiveHourActive, bars[0].StatusIcon);
         Assert.Equal(new[] { 15, 40, 90 }, GlanceUsage.From(snapshot, now, display).Lines.Select(line => line.UsedPercent));
     }
 
@@ -123,7 +129,9 @@ public class WidgetRowsTest
         var captions = rows.OfType<WidgetRow.Reset>().ToList();
         Assert.Equal(new[] { 1000L, 2000L }, captions.Select(r => r.At));
         Assert.Equal(new[] { "[2]", null }, captions.Select(r => r.Credits));
-        Assert.Equal($"{WidgetRows.EmojiLongLimit} Review", ((WidgetRow.Meter)rows[rows.IndexOf(captions[0]) - 1]).Title);
+        var reviewBar = (WidgetRow.Meter)rows[rows.IndexOf(captions[0]) - 1];
+        Assert.Equal("Review", reviewBar.Title);
+        Assert.Equal(WidgetStatusIcon.LongCalendar, reviewBar.StatusIcon);
     }
 
     [Fact]
@@ -274,7 +282,7 @@ public class WidgetRowsTest
     }
 
     [Fact]
-    public void FiveHourEmojiSwitchesBetweenActiveStopwatchAndIdleClock()
+    public void FiveHourStatusIconSwitchesBetweenActiveStopwatchAndIdleClock()
     {
         var now = 100 * Hour;
         var activeClaude = Section(SoftwareSectionId.Claude, ProviderId.Claude, new[]
@@ -295,19 +303,23 @@ public class WidgetRowsTest
         });
 
         var allIdle = WidgetRows.Build(new[] { idleAntigravity, idleCodex, expiredGeminiWeb }, now, groupByLimit: true);
-        Assert.Equal(new[] { WidgetRows.EmojiIdleFiveHour }, allIdle.OfType<WidgetRow.Heading>().Select(h => h.Title));
-        Assert.All(allIdle.OfType<WidgetRow.Meter>(), m => Assert.Equal(WidgetRows.EmojiIdleFiveHour, m.Title));
+        Assert.Equal(new[] { WidgetRows.HeadingFiveHourLimits }, allIdle.OfType<WidgetRow.Heading>().Select(h => h.Title));
+        Assert.All(allIdle.OfType<WidgetRow.Meter>(), m =>
+        {
+            Assert.Equal(WidgetStatusIcon.FiveHourIdle, m.StatusIcon);
+            Assert.Equal("", m.Title);
+        });
 
         var mixed = WidgetRows.Build(new[] { activeClaude, idleAntigravity, idleCodex }, now, groupByLimit: true);
-        Assert.Equal(new[] { WidgetRows.EmojiActiveFiveHour }, mixed.OfType<WidgetRow.Heading>().Select(h => h.Title));
-        var bySection = mixed.OfType<WidgetRow.Meter>().ToDictionary(m => m.Section, m => m.Title);
-        Assert.Equal(WidgetRows.EmojiActiveFiveHour, bySection[SoftwareSectionId.Claude]);
-        Assert.Equal(WidgetRows.EmojiIdleFiveHour, bySection[SoftwareSectionId.Gemini]);
-        Assert.Equal(WidgetRows.EmojiIdleFiveHour, bySection[SoftwareSectionId.Codex]);
+        Assert.Equal(new[] { WidgetRows.HeadingFiveHourLimits }, mixed.OfType<WidgetRow.Heading>().Select(h => h.Title));
+        var bySection = mixed.OfType<WidgetRow.Meter>().ToDictionary(m => m.Section, m => m.StatusIcon);
+        Assert.Equal(WidgetStatusIcon.FiveHourActive, bySection[SoftwareSectionId.Claude]);
+        Assert.Equal(WidgetStatusIcon.FiveHourIdle, bySection[SoftwareSectionId.Gemini]);
+        Assert.Equal(WidgetStatusIcon.FiveHourIdle, bySection[SoftwareSectionId.Codex]);
     }
 
     [Fact]
-    public void MixedLongLimitsUseCalendarHeadingAndCompactSubPoolLabels()
+    public void MixedLongLimitsUseLongLimitsHeadingAndCompactSubPoolLabels()
     {
         var now = 1_000L;
         var cursor = Section(SoftwareSectionId.Cursor, ProviderId.Cursor, new[]
@@ -320,7 +332,7 @@ public class WidgetRowsTest
             new UsageMeter("openai.weekly", "Weekly", UsedPercent: 40, RemainingPercent: 60, ResetsAtEpochMs: now + 20_000)
         });
         var rows = WidgetRows.Build(new[] { cursor, codex }, now, groupByLimit: true);
-        Assert.Equal(new[] { WidgetRows.EmojiLongLimit }, rows.OfType<WidgetRow.Heading>().Select(h => h.Title));
+        Assert.Equal(new[] { WidgetRows.HeadingLongLimits }, rows.OfType<WidgetRow.Heading>().Select(h => h.Title));
         Assert.Equal(
             new[]
             {
@@ -329,5 +341,6 @@ public class WidgetRowsTest
                 (SoftwareSectionId.Codex, "")
             },
             rows.OfType<WidgetRow.Meter>().Select(m => (m.Section, m.Title)));
+        Assert.All(rows.OfType<WidgetRow.Meter>(), m => Assert.Equal(WidgetStatusIcon.None, m.StatusIcon));
     }
 }
