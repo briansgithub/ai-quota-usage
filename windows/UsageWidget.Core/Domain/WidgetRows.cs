@@ -5,7 +5,7 @@ public abstract record WidgetRow
 {
     private WidgetRow() { }
 
-    public sealed record Heading(string Title, bool Software = false) : WidgetRow;
+    public sealed record Heading(string Title, bool Software = false, SoftwareSectionId? Section = null, string? AccessibilityLabel = null) : WidgetRow;
 
     /// <summary>
     /// Compact reset caption, e.g. <c>Wed 1 PM · 1d 15h · [1] 12/10</c>: <paramref name="Label"/> (Plan, a spent
@@ -96,7 +96,8 @@ public static class WidgetRows
             var sectionsById = sections.ToDictionary(s => s.Id);
             foreach (var group in LimitGrouping.Group(visible, nowMs, shortLimitsFirst, paceRates.Usable))
             {
-                var lengths = group.Entries.SelectMany(e => e.Meters).Select(LimitGrouping.WindowLengthMs).Distinct().ToList();
+                var groupMeters = group.Entries.SelectMany(e => e.Meters).ToList();
+                var lengths = groupMeters.Select(LimitGrouping.WindowLengthMs).Distinct().ToList();
                 var window = lengths.Count == 1 ? lengths[0] switch
                 {
                     5L * 3_600_000 => "5hr",
@@ -104,12 +105,29 @@ public static class WidgetRows
                     7L * 24 * 3_600_000 => "Weekly",
                     _ => null
                 } : null;
-                if (group.Entries.Any(e => e.Meters.Count > 0)) rows.Add(new WidgetRow.Heading(window ?? group.Kind.Title()));
+                if (groupMeters.Count > 0)
+                {
+                    WidgetRow.Heading heading;
+                    if (group.Kind == LimitKind.Short && window == "Daily")
+                        heading = new WidgetRow.Heading("Daily", AccessibilityLabel: "Daily limits");
+                    else if (group.Kind == LimitKind.Short)
+                    {
+                        var anyActive = groupMeters.Any(m => LimitGrouping.IsShortWindowActive(m, nowMs));
+                        heading = new WidgetRow.Heading(
+                            anyActive ? EmojiActiveFiveHour : EmojiIdleFiveHour,
+                            AccessibilityLabel: anyActive ? "5-hour limits (active)" : "5-hour limits");
+                    }
+                    else if (group.Kind == LimitKind.Long)
+                        heading = new WidgetRow.Heading(EmojiLongLimit, AccessibilityLabel: "Long limits");
+                    else
+                        heading = new WidgetRow.Heading(group.Kind.Title(), AccessibilityLabel: group.Kind.Title());
+                    rows.Add(heading);
+                }
                 foreach (var entry in group.Entries)
                 {
                     var section = sectionsById[entry.Section.Id];
                     var creditMeter = creditMeterBySection[section.Id];
-                    AddSection(rows, section, entry.Meters, window, entry.Primary, pacingByMeter, nowMs, paceRates.Usable, creditMeter,
+                    AddSection(rows, section, entry.Meters, window, entry.Primary, group.Kind, pacingByMeter, nowMs, paceRates.Usable, creditMeter,
                         showCredits: creditMeter is null ? entry.Primary : entry.Meters.Any(m => m.Id == creditMeter));
                 }
             }
@@ -117,7 +135,7 @@ public static class WidgetRows
         else
         {
             for (var i = 0; i < sections.Count; i++)
-                AddSection(rows, sections[i], visible[i].MeterList, null, primary: true, pacingByMeter, nowMs, paceRates.Usable,
+                AddSection(rows, sections[i], visible[i].MeterList, null, primary: true, groupKind: null, pacingByMeter, nowMs, paceRates.Usable,
                     CreditMeterId(visible[i]));
         }
 
@@ -146,6 +164,9 @@ public static class WidgetRows
 
     /// <summary>Quiet separator between values on one widget line (Android <c>WIDGET_DELIMITER</c>).</summary>
     public const string Delimiter = "·";
+    public const string EmojiActiveFiveHour = "⏱️";
+    public const string EmojiIdleFiveHour = "🕔";
+    public const string EmojiLongLimit = "📅";
 
     private static void AddSection(
         List<WidgetRow> rows,
@@ -153,6 +174,7 @@ public static class WidgetRows
         IReadOnlyList<UsageMeter> meters,
         string? window,
         bool primary,
+        LimitKind? groupKind,
         IReadOnlyDictionary<string, PacingResult> pacingByMeter,
         long nowMs,
         UsableHours hours,
@@ -160,7 +182,7 @@ public static class WidgetRows
         bool showCredits = true)
     {
         var provider = section.Id.Title();
-        var names = meters.Select(m => MeterName(m, provider, window)).ToList();
+        var names = meters.Select(m => MeterName(m, provider, window, groupKind)).ToList();
         var credits = showCredits ? Credits(section.ManualResets) : null;
         long? plan = null;
         if (primary &&
@@ -169,10 +191,15 @@ public static class WidgetRows
             plan = at;
         // With no weekly or 5-hour caption (and no plan caption) to carry them, credits go on the heading.
         var headingCredits = creditMeterId is null && plan is null ? credits : null;
-        var softwareHeading = meters.Count > 1 || names.Any(n => n.StartsWith("3rd-party", StringComparison.Ordinal)) ||
-            meters.Any(m => m.SpentShortWindow) || (meters.Count == 0 && plan is not null) || headingCredits is not null;
+        var softwareHeading = meters.Any(m => m.SpentShortWindow) || (meters.Count == 0 && plan is not null) || headingCredits is not null;
         if (softwareHeading)
-            rows.Add(new WidgetRow.Heading(headingCredits is null ? provider : $"{provider} {Delimiter} {headingCredits}", Software: true));
+        {
+            rows.Add(new WidgetRow.Heading(
+                headingCredits ?? "",
+                Software: true,
+                Section: section.Id,
+                AccessibilityLabel: headingCredits is null ? provider : $"{provider} {Delimiter} {headingCredits}"));
+        }
 
         string? creditsForCaption = null;
         for (var index = 0; index < meters.Count; index++)
@@ -188,9 +215,21 @@ public static class WidgetRows
                 creditsForCaption = null;
                 continue;
             }
-            var title = softwareHeading
-                ? (name.Length > 0 ? name : section.Id == SoftwareSectionId.Gemini ? "Google" : "All")
-                : name.Length == 0 ? provider : $"{provider} {name}";
+            var isShort = !meter.IsCapBar && LimitGrouping.Classify(meter) == LimitKind.Short;
+            string title;
+            if (isShort)
+            {
+                var emoji = LimitGrouping.IsShortWindowActive(meter, nowMs) ? EmojiActiveFiveHour : EmojiIdleFiveHour;
+                title = name.Length == 0 ? emoji : $"{name} {emoji}";
+            }
+            else if (groupKind is null && !meter.IsCapBar)
+            {
+                title = name.Length == 0 ? EmojiLongLimit : $"{EmojiLongLimit} {name}";
+            }
+            else
+            {
+                title = name;
+            }
             pacingByMeter.TryGetValue(meter.Id, out var pace);
             rows.Add(new WidgetRow.Meter(section.Id, meter, title, section.StaleValue.IsStale, softwareHeading,
                 SlackMs: pace?.SlackMs, WindowsNeeded: pace?.WindowsNeeded,
@@ -228,19 +267,28 @@ public static class WidgetRows
         _ => null
     };
 
-    public static string MeterName(UsageMeter meter, string provider, string? window)
+    public static string MeterName(UsageMeter meter, string provider, string? window, LimitKind? groupKind = null)
     {
         var label = WidgetBars.Catalog.FirstOrDefault(o => o.MeterId == meter.Id)?.Label ?? meter.Title;
         var name = label.Replace("5-hour", "5hr", StringComparison.OrdinalIgnoreCase)
-            .Replace("Third-party", "3rd-party", StringComparison.OrdinalIgnoreCase);
+            .Replace("Third-party", "3rd-party", StringComparison.OrdinalIgnoreCase)
+            .Replace("Other models", "Other", StringComparison.OrdinalIgnoreCase);
         if (name.StartsWith(provider + " ", StringComparison.Ordinal)) name = name[(provider.Length + 1)..];
         name = name.Trim();
-        if (window is not null)
+        var stripWindow = window ?? groupKind switch
         {
-            name = string.Join(' ', name.Split(' ').Where(w => !w.Equals(window, StringComparison.OrdinalIgnoreCase)));
-            if (window == "5hr" && name == "Session") name = "";
+            LimitKind.Short => "5hr",
+            LimitKind.Long => "Weekly",
+            _ => meter.IsCapBar ? null
+                : LimitGrouping.Classify(meter) == LimitKind.Short ? "5hr"
+                : "Weekly"
+        };
+        if (stripWindow is not null)
+        {
+            name = string.Join(' ', name.Split(' ').Where(w => !w.Equals(stripWindow, StringComparison.OrdinalIgnoreCase)));
+            if (stripWindow == "5hr" && name == "Session") name = "";
         }
-        return name;
+        return name.Trim();
     }
 
     /// <summary>Available manual-reset credits for a caption or heading: <c>[2] 11/11, 11/11</c>, or <c>[1]</c> without dates.</summary>

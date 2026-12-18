@@ -27,7 +27,19 @@ object NotificationIcons {
         SoftwareSectionId.GROK_BOT -> R.drawable.ic_notify_grok
         SoftwareSectionId.CODEX -> R.drawable.ic_notify_openai
         SoftwareSectionId.CLAUDE -> R.drawable.ic_notify_claude
-        SoftwareSectionId.GEMINI, SoftwareSectionId.GEMINI_WEB -> R.drawable.ic_notify_gemini
+        SoftwareSectionId.GEMINI -> R.drawable.ic_notify_antigravity
+        SoftwareSectionId.GEMINI_WEB -> R.drawable.ic_notify_gemini
+    }
+
+    /** Brand-colored vector drawable sized for dark widget surfaces. */
+    @DrawableRes
+    fun brandDrawable(section: SoftwareSectionId): Int = when (section) {
+        SoftwareSectionId.CURSOR -> R.drawable.ic_brand_cursor
+        SoftwareSectionId.GROK_BOT -> R.drawable.ic_brand_grok
+        SoftwareSectionId.CODEX -> R.drawable.ic_brand_openai
+        SoftwareSectionId.CLAUDE -> R.drawable.ic_brand_claude
+        SoftwareSectionId.GEMINI -> R.drawable.ic_brand_antigravity
+        SoftwareSectionId.GEMINI_WEB -> R.drawable.ic_brand_gemini
     }
 
     private fun brandColor(section: SoftwareSectionId): Int = when (section) {

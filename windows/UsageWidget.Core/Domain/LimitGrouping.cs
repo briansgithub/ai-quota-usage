@@ -73,6 +73,23 @@ public static class LimitGrouping
     }
 
     /// <summary>
+    /// True when a 5-hour/short session window has started and has not yet expired.
+    /// Expired resets are idle; positive usage in a live window is active; at 0% used,
+    /// Claude/Antigravity/Gemini Web omit reset times until a session starts, whereas
+    /// Codex WHAM always returns a sliding future reset_at even when untouched.
+    /// </summary>
+    public static bool IsShortWindowActive(UsageMeter meter, long nowMs)
+    {
+        var reset = meter.ResetsAtEpochMs;
+        if (reset is { } r && r <= nowMs) return false;
+        if (meter.SpentShortWindow) return true;
+        var used = meter.UsedPercent ?? (meter.DisplayUsedPercent is { } d ? (double)d : 0.0);
+        if (used > 0.0) return true;
+        if (meter.Id.StartsWith("openai.", StringComparison.Ordinal)) return false;
+        return reset is { } future && future > nowMs;
+    }
+
+    /// <summary>
     /// Used-% minus the even-pace expected-%. A negative delta means less quota has been used
     /// than the elapsed share of the window. Null when there is no pace marker.
     /// </summary>

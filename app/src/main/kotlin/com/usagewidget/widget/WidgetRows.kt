@@ -2,6 +2,7 @@ package com.usagewidget.widget
 
 import com.usagewidget.domain.DisplayPreferences
 import com.usagewidget.domain.LimitGrouping
+import com.usagewidget.domain.LimitKind
 import com.usagewidget.domain.ManualResets
 import com.usagewidget.domain.NyTimeAgo
 import com.usagewidget.domain.OnDemandDisplay
@@ -39,7 +40,12 @@ internal fun updatedAgoLabel(
 }
 
 internal sealed class WidgetRow {
-    data class Heading(val title: String, val software: Boolean = false) : WidgetRow()
+    data class Heading(
+        val title: String,
+        val software: Boolean = false,
+        val section: SoftwareSectionId? = null,
+        val accessibilityLabel: String? = null
+    ) : WidgetRow()
     data class Reset(
         val at: Long,
         val label: String? = null,
@@ -50,6 +56,7 @@ internal sealed class WidgetRow {
             get() = listOfNotNull(label, NyTime.formatResetTime(at)).joinToString(" ")
     }
     data class Meter(
+        val section: SoftwareSectionId,
         val meter: UsageMeter,
         val title: String,
         val stale: Boolean,
@@ -123,19 +130,38 @@ internal fun widgetRows(
         val creditMeterBySection = visible.associate { it.id to it.creditMeterId() }
         val sectionsById = sections.associateBy { it.id }
         for (group in LimitGrouping.group(visible, nowMs, shortLimitsFirst, rates.usableHours)) {
-            val lengths = group.entries.flatMap { it.meters }.map(LimitGrouping::windowLengthMs).distinct()
+            val groupMeters = group.entries.flatMap { it.meters }
+            val lengths = groupMeters.map(LimitGrouping::windowLengthMs).distinct()
             val window = when (lengths.singleOrNull()) {
                 5L * 3_600_000 -> "5hr"
                 24L * 3_600_000 -> "Daily"
                 7L * 24 * 3_600_000 -> "Weekly"
                 else -> null
             }
-            if (group.entries.any { it.meters.isNotEmpty() }) add(WidgetRow.Heading(window ?: group.kind.title))
+            if (groupMeters.isNotEmpty()) {
+                val heading = when {
+                    group.kind == LimitKind.SHORT && window == "Daily" ->
+                        WidgetRow.Heading("Daily", accessibilityLabel = "Daily limits")
+                    group.kind == LimitKind.SHORT -> {
+                        val anyActive = groupMeters.any { LimitGrouping.isShortWindowActive(it, nowMs) }
+                        WidgetRow.Heading(
+                            title = if (anyActive) EMOJI_ACTIVE_FIVE_HOUR else EMOJI_IDLE_FIVE_HOUR,
+                            accessibilityLabel = if (anyActive) "5-hour limits (active)" else "5-hour limits"
+                        )
+                    }
+                    group.kind == LimitKind.LONG ->
+                        WidgetRow.Heading(EMOJI_LONG_LIMIT, accessibilityLabel = "Long limits")
+                    else ->
+                        WidgetRow.Heading(group.kind.title, accessibilityLabel = group.kind.title)
+                }
+                add(heading)
+            }
             for (entry in group.entries) {
                 val section = sectionsById.getValue(entry.section.id)
                 val creditMeter = creditMeterBySection[section.id]
                 addSection(
                     section, entry.meters, window, entry.primary,
+                    groupKind = group.kind,
                     pacingByMeter = pacingByMeter,
                     nowMs = nowMs,
                     hours = rates.usableHours,
@@ -148,6 +174,7 @@ internal fun widgetRows(
         for ((section, filtered) in sections.zip(visible)) {
             addSection(
                 section, filtered.meters, null, primary = true,
+                groupKind = null,
                 pacingByMeter = pacingByMeter,
                 nowMs = nowMs,
                 hours = rates.usableHours,
@@ -181,6 +208,7 @@ private fun MutableList<WidgetRow>.addSection(
     meters: List<UsageMeter>,
     window: String?,
     primary: Boolean,
+    groupKind: LimitKind?,
     pacingByMeter: Map<String, com.usagewidget.domain.PacingResult> = emptyMap(),
     nowMs: Long,
     hours: UsableHours,
@@ -188,7 +216,7 @@ private fun MutableList<WidgetRow>.addSection(
     showCredits: Boolean = true
 ) {
     val provider = section.id.title
-    val names = meters.map { meter -> widgetMeterName(meter, provider, window) }
+    val names = meters.map { meter -> widgetMeterName(meter, provider, window, groupKind) }
     val credits = if (showCredits) section.manualResets?.widgetCredits() else null
     val plan = if (primary) {
         section.meters.firstOrNull { it.id == "cursor.plan_reset" }?.resetsAtEpochMs?.takeUnless { at ->
@@ -196,11 +224,17 @@ private fun MutableList<WidgetRow>.addSection(
         }
     } else null
     val headingCredits = credits.takeIf { creditMeterId == null && plan == null }
-    val softwareHeading = meters.size > 1 || names.any { it.startsWith("3rd-party") } || meters.any { it.spentShortWindow } ||
+    val softwareHeading = meters.any { it.spentShortWindow } ||
         (meters.isEmpty() && plan != null) || headingCredits != null
     if (softwareHeading) {
-        val heading = if (headingCredits == null) provider else "$provider $WIDGET_DELIMITER $headingCredits"
-        add(WidgetRow.Heading(heading, software = true))
+        add(
+            WidgetRow.Heading(
+                title = headingCredits ?: "",
+                software = true,
+                section = section.id,
+                accessibilityLabel = if (headingCredits == null) provider else "$provider $WIDGET_DELIMITER $headingCredits"
+            )
+        )
     }
 
     var creditsForCaption: String? = null
@@ -215,15 +249,21 @@ private fun MutableList<WidgetRow>.addSection(
             creditsForCaption = null
             return@forEachIndexed
         }
+        val isShort = !meter.isCapBar && LimitGrouping.classify(meter) == LimitKind.SHORT
         val title = when {
-            softwareHeading -> name.ifEmpty { if (section.id == SoftwareSectionId.GEMINI) "Google" else "All" }
-            name.isEmpty() -> provider
-            else -> "$provider $name"
+            isShort -> {
+                val emoji = if (LimitGrouping.isShortWindowActive(meter, nowMs)) EMOJI_ACTIVE_FIVE_HOUR else EMOJI_IDLE_FIVE_HOUR
+                listOfNotNull(name.ifEmpty { null }, emoji).joinToString(" ")
+            }
+            groupKind == null && !meter.isCapBar -> {
+                listOfNotNull(EMOJI_LONG_LIMIT, name.ifEmpty { null }).joinToString(" ")
+            }
+            else -> name
         }
         val pace = pacingByMeter[meter.id]
         add(
             WidgetRow.Meter(
-                meter, title, section.stale.isStale, softwareHeading,
+                section.id, meter, title, section.stale.isStale, softwareHeading,
                 slackMs = pace?.slackMs,
                 windowsNeeded = pace?.windowsNeeded,
                 expectedUsedPercent = if (meter.isCapBar) null else PaceWindows.expectedUsedPercent(meter, nowMs, hours)
@@ -268,20 +308,38 @@ private fun SoftwareSection.fiveHourMeterId(): String? = when (id) {
     else -> null
 }
 
-private fun widgetMeterName(meter: UsageMeter, provider: String, window: String?): String {
+private fun widgetMeterName(
+    meter: UsageMeter,
+    provider: String,
+    window: String?,
+    groupKind: LimitKind?
+): String {
     val label = WidgetBars.catalog.firstOrNull { it.meterId == meter.id }?.label ?: meter.title
     var name = label.replace("5-hour", "5hr", ignoreCase = true)
         .replace("Third-party", "3rd-party", ignoreCase = true)
+        .replace("Other models", "Other", ignoreCase = true)
         .removePrefix("$provider ").trim()
-    if (window != null) {
-        name = name.split(' ').filterNot { it.equals(window, ignoreCase = true) }.joinToString(" ")
-        if (window == "5hr" && name == "Session") name = ""
+    val stripWindow = window ?: when (groupKind) {
+        LimitKind.SHORT -> "5hr"
+        LimitKind.LONG -> "Weekly"
+        else -> when {
+            meter.isCapBar -> null
+            LimitGrouping.classify(meter) == LimitKind.SHORT -> "5hr"
+            else -> "Weekly"
+        }
     }
-    return name
+    if (stripWindow != null) {
+        name = name.split(' ').filterNot { it.equals(stripWindow, ignoreCase = true) }.joinToString(" ")
+        if (stripWindow == "5hr" && name == "Session") name = ""
+    }
+    return name.trim()
 }
 
 /** Quiet separator between values on one widget line (same as R.string.widget_delimiter). */
 internal const val WIDGET_DELIMITER = "·"
+internal const val EMOJI_ACTIVE_FIVE_HOUR = "⏱️"
+internal const val EMOJI_IDLE_FIVE_HOUR = "🕔"
+internal const val EMOJI_LONG_LIMIT = "📅"
 
 private fun ManualResets.widgetCredits(): String? {
     val count = availableCreditCount

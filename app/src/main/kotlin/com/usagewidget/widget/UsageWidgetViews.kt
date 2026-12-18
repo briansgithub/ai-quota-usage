@@ -15,6 +15,7 @@ import com.usagewidget.data.AppSettings
 import com.usagewidget.domain.PacingPlanner
 import com.usagewidget.domain.PacingPolicy
 import com.usagewidget.domain.UsageSnapshot
+import com.usagewidget.refresh.NotificationIcons
 
 /**
  * Builds the usage widget as plain RemoteViews. The header and the list are views of one static
@@ -80,7 +81,7 @@ object UsageWidgetViews {
             .setHasStableIds(true)
             .setViewTypeCount(VIEW_TYPE_COUNT)
         rows.forEachIndexed { index, row ->
-            items.addItem(row.stableId(index), rowViews(context, row, nowMs, widthDp, compact, density))
+            items.addItem(row.stableId(index), rowViews(context, index, row, nowMs, widthDp, compact, density))
         }
         views.setRemoteAdapter(R.id.usage_list, items.build())
         return views
@@ -88,6 +89,7 @@ object UsageWidgetViews {
 
     private fun rowViews(
         context: Context,
+        index: Int,
         row: WidgetRow,
         nowMs: Long,
         widthDp: Int,
@@ -99,10 +101,24 @@ object UsageWidgetViews {
         val pkg = context.packageName
         return when (row) {
             is WidgetRow.Heading -> RemoteViews(pkg, R.layout.widget_usage_heading).apply {
+                val topDp = when {
+                    row.software -> 2
+                    index > 0 -> 14
+                    else -> 2
+                }
+                if (row.section != null) {
+                    setViewVisibility(R.id.heading_logo, View.VISIBLE)
+                    setImageViewResource(R.id.heading_logo, NotificationIcons.brandDrawable(row.section))
+                    setContentDescription(R.id.heading_logo, row.section.title)
+                } else {
+                    setViewVisibility(R.id.heading_logo, View.GONE)
+                }
+                setViewVisibility(R.id.heading_text, if (row.title.isEmpty()) View.GONE else View.VISIBLE)
                 setTextViewText(R.id.heading_text, row.title)
-                setTextViewTextSize(R.id.heading_text, TypedValue.COMPLEX_UNIT_SP, if (row.software) 12f else 15f)
-                setViewPadding(R.id.heading_text, 0, ((if (row.software) 1 else 4) * density).toInt(), 0, bottom)
-                setOnClickFillInIntent(R.id.heading_text, Intent())
+                setTextViewTextSize(R.id.heading_text, TypedValue.COMPLEX_UNIT_SP, if (row.software) 12f else 16f)
+                setContentDescription(R.id.heading_root, row.accessibilityLabel ?: row.title)
+                setViewPadding(R.id.heading_root, 0, (topDp * density).toInt(), 0, bottom)
+                setOnClickFillInIntent(R.id.heading_root, Intent())
             }
             is WidgetRow.Meter -> meterViews(context, row, nowMs, widthDp, density).apply {
                 setViewPadding(R.id.meter_root, if (row.indented) indent else 0, 0, 0, bottom)
@@ -132,6 +148,8 @@ object UsageWidgetViews {
 
     private fun meterViews(context: Context, row: WidgetRow.Meter, nowMs: Long, widthDp: Int, density: Float): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_usage_meter)
+        views.setImageViewResource(R.id.meter_logo, NotificationIcons.brandDrawable(row.section))
+        views.setContentDescription(R.id.meter_logo, row.section.title)
         views.setTextViewText(R.id.meter_title, row.title)
         views.setTextViewText(R.id.meter_percent, (if (row.stale) "~" else "") + "${row.meter.displayUsedPercent}%")
         views.setTextColor(R.id.meter_percent, if (row.stale) AMBER else TEXT_ON)

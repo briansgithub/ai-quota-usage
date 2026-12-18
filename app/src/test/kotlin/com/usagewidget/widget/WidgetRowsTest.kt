@@ -34,8 +34,10 @@ class WidgetRowsTest {
             meters = listOf(meter("openai.weekly", "Weekly", 1000))
         )
         val rows = widgetRows(listOf(section), nowMs = 0, groupByLimit = true)
-        assertEquals(listOf("Weekly"), rows.filterIsInstance<WidgetRow.Heading>().map { it.title })
-        assertEquals("Codex", rows.filterIsInstance<WidgetRow.Meter>().single().title)
+        assertEquals(listOf(EMOJI_LONG_LIMIT), rows.filterIsInstance<WidgetRow.Heading>().map { it.title })
+        val bar = rows.filterIsInstance<WidgetRow.Meter>().single()
+        assertEquals(SoftwareSectionId.CODEX, bar.section)
+        assertEquals("", bar.title)
         assertEquals(1000L, rows.filterIsInstance<WidgetRow.Reset>().single().at)
     }
 
@@ -50,10 +52,16 @@ class WidgetRowsTest {
             meters = listOf(spent, meter("openai.weekly", "Weekly", 5000).copy(windowLengthMs = 7 * 24 * 3_600_000L))
         )
         val rows = widgetRows(listOf(section), nowMs = 0, groupByLimit = true)
-        val five = rows.indexOf(WidgetRow.Heading("5hr"))
-        assertEquals(WidgetRow.Heading("Codex", software = true), rows[five + 1])
+        val five = rows.indexOfFirst { it is WidgetRow.Heading && !it.software && it.title == EMOJI_ACTIVE_FIVE_HOUR }
+        assertTrue(five >= 0)
+        assertEquals(
+            WidgetRow.Heading("", software = true, section = SoftwareSectionId.CODEX, accessibilityLabel = "Codex"),
+            rows[five + 1]
+        )
         assertEquals(WidgetRow.Reset(1000, indented = true), rows[five + 2])
-        assertEquals(listOf("Codex"), rows.filterIsInstance<WidgetRow.Meter>().map { it.title })
+        val weeklyBar = rows.filterIsInstance<WidgetRow.Meter>().single()
+        assertEquals(SoftwareSectionId.CODEX, weeklyBar.section)
+        assertEquals("", weeklyBar.title)
     }
 
     @Test fun keepResetTimesShowsResetOfSpentCursorPoolWithoutDuplicatingPlanRow() {
@@ -72,7 +80,10 @@ class WidgetRowsTest {
         val rows = widgetRows(kept, nowMs = 0)
         assertEquals(emptyList<WidgetRow.Meter>(), rows.filterIsInstance<WidgetRow.Meter>())
         assertEquals(listOf(5000L, 5000L), rows.filterIsInstance<WidgetRow.Reset>().map { it.at })
-        assertEquals(WidgetRow.Heading("Cursor", software = true), rows.first())
+        assertEquals(
+            WidgetRow.Heading("", software = true, section = SoftwareSectionId.CURSOR, accessibilityLabel = "Cursor"),
+            rows.first()
+        )
     }
 
     @Test fun identicalResetsShareOneCaptionWithinGemini() {
@@ -85,20 +96,24 @@ class WidgetRowsTest {
             )
         )
         val rows = widgetRows(listOf(section), nowMs = 0, groupByLimit = true)
-        val thirdParty = rows.filterIsInstance<WidgetRow.Meter>().single { it.title == "3rd-party" }
-        assertEquals(true, thirdParty.indented)
-        val gemini = rows.indexOf(WidgetRow.Heading("Gemini", software = true))
-        assertEquals("Google", (rows[gemini + 1] as WidgetRow.Meter).title)
-        assertEquals(thirdParty, rows[gemini + 2])
+        val thirdParty = rows.filterIsInstance<WidgetRow.Meter>().single { it.meter.id == "gemini.3p-5h" }
+        assertEquals(false, thirdParty.indented)
+        assertEquals(SoftwareSectionId.GEMINI, thirdParty.section)
+        assertEquals("3rd-party $EMOJI_ACTIVE_FIVE_HOUR", thirdParty.title)
+        val shortHeading = rows.indexOfFirst { it is WidgetRow.Heading && it.title == EMOJI_ACTIVE_FIVE_HOUR }
+        assertEquals(EMOJI_ACTIVE_FIVE_HOUR, (rows[shortHeading + 1] as WidgetRow.Meter).title)
+        assertEquals(thirdParty, rows[shortHeading + 2])
         assertEquals(listOf(2000L, 1000L), rows.filterIsInstance<WidgetRow.Reset>().map { it.at })
 
         val thirdPartyOnly = section.copy(meters = listOf(thirdParty.meter))
         val singleRows = widgetRows(listOf(thirdPartyOnly), nowMs = 0, groupByLimit = true)
-        assertEquals(WidgetRow.Heading("Gemini", software = true), singleRows[1])
-        assertEquals("3rd-party", (singleRows[2] as WidgetRow.Meter).title)
+        assertEquals(EMOJI_ACTIVE_FIVE_HOUR, (singleRows[0] as WidgetRow.Heading).title)
+        val singleBar = singleRows[1] as WidgetRow.Meter
+        assertEquals(SoftwareSectionId.GEMINI, singleBar.section)
+        assertEquals("3rd-party $EMOJI_ACTIVE_FIVE_HOUR", singleBar.title)
     }
 
-    @Test fun thirdPartyBarKeepsItsGeminiHeadingWhenPaceSeparatesItFromGoogle() {
+    @Test fun thirdPartyBarKeepsItsGeminiSectionWhenPaceSeparatesItFromGoogle() {
         val hour = 3_600_000L
         val now = 100 * hour
         val reset = now + 2 * hour
@@ -116,9 +131,9 @@ class WidgetRowsTest {
         val rows = widgetRows(listOf(gemini, codex), nowMs = now, groupByLimit = true)
         val bars = rows.filterIsInstance<WidgetRow.Meter>()
         assertEquals(listOf("gemini.3p-5h", "openai.five_hour", "gemini.gemini-5h"), bars.map { it.meter.id })
-        assertEquals(listOf("5hr", "Gemini"), rows.filterIsInstance<WidgetRow.Heading>().map { it.title })
-        assertEquals(WidgetRow.Heading("Gemini", software = true), rows[rows.indexOf(bars.first()) - 1])
-        assertEquals("3rd-party", bars.first().title)
+        assertEquals(listOf(EMOJI_ACTIVE_FIVE_HOUR), rows.filterIsInstance<WidgetRow.Heading>().map { it.title })
+        assertEquals(SoftwareSectionId.GEMINI, bars.first().section)
+        assertEquals("3rd-party $EMOJI_ACTIVE_FIVE_HOUR", bars.first().title)
     }
 
     @Test fun manualResetCreditsAppearOnWeeklyCaptionInBothLayouts() {
@@ -153,7 +168,7 @@ class WidgetRowsTest {
         val captions = rows.filterIsInstance<WidgetRow.Reset>()
         assertEquals(listOf(1000L, 2000L), captions.map { it.at })
         assertEquals(listOf("[2]", null), captions.map { it.credits })
-        assertEquals("Review", (rows[rows.indexOf(captions.first()) - 1] as WidgetRow.Meter).title)
+        assertEquals("$EMOJI_LONG_LIMIT Review", (rows[rows.indexOf(captions.first()) - 1] as WidgetRow.Meter).title)
     }
 
     @Test fun creditsUseVisibleSessionWhenWeeklyResetIsUnavailable() {
@@ -168,7 +183,10 @@ class WidgetRowsTest {
         val rows = widgetRows(listOf(section), nowMs = 0, groupByLimit = true)
         assertEquals(WidgetRow.Reset(2000, indented = true, credits = "[1]"), rows.filterIsInstance<WidgetRow.Reset>().single())
         val noReset = widgetRows(listOf(section.copy(meters = listOf(weekly))), nowMs = 0)
-        assertEquals(WidgetRow.Heading("Codex · [1]", software = true), noReset.first())
+        assertEquals(
+            WidgetRow.Heading("[1]", software = true, section = SoftwareSectionId.CODEX, accessibilityLabel = "Codex · [1]"),
+            noReset.first()
+        )
     }
 
     @Test fun slackAppliesToWeeklyBarAndUsesTheHiddenSession() {
@@ -256,7 +274,10 @@ class WidgetRowsTest {
         )
         val rows = widgetRows(listOf(section), nowMs = 0, groupByLimit = true)
         assertEquals(
-            listOf(WidgetRow.Heading("Cursor", software = true), WidgetRow.Reset(3000, "Plan", indented = true)),
+            listOf(
+                WidgetRow.Heading("", software = true, section = SoftwareSectionId.CURSOR, accessibilityLabel = "Cursor"),
+                WidgetRow.Reset(3000, "Plan", indented = true)
+            ),
             rows
         )
     }
@@ -296,5 +317,65 @@ class WidgetRowsTest {
         // 40% / 10% = 4 windows -> 40h - 20h = 20h slack
         assertEquals(4, thirdPartyWeekly.windowsNeeded)
         assertEquals(20 * hour, thirdPartyWeekly.slackMs)
+    }
+
+    @Test fun fiveHourEmojiSwitchesBetweenActiveStopwatchAndIdleClock() {
+        val hour = 3_600_000L
+        val now = 100 * hour
+        val activeClaude = SoftwareSection(
+            SoftwareSectionId.CLAUDE, ProviderId.CLAUDE, ProviderStatus.OK,
+            meters = listOf(UsageMeter("claude.five_hour", "Session", usedPercent = 15.0, resetsAtEpochMs = now + 2 * hour))
+        )
+        val idleAntigravity = SoftwareSection(
+            SoftwareSectionId.GEMINI, ProviderId.GEMINI, ProviderStatus.OK,
+            meters = listOf(UsageMeter("gemini.gemini-5h", "Gemini 5-hour", usedPercent = 0.0, resetsAtEpochMs = null))
+        )
+        val idleCodex = SoftwareSection(
+            SoftwareSectionId.CODEX, ProviderId.OPENAI, ProviderStatus.OK,
+            meters = listOf(UsageMeter("openai.five_hour", "5-hour", usedPercent = 0.0, resetsAtEpochMs = now + 5 * hour))
+        )
+        val expiredGeminiWeb = SoftwareSection(
+            SoftwareSectionId.GEMINI_WEB, ProviderId.GEMINI_WEB, ProviderStatus.OK,
+            meters = listOf(UsageMeter("gemini_web.five_hour", "5-hour", usedPercent = 25.0, resetsAtEpochMs = now - 1000))
+        )
+
+        // When all 5-hour windows are idle/expired, the group heading uses the 5-o'clock emoji.
+        val allIdle = widgetRows(listOf(idleAntigravity, idleCodex, expiredGeminiWeb), nowMs = now, groupByLimit = true)
+        assertEquals(listOf(EMOJI_IDLE_FIVE_HOUR), allIdle.filterIsInstance<WidgetRow.Heading>().map { it.title })
+        assertTrue(allIdle.filterIsInstance<WidgetRow.Meter>().all { it.title == EMOJI_IDLE_FIVE_HOUR })
+
+        // Once any 5-hour session is active, the group heading switches to stopwatch while idle models keep 5-o'clock.
+        val mixed = widgetRows(listOf(activeClaude, idleAntigravity, idleCodex), nowMs = now, groupByLimit = true)
+        assertEquals(listOf(EMOJI_ACTIVE_FIVE_HOUR), mixed.filterIsInstance<WidgetRow.Heading>().map { it.title })
+        val bySection = mixed.filterIsInstance<WidgetRow.Meter>().associate { it.section to it.title }
+        assertEquals(EMOJI_ACTIVE_FIVE_HOUR, bySection[SoftwareSectionId.CLAUDE])
+        assertEquals(EMOJI_IDLE_FIVE_HOUR, bySection[SoftwareSectionId.GEMINI])
+        assertEquals(EMOJI_IDLE_FIVE_HOUR, bySection[SoftwareSectionId.CODEX])
+    }
+
+    @Test fun mixedLongLimitsUseCalendarHeadingAndCompactSubPoolLabels() {
+        val now = 1_000L
+        val cursor = SoftwareSection(
+            SoftwareSectionId.CURSOR, ProviderId.CURSOR, ProviderStatus.OK,
+            meters = listOf(
+                UsageMeter("cursor.models", "Models", usedPercent = 17.0, resetsAtEpochMs = now + 10_000),
+                UsageMeter("cursor.other", "Other models", usedPercent = 50.0, resetsAtEpochMs = now + 10_000)
+            )
+        )
+        val codex = SoftwareSection(
+            SoftwareSectionId.CODEX, ProviderId.OPENAI, ProviderStatus.OK,
+            meters = listOf(UsageMeter("openai.weekly", "Weekly", usedPercent = 40.0, resetsAtEpochMs = now + 20_000))
+        )
+        val rows = widgetRows(listOf(cursor, codex), nowMs = now, groupByLimit = true)
+        assertEquals(listOf(EMOJI_LONG_LIMIT), rows.filterIsInstance<WidgetRow.Heading>().map { it.title })
+        val titles = rows.filterIsInstance<WidgetRow.Meter>().map { it.section to it.title }
+        assertEquals(
+            listOf(
+                SoftwareSectionId.CURSOR to "Models",
+                SoftwareSectionId.CURSOR to "Other",
+                SoftwareSectionId.CODEX to ""
+            ),
+            titles
+        )
     }
 }

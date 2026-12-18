@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -62,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -80,7 +82,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.usagewidget.R
+import com.usagewidget.domain.DisplayPreferences
 import com.usagewidget.domain.NyTimeAgo
+import com.usagewidget.domain.PaceRates
 import com.usagewidget.domain.PacingPlanner
 import com.usagewidget.domain.PacingPolicy
 import com.usagewidget.domain.ProviderId
@@ -92,6 +96,7 @@ import com.usagewidget.domain.SoftwareSectionId
 import com.usagewidget.domain.StaleSeverity
 import com.usagewidget.domain.UsageSections
 import com.usagewidget.domain.UsageSnapshot
+import com.usagewidget.refresh.NotificationIcons
 import com.usagewidget.ui.history.UsageHistoryPanel
 import com.usagewidget.ui.settings.DisplaySettings
 import com.usagewidget.ui.theme.CursorBar
@@ -232,8 +237,9 @@ fun DashboardScreen(
                     letterSpacing = 0.8.sp
                 )
                 WidgetPreview(
-                    rows = widgetRowsFor(snapshot, display, alerts.paceRates(), now),
-                    nowMs = now,
+                    snapshot = snapshot,
+                    display = display,
+                    rates = alerts.paceRates(),
                     onSignIn = { wire -> ProviderId.entries.firstOrNull { it.wireName == wire }?.let(onSignIn) }
                 )
                 Card {
@@ -435,11 +441,19 @@ private val WidgetBright = Color(0xFFF5F5F5)
 
 /** Compose mirror of the home-screen widget rows built by [com.usagewidget.widget.UsageWidgetViews]. */
 @Composable
-private fun WidgetPreview(rows: List<WidgetRow>, nowMs: Long, onSignIn: (String) -> Unit) {
+private fun WidgetPreview(
+    snapshot: UsageSnapshot,
+    display: DisplayPreferences,
+    rates: PaceRates,
+    onSignIn: (String) -> Unit
+) {
     val clock = remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val rows = remember(snapshot, display, rates, clock.longValue) {
+        widgetRowsFor(snapshot, display, rates, clock.longValue)
+    }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val resets = rows.filterIsInstance<WidgetRow.Reset>().map { it.at }
-    LaunchedEffect(lifecycle, resets) {
+    LaunchedEffect(lifecycle, snapshot, resets) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 val now = System.currentTimeMillis()
@@ -454,16 +468,43 @@ private fun WidgetPreview(rows: List<WidgetRow>, nowMs: Long, onSignIn: (String)
     ) {
         Text("Quota used", color = WidgetMuted, fontSize = 12.sp)
         Spacer(Modifier.height(6.dp))
-        rows.forEach { row ->
+        rows.forEachIndexed { index, row ->
             when (row) {
-                is WidgetRow.Heading -> Text(
-                    row.title,
-                    modifier = Modifier.padding(top = if (row.software) 1.dp else 4.dp),
-                    color = WidgetBright,
-                    fontSize = if (row.software) 12.sp else 15.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                is WidgetRow.Meter -> PreviewMeter(row, nowMs)
+                is WidgetRow.Heading -> {
+                    val topPad = when {
+                        row.software -> 2.dp
+                        index > 0 -> 14.dp
+                        else -> 2.dp
+                    }
+                    Row(
+                        modifier = Modifier
+                            .padding(top = topPad)
+                            .semantics {
+                                (row.accessibilityLabel ?: row.title).takeIf { it.isNotEmpty() }?.let {
+                                    contentDescription = it
+                                }
+                            },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        row.section?.let { section ->
+                            Image(
+                                painter = painterResource(NotificationIcons.brandDrawable(section)),
+                                contentDescription = section.title,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            if (row.title.isNotEmpty()) Spacer(Modifier.width(6.dp))
+                        }
+                        if (row.title.isNotEmpty()) {
+                            Text(
+                                row.title,
+                                color = WidgetBright,
+                                fontSize = if (row.software) 12.sp else 16.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+                is WidgetRow.Meter -> PreviewMeter(row)
                 is WidgetRow.Reset -> PreviewReset(row, clock.longValue)
                 is WidgetRow.SignIn -> Text(
                     if (row.withSuffix) "${row.title} · Sign in" else row.title,
@@ -480,9 +521,15 @@ private fun WidgetPreview(rows: List<WidgetRow>, nowMs: Long, onSignIn: (String)
 }
 
 @Composable
-private fun PreviewMeter(row: WidgetRow.Meter, nowMs: Long) {
+private fun PreviewMeter(row: WidgetRow.Meter) {
     Column(Modifier.fillMaxWidth().padding(start = if (row.indented) 8.dp else 0.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            Image(
+                painter = painterResource(NotificationIcons.brandDrawable(row.section)),
+                contentDescription = row.section.title,
+                modifier = Modifier.size(15.dp)
+            )
+            Spacer(Modifier.width(6.dp))
             Text(row.title, color = WidgetText, fontSize = 13.sp, modifier = Modifier.weight(1f))
             row.slackMs?.let { slack ->
                 val color = when {

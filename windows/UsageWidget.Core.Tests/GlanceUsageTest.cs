@@ -57,11 +57,17 @@ public class GlanceUsageTest
         Assert.Equal(
             new[]
             {
-                "Weekly",
-                "Weekly",
-                "5hr"
+                WidgetRows.EmojiLongLimit,
+                WidgetRows.EmojiLongLimit,
+                WidgetRows.EmojiActiveFiveHour
             },
             glance.Lines.Select(l => l.GroupTitle).ToArray());
+        Assert.Equal(
+            new[] { SoftwareSectionId.Codex, SoftwareSectionId.GrokBot, SoftwareSectionId.Codex },
+            glance.Lines.Select(l => l.Section).ToArray());
+        Assert.Equal(
+            new[] { "", "", WidgetRows.EmojiActiveFiveHour },
+            glance.Lines.Select(l => l.DisplayTitle).ToArray());
     }
 
     [Fact]
