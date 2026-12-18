@@ -95,7 +95,9 @@ internal sealed class AppHost : IDisposable
     public Task RefreshNow() => RefreshProviders(ActiveProviders(), background: false);
 
     private IReadOnlyList<ProviderId> ActiveProviders() =>
-        WidgetBars.DisplayedProviders(Settings.HiddenWidgetBars, Settings.ShowCursorOnDemand, Settings.ShowGrokOnDemand);
+        WidgetBars.DisplayedProviders(Settings.HiddenWidgetBars, Settings.ShowCursorOnDemand, Settings.ShowGrokOnDemand)
+            .Where(_repo.HasActiveSession)
+            .ToList();
 
     private IReadOnlyList<SoftwareSectionId> ActiveSections() =>
         SoftwareSectionIds.All
@@ -363,12 +365,16 @@ internal sealed class AppHost : IDisposable
 
     public void OnSignedIn(ProviderId provider)
     {
+        _cadence[provider] = new ProviderCadence();
+        _nextRefreshAt = NextDue();
         _ = RefreshNow();
     }
 
     public void SignOut(ProviderId provider)
     {
         _repo.SignOut(provider);
+        _cadence[provider] = new ProviderCadence();
+        _nextRefreshAt = NextDue();
         Render();
     }
 

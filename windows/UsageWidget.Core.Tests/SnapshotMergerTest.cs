@@ -92,9 +92,12 @@ public class SnapshotMergerTest
         Assert.True(cursor.HasLastGood);
         Assert.Equal("Sign-in expired", cursor.StaleView(Now).ShortReason);
         Assert.Equal(StaleSeverity.Red, cursor.StaleView(Now).Severity);
+        // Codex had no active session and no live AuthExpired attempt: stays cleanly signed out.
         var codex = expired.Health(SoftwareSectionId.Codex);
-        Assert.True(codex.HasLastGood);
-        Assert.Equal("Sign-in expired", codex.StaleView(Now).ShortReason);
+        Assert.False(codex.HasLastGood);
+        Assert.False(codex.SignedIn);
+        Assert.False(codex.StaleView(Now).IsStale);
+        Assert.Null(codex.StaleView(Now).ShortReason);
     }
 
     [Fact]

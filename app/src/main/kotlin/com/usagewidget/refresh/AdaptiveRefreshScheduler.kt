@@ -13,6 +13,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import com.usagewidget.data.AppSettings
+import com.usagewidget.data.UsageRepository
 import com.usagewidget.domain.AdaptiveRefresh
 import com.usagewidget.domain.ProviderCadence
 import com.usagewidget.domain.ProviderId
@@ -32,14 +33,21 @@ object AdaptiveRefreshScheduler {
     /** Providers due within this much of the alarm are fetched together. */
     private const val BATCH_MS = 15_000L
 
+    fun signedInProviders(context: Context): List<ProviderId> {
+        val repo = UsageRepository.get(context.applicationContext)
+        return AdaptiveRefresh.ALL_PROVIDERS.filter { repo.hasSession(it) }
+    }
+
     fun cadence(context: Context): Map<ProviderId, ProviderCadence> {
         val saved = AppSettings.get(context).refreshCadence()
         return AdaptiveRefresh.ALL_PROVIDERS.associateWith { saved[it] ?: ProviderCadence() }
     }
 
-    /** The providers a worker started by the alarm should fetch now. */
-    fun dueProviders(context: Context, nowMs: Long): List<ProviderId> =
-        cadence(context).filter { it.value.nextDueMs <= nowMs + BATCH_MS }.keys.toList()
+    /** The signed-in providers a worker started by the alarm should fetch now. */
+    fun dueProviders(context: Context, nowMs: Long): List<ProviderId> {
+        val active = signedInProviders(context).toSet()
+        return cadence(context).filter { it.key in active && it.value.nextDueMs <= nowMs + BATCH_MS }.keys.toList()
+    }
 
     fun afterRound(
         context: Context,
@@ -49,24 +57,33 @@ object AdaptiveRefreshScheduler {
         roundStartMs: Long,
         nowMs: Long = System.currentTimeMillis()
     ) {
-        val updated = AdaptiveRefresh.afterRound(cadence(context), before, after, fetched, roundStartMs, nowMs, Random.Default)
+        val active = signedInProviders(context).toSet()
+        val eligible = fetched.filter { it in active }
+        if (eligible.isEmpty()) return
+        val updated = AdaptiveRefresh.afterRound(cadence(context), before, after, eligible, roundStartMs, nowMs, Random.Default)
         AppSettings.get(context).saveRefreshCadence(updated)
     }
 
-    /** Agents seen working at the hub: idle providers move up to within a minute. */
+    /** Agents seen working at the hub: idle signed-in providers move up to within a minute. */
     fun onActivity(context: Context, activity: Map<ProviderId, Long>, nowMs: Long = System.currentTimeMillis()) {
         if (activity.isEmpty()) return
+        val active = signedInProviders(context).toSet()
         val current = cadence(context)
         val updated = current.mapValues { (p, c) ->
-            activity[p]?.let { AdaptiveRefresh.onActivity(c, it, nowMs, Random.Default) } ?: c
+            if (p in active) activity[p]?.let { AdaptiveRefresh.onActivity(c, it, nowMs, Random.Default) } ?: c else c
         }
         if (updated != current) AppSettings.get(context).saveRefreshCadence(updated)
     }
 
-    /** Sets the alarm for the earliest due provider and shows it as the next refresh. */
+    /** Sets the alarm for the earliest due signed-in provider and shows it as the next refresh. */
     fun arm(context: Context, nowMs: Long = System.currentTimeMillis()) {
         val app = context.applicationContext
-        val next = cadence(app).values.minOf { it.nextDueMs }.coerceAtLeast(nowMs + 5_000L)
+        val active = signedInProviders(app).toSet()
+        if (active.isEmpty()) {
+            cancel(app)
+            return
+        }
+        val next = cadence(app).filterKeys { it in active }.values.minOf { it.nextDueMs }.coerceAtLeast(nowMs + 5_000L)
         val settings = AppSettings.get(app)
         val periodic = settings.lastPeriodicRunEpochMs.takeIf { it > 0 }?.let { it + com.usagewidget.domain.RefreshSchedule.INTERVAL_MS }
         settings.showNextRefreshAt(if (periodic != null && periodic in (nowMs + 1)..next) periodic else next)

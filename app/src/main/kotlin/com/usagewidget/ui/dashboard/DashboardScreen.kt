@@ -395,7 +395,12 @@ private fun accountStatus(section: SoftwareSection): String = when (section.stat
 
 @Composable
 private fun StatusLines(snapshot: UsageSnapshot, sections: List<SoftwareSection>, nextRefreshAt: Long, now: Long) {
-    val stale = sections.filter { it.stale.isStale }
+    val stale = sections.filter {
+        it.stale.isStale &&
+            it.health.signedIn &&
+            it.status != ProviderStatus.UNSIGNED &&
+            it.status != ProviderStatus.NEEDS_SIGN_IN
+    }
     if (stale.isNotEmpty()) {
         val worst = stale.maxBy { if (it.stale.severity == StaleSeverity.RED) 1 else 0 }
         val red = worst.stale.severity == StaleSeverity.RED
@@ -424,7 +429,8 @@ private fun StatusLines(snapshot: UsageSnapshot, sections: List<SoftwareSection>
         NextRefreshLabel(nextRefreshAt)
         val context = LocalContext.current
         val cadenceNote = remember(nextRefreshAt, now / 60_000L) {
-            AdaptiveRefresh.describe(AdaptiveRefreshScheduler.cadence(context), now)
+            val active = AdaptiveRefreshScheduler.signedInProviders(context).toSet()
+            AdaptiveRefresh.describe(AdaptiveRefreshScheduler.cadence(context).filterKeys { it in active }, now)
         }
         if (cadenceNote != null) {
             Text(cadenceNote, style = MaterialTheme.typography.bodySmall, color = CursorMuted.copy(alpha = 0.45f))

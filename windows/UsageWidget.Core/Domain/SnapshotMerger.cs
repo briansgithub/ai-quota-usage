@@ -196,16 +196,7 @@ public static class SnapshotMerger
         foreach (var section in sections)
         {
             var previous = health[section.Wire()];
-            if (previous.HasLastGood)
-            {
-                var attempt = FetchAttempt.Of(nowMs, section, FetchOutcome.AuthExpired, message: "Sign-in expired");
-                attempts.Add(attempt);
-                health[section.Wire()] = ApplyAttempt(previous, attempt, Array.Empty<UsageMeter>(), null, true);
-            }
-            else
-            {
-                health[section.Wire()] = new SectionHealth(previous.SectionId, SignedIn: false);
-            }
+            health[section.Wire()] = new SectionHealth(previous.SectionId, SignedIn: false);
         }
     }
 

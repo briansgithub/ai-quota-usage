@@ -255,7 +255,10 @@ internal sealed class DashboardWindow : Window
     private void BindStatus(UsageSnapshot snapshot, IReadOnlyList<SoftwareSection> sections, long nextRefreshAt, long nowMs, string? cadence)
     {
         _status.Children.Clear();
-        var stale = sections.Where(s => s.StaleValue.IsStale).ToList();
+        var stale = sections.Where(s =>
+            s.StaleValue.IsStale &&
+            s.Health?.SignedIn == true &&
+            s.Status is not ProviderStatus.Unsigned and not ProviderStatus.NeedsSignIn).ToList();
         if (stale.Count > 0)
         {
             var worst = stale.MaxBy(s => s.StaleValue.Severity == StaleSeverity.Red ? 1 : 0)!;

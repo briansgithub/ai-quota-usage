@@ -591,6 +591,11 @@ public sealed class GeminiUsageClient(ICookieStore store, string? credentialRoot
     private enum RefreshStatus { Ok, AuthRejected, TransientFailure }
     private readonly record struct RefreshResult(string? AccessToken, RefreshStatus Status, FetchOutcome Outcome = FetchOutcome.Unknown);
 
+    public bool IsDisabled =>
+        CookieUtil.CookieMap(store.GetHeader(GeminiOAuth.StorageKey)).GetValueOrDefault("disabled") == "1";
+
+    public bool HasCredentials() => ReadCredentialCandidates().Count > 0;
+
     private List<(JsonObject Effective, string? SourceRefresh)> ReadCredentialCandidates()
     {
         var results = new List<(JsonObject, string?)>();
