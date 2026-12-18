@@ -33,18 +33,6 @@
             android:scaleType="fitCenter"
             android:visibility="gone" />
 
-        <TextView
-            android:id="@+id/meter_title"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="5dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:maxWidth="64dp"
-            android:textColor="#FFE8E8E8"
-            android:textSize="12sp"
-            android:visibility="gone" />
-
         <ImageView
             android:id="@+id/meter_bar"
             android:layout_width="0dp"
@@ -54,20 +42,30 @@
 
         <TextView
             android:id="@+id/meter_percent"
-            android:layout_width="wrap_content"
+            android:layout_width="36dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="5dp"
             android:gravity="end"
-            android:minWidth="32dp"
+            android:maxLines="1"
             android:textColor="#FFE8E8E8"
             android:textSize="12sp" />
     </LinearLayout>
 
     <TextView
+        android:id="@+id/meter_title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:paddingTop="1dp"
+        android:textColor="#FF9A9A9A"
+        android:textSize="10.5sp"
+        android:visibility="gone" />
+
+    <TextView
         android:id="@+id/meter_slack_below"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:paddingStart="46dp"
         android:paddingTop="1dp"
         android:textSize="11sp"
         android:visibility="gone" />

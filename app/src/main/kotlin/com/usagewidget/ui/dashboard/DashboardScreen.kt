@@ -483,6 +483,8 @@ private fun WidgetPreview(
     ) {
         Text("Quota used", color = WidgetMuted, fontSize = 12.sp)
         Spacer(Modifier.height(6.dp))
+        val hasAnyOther = rows.any { it is WidgetRow.Meter && it.isOtherPool }
+        val barStartDp = if (hasAnyOther) 69.dp else 46.dp
         rows.forEachIndexed { index, row ->
             when (row) {
                 is WidgetRow.Heading -> {
@@ -522,9 +524,9 @@ private fun WidgetPreview(
                 is WidgetRow.Meter -> {
                     val prev = rows.getOrNull(index - 1)
                     val extraTop = prev != null && prev !is WidgetRow.Heading && row.statusFirst && row.showStatusIcon
-                    PreviewMeter(row, extraTop)
+                    PreviewMeter(row, hasAnyOther, barStartDp, extraTop)
                 }
-                is WidgetRow.Reset -> PreviewReset(row, clock.longValue)
+                is WidgetRow.Reset -> PreviewReset(row, clock.longValue, barStartDp)
                 is WidgetRow.SignIn -> Text(
                     if (row.withSuffix) "${row.title} · Sign in" else row.title,
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(WidgetSurface)
@@ -568,7 +570,12 @@ private fun PreviewHelpTip(
 }
 
 @Composable
-private fun PreviewMeter(row: WidgetRow.Meter, extraTop: Boolean = false) {
+private fun PreviewMeter(
+    row: WidgetRow.Meter,
+    hasAnyOther: Boolean,
+    barStartDp: androidx.compose.ui.unit.Dp,
+    extraTop: Boolean = false
+) {
     val brandRes = if (row.showBrandIcon) NotificationIcons.brandDrawable(row.section) else null
     val statusRes = if (row.showStatusIcon) NotificationIcons.statusDrawable(row.statusIcon) else null
     val outerRes = if (row.statusFirst) statusRes else brandRes
@@ -579,7 +586,7 @@ private fun PreviewMeter(row: WidgetRow.Meter, extraTop: Boolean = false) {
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(start = if (row.indented) 8.dp else 0.dp, top = if (extraTop) 4.dp else 0.dp)
+            .padding(top = if (extraTop) 4.dp else 0.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (outerRes != null) {
@@ -615,16 +622,8 @@ private fun PreviewMeter(row: WidgetRow.Meter, extraTop: Boolean = false) {
                     )
                 }
                 Spacer(Modifier.width(5.dp))
-            }
-            if (row.title.isNotEmpty()) {
-                Text(
-                    row.title,
-                    color = WidgetText,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 64.dp).padding(end = 5.dp)
-                )
+            } else if (hasAnyOther) {
+                Spacer(Modifier.width(23.dp))
             }
             PreviewHelpTip(row.barTooltip.ifEmpty { row.meter.usedLabel() }, modifier = Modifier.weight(1f)) {
                 BoxWithConstraints(Modifier.fillMaxWidth().height(9.dp)) {
@@ -650,8 +649,19 @@ private fun PreviewMeter(row: WidgetRow.Meter, extraTop: Boolean = false) {
                 (if (row.stale) "~" else "") + "${row.meter.displayUsedPercent}%",
                 color = if (row.stale) WidgetAmber else WidgetText,
                 fontSize = 12.sp,
+                maxLines = 1,
                 textAlign = TextAlign.End,
-                modifier = Modifier.widthIn(min = 32.dp)
+                modifier = Modifier.width(36.dp)
+            )
+        }
+        if (row.title.isNotEmpty()) {
+            Text(
+                row.title,
+                color = WidgetMuted,
+                fontSize = 10.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = barStartDp, top = 1.dp)
             )
         }
         row.slackMs?.let { slack ->
@@ -664,14 +674,14 @@ private fun PreviewMeter(row: WidgetRow.Meter, extraTop: Boolean = false) {
                 PacingPlanner.formatSlackWithWindows(slack, row.windowsNeeded),
                 color = color,
                 fontSize = 11.sp,
-                modifier = Modifier.padding(start = 46.dp, top = 1.dp)
+                modifier = Modifier.padding(start = barStartDp, top = 1.dp)
             )
         }
     }
 }
 
 @Composable
-private fun PreviewReset(row: WidgetRow.Reset, now: Long) {
+private fun PreviewReset(row: WidgetRow.Reset, now: Long, barStartDp: androidx.compose.ui.unit.Dp) {
     val duration = ResetCountdown.remainingLabel(row.at, now) ?: stringResource(R.string.widget_reset_due)
     val urgency = ResetEmphasis.of(row.at, now)
     val tint = when (urgency) {
@@ -697,7 +707,7 @@ private fun PreviewReset(row: WidgetRow.Reset, now: Long) {
             }
         },
         maxLines = 1,
-        modifier = Modifier.padding(start = if (row.indented) 54.dp else 46.dp)
+        modifier = Modifier.padding(start = barStartDp)
     )
 }
 

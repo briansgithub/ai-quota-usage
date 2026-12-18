@@ -57,6 +57,8 @@ internal sealed class TrayGlanceWindow : Window
             _body.Children.Add(Ui.T(model.EmptyMessage ?? "No usage data", Theme.MutedBrush, 11));
             return;
         }
+        var hasAnyOther = model.Lines.Any(l => l.IsOtherPool);
+        var barStart = hasAnyOther ? RailStep * 3 : RailStep * 2;
         string? currentGroup = null;
         for (var i = 0; i < model.Lines.Count; i++)
         {
@@ -70,22 +72,23 @@ internal sealed class TrayGlanceWindow : Window
                 currentGroup = line.GroupTitle;
             }
             var extraTop = !newGroup && i > 0 && line.StatusFirst && line.ShowStatusIcon ? 4 : 0;
-            var row = new DockPanel
+            var container = new StackPanel
             {
-                LastChildFill = true,
                 Margin = new Thickness(0, extraTop, 0, 4),
-                MinWidth = 212,
+                MinWidth = 224,
                 Background = Brushes.Transparent
             };
-            row.MouseEnter += (_, _) => row.Background = RowHoverBrush;
-            row.MouseLeave += (_, _) => row.Background = Brushes.Transparent;
+            container.MouseEnter += (_, _) => container.Background = RowHoverBrush;
+            container.MouseLeave += (_, _) => container.Background = Brushes.Transparent;
             var barTip = !string.IsNullOrEmpty(line.BarTooltip)
                 ? line.BarTooltip
                 : line.ResetHint is { } hint ? $"{line.Label} · {hint}" : line.Label;
-            WidgetView.AttachTooltip(row, barTip);
+            WidgetView.AttachTooltip(container, barTip);
+
+            var row = new DockPanel { LastChildFill = true };
 
             var pct = Ui.T($"{line.UsedPercent}%", Theme.TextBrush, 11, FontWeights.SemiBold, wrap: TextWrapping.NoWrap);
-            pct.MinWidth = 30;
+            pct.Width = 32;
             pct.TextAlignment = TextAlignment.Right;
             pct.Margin = new Thickness(5, 0, 0, 0);
             pct.VerticalAlignment = VerticalAlignment.Center;
@@ -106,24 +109,12 @@ internal sealed class TrayGlanceWindow : Window
             DockPanel.SetDock(innerSlot, Dock.Left);
             row.Children.Add(innerSlot);
 
-            if (line.IsOtherPool && ServiceLogos.OtherModelsIcon(IconSize) is { } otherIcon)
+            if (hasAnyOther)
             {
-                otherIcon.Margin = new Thickness(0, 0, IconGap, 0);
-                otherIcon.VerticalAlignment = VerticalAlignment.Center;
-                WidgetView.AttachTooltip(otherIcon, line.OtherTooltip);
-                DockPanel.SetDock(otherIcon, Dock.Left);
-                row.Children.Add(otherIcon);
-            }
-            if (!string.IsNullOrEmpty(line.DisplayTitle))
-            {
-                var label = Ui.T(line.DisplayTitle, Theme.MutedBrush, 11, wrap: TextWrapping.NoWrap);
-                label.MaxWidth = 58;
-                label.TextTrimming = TextTrimming.CharacterEllipsis;
-                label.Margin = new Thickness(0, 0, IconGap, 0);
-                label.VerticalAlignment = VerticalAlignment.Center;
-                WidgetView.AttachTooltip(label, barTip);
-                DockPanel.SetDock(label, Dock.Left);
-                row.Children.Add(label);
+                var otherIcon = line.IsOtherPool ? ServiceLogos.OtherModelsIcon(IconSize) : null;
+                var otherSlot = MakeRailSlot(otherIcon, line.OtherTooltip);
+                DockPanel.SetDock(otherSlot, Dock.Left);
+                row.Children.Add(otherSlot);
             }
 
             var bar = Ui.UsageBar(
@@ -142,7 +133,17 @@ internal sealed class TrayGlanceWindow : Window
             };
             WidgetView.AttachTooltip(barHit, barTip);
             row.Children.Add(barHit);
-            _body.Children.Add(row);
+            container.Children.Add(row);
+
+            if (!string.IsNullOrEmpty(line.DisplayTitle))
+            {
+                var label = Ui.T(line.DisplayTitle, Theme.MutedBrush, 10, wrap: TextWrapping.NoWrap);
+                label.TextTrimming = TextTrimming.CharacterEllipsis;
+                label.Margin = new Thickness(barStart, 0, 0, 0);
+                WidgetView.AttachTooltip(label, barTip);
+                container.Children.Add(label);
+            }
+            _body.Children.Add(container);
         }
         if (_body.Children.Count > 0 && _body.Children[^1] is FrameworkElement last)
             last.Margin = new Thickness(last.Margin.Left, last.Margin.Top, last.Margin.Right, 0);

@@ -18,8 +18,7 @@ internal static class WidgetView
     private const double IconSize = 18;
     private const double IconGap = 5;
     private const double RailStep = IconSize + IconGap; // 23 DIP
-    private const double BarStart = RailStep * 2;       // 46 DIP
-    private const double Indent = 8;
+    private const double PercentWidth = 36;
 
     internal static void AttachTooltip(FrameworkElement target, string? text)
     {
@@ -43,6 +42,8 @@ internal static class WidgetView
 
     public static void Render(Panel target, IReadOnlyList<WidgetRow> rows, long nowMs, bool inlineSlack, Action<ProviderId> onSignIn)
     {
+        var hasAnyOther = rows.Any(r => r is WidgetRow.Meter { IsOtherPool: true });
+        var barStart = hasAnyOther ? RailStep * 3 : RailStep * 2;
         for (var index = 0; index < rows.Count; index++)
         {
             var row = rows[index];
@@ -50,8 +51,8 @@ internal static class WidgetView
             var element = row switch
             {
                 WidgetRow.Heading h => Heading(h, index),
-                WidgetRow.Meter m => MeterRow(m, prev),
-                WidgetRow.Reset r => ResetCaption(r, nowMs),
+                WidgetRow.Meter m => MeterRow(m, prev, hasAnyOther, barStart),
+                WidgetRow.Reset r => ResetCaption(r, nowMs, barStart),
                 WidgetRow.SignIn s => SignInRow(s, onSignIn),
                 WidgetRow.Message m => Ui.T(m.Text, Theme.MutedBrush, 12),
                 _ => null
@@ -123,18 +124,18 @@ internal static class WidgetView
         };
     }
 
-    private static FrameworkElement MeterRow(WidgetRow.Meter row, WidgetRow? prev)
+    private static FrameworkElement MeterRow(WidgetRow.Meter row, WidgetRow? prev, bool hasAnyOther, double barStart)
     {
         var meter = row.Value;
         var col = new StackPanel();
         var extraTop = prev is not null and not WidgetRow.Heading && row.StatusFirst && row.ShowStatusIcon ? 4 : 0;
-        if (row.Indented || extraTop > 0)
-            col.Margin = new Thickness(row.Indented ? Indent : 0, extraTop, 0, 0);
+        if (extraTop > 0)
+            col.Margin = new Thickness(0, extraTop, 0, 0);
 
         var line = new DockPanel { LastChildFill = true };
 
         var pct = Ui.T((row.Stale ? "~" : "") + $"{meter.DisplayUsedPercent}%", row.Stale ? Theme.AmberBrush : Theme.TextBrush, 12, wrap: TextWrapping.NoWrap);
-        pct.MinWidth = 32;
+        pct.Width = PercentWidth;
         pct.TextAlignment = TextAlignment.Right;
         pct.Margin = new Thickness(IconGap, 0, 0, 0);
         pct.VerticalAlignment = VerticalAlignment.Center;
@@ -159,25 +160,12 @@ internal static class WidgetView
         DockPanel.SetDock(innerSlot, Dock.Left);
         line.Children.Add(innerSlot);
 
-        if (row.IsOtherPool && ServiceLogos.OtherModelsIcon(IconSize) is { } otherIcon)
+        if (hasAnyOther)
         {
-            otherIcon.Margin = new Thickness(0, 0, IconGap, 0);
-            otherIcon.VerticalAlignment = VerticalAlignment.Center;
-            AttachTooltip(otherIcon, row.OtherTooltip);
-            DockPanel.SetDock(otherIcon, Dock.Left);
-            line.Children.Add(otherIcon);
-        }
-
-        if (!string.IsNullOrEmpty(row.Title))
-        {
-            var title = Ui.T(row.Title, Theme.TextBrush, 12, wrap: TextWrapping.NoWrap);
-            title.MaxWidth = 64;
-            title.TextTrimming = TextTrimming.CharacterEllipsis;
-            title.Margin = new Thickness(0, 0, IconGap, 0);
-            title.VerticalAlignment = VerticalAlignment.Center;
-            AttachTooltip(title, row.BarTooltip);
-            DockPanel.SetDock(title, Dock.Left);
-            line.Children.Add(title);
+            var otherIcon = row.IsOtherPool ? ServiceLogos.OtherModelsIcon(IconSize) : null;
+            var otherSlot = MakeRailSlot(otherIcon, row.OtherTooltip);
+            DockPanel.SetDock(otherSlot, Dock.Left);
+            line.Children.Add(otherSlot);
         }
 
         var used = meter.UsedPercent ?? meter.DisplayUsedPercent ?? 0.0;
@@ -196,10 +184,19 @@ internal static class WidgetView
         line.Children.Add(barHitBox);
         col.Children.Add(line);
 
+        if (!string.IsNullOrEmpty(row.Title))
+        {
+            var title = Ui.T(row.Title, Theme.MutedBrush, 10.5, wrap: TextWrapping.NoWrap);
+            title.TextTrimming = TextTrimming.CharacterEllipsis;
+            title.Margin = new Thickness(barStart, 1, 0, 0);
+            AttachTooltip(title, row.BarTooltip);
+            col.Children.Add(title);
+        }
+
         if (row.SlackMs is { } slackValue)
         {
             var slack = SlackLabel(slackValue, row.WindowsNeeded);
-            slack.Margin = new Thickness(BarStart, 1, 0, 0);
+            slack.Margin = new Thickness(barStart, 1, 0, 0);
             col.Children.Add(slack);
         }
 
@@ -220,7 +217,7 @@ internal static class WidgetView
     /// countdown (urgency color, bold unless more than two days out, larger when imminent, <c>due</c>
     /// once passed), then a dim <c>·</c> and any manual-reset credits, trimmed first if space is short.
     /// </summary>
-    private static FrameworkElement ResetCaption(WidgetRow.Reset row, long nowMs)
+    private static FrameworkElement ResetCaption(WidgetRow.Reset row, long nowMs, double barStart)
     {
         var urgency = ResetEmphasis.Of(row.At, nowMs);
         var tb = new TextBlock
@@ -228,7 +225,7 @@ internal static class WidgetView
             TextWrapping = TextWrapping.NoWrap,
             TextTrimming = TextTrimming.CharacterEllipsis,
             FontFamily = new FontFamily("Segoe UI"),
-            Margin = new Thickness(row.Indented ? BarStart + Indent : BarStart, 0, 0, 0)
+            Margin = new Thickness(barStart, 0, 0, 0)
         };
         tb.Inlines.Add(new Run(row.Title) { Foreground = Theme.MutedBrush, FontSize = 11 });
         tb.Inlines.Add(Delimiter());
