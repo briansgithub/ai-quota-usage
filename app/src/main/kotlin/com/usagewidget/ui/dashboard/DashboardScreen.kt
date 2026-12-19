@@ -484,13 +484,15 @@ private fun WidgetPreview(
         Text("Quota used", color = WidgetMuted, fontSize = 12.sp)
         Spacer(Modifier.height(6.dp))
         val hasAnyOther = rows.any { it is WidgetRow.Meter && it.isOtherPool }
-        val barStartDp = if (hasAnyOther) 69.dp else 46.dp
+        val grouped = rows.any { (it is WidgetRow.Meter && it.statusFirst) || (it is WidgetRow.Heading && it.software && it.statusFirst) }
+        val barStartDp = ((if (grouped) 12 else 35) + (if (hasAnyOther) 23 else 0)).dp
         rows.forEachIndexed { index, row ->
+            val prev = rows.getOrNull(index - 1)
             when (row) {
                 is WidgetRow.Heading -> {
                     val topPad = when {
-                        row.software -> 2.dp
-                        index > 0 -> 14.dp
+                        !row.software -> if (index > 0) 14.dp else 2.dp
+                        prev != null && prev !is WidgetRow.Heading -> 3.dp
                         else -> 2.dp
                     }
                     Row(
@@ -504,11 +506,14 @@ private fun WidgetPreview(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         row.section?.let { section ->
-                            Image(
-                                painter = painterResource(NotificationIcons.brandDrawable(section)),
-                                contentDescription = section.title,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            val tip = brandTooltip(section)
+                            PreviewHelpTip(tip) {
+                                Image(
+                                    painter = painterResource(NotificationIcons.brandDrawable(section)),
+                                    contentDescription = tip,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                             if (row.title.isNotEmpty()) Spacer(Modifier.width(6.dp))
                         }
                         if (row.title.isNotEmpty()) {
@@ -521,11 +526,7 @@ private fun WidgetPreview(
                         }
                     }
                 }
-                is WidgetRow.Meter -> {
-                    val prev = rows.getOrNull(index - 1)
-                    val extraTop = prev != null && prev !is WidgetRow.Heading && row.statusFirst && row.showStatusIcon
-                    PreviewMeter(row, hasAnyOther, barStartDp, extraTop)
-                }
+                is WidgetRow.Meter -> PreviewMeter(row, hasAnyOther, barStartDp)
                 is WidgetRow.Reset -> PreviewReset(row, clock.longValue, barStartDp)
                 is WidgetRow.SignIn -> Text(
                     if (row.withSuffix) "${row.title} · Sign in" else row.title,
@@ -536,7 +537,7 @@ private fun WidgetPreview(
                 )
                 is WidgetRow.Message -> Text(row.text, color = WidgetMuted, fontSize = 12.sp)
             }
-            Spacer(Modifier.height(if (row is WidgetRow.Meter) 4.dp else 5.dp))
+            Spacer(Modifier.height(if (row is WidgetRow.Heading && row.software) 2.dp else if (row is WidgetRow.Meter) 4.dp else 5.dp))
         }
     }
 }
@@ -573,45 +574,32 @@ private fun PreviewHelpTip(
 private fun PreviewMeter(
     row: WidgetRow.Meter,
     hasAnyOther: Boolean,
-    barStartDp: androidx.compose.ui.unit.Dp,
-    extraTop: Boolean = false
+    barStartDp: androidx.compose.ui.unit.Dp
 ) {
-    val brandRes = if (row.showBrandIcon) NotificationIcons.brandDrawable(row.section) else null
-    val statusRes = if (row.showStatusIcon) NotificationIcons.statusDrawable(row.statusIcon) else null
-    val outerRes = if (row.statusFirst) statusRes else brandRes
-    val innerRes = if (row.statusFirst) brandRes else statusRes
-    val outerTip = if (row.statusFirst) statusIconTooltip(row.statusIcon) else brandTooltip(row.section)
-    val innerTip = if (row.statusFirst) brandTooltip(row.section) else statusIconTooltip(row.statusIcon)
+    val rootStart = 12.dp
+    val metaStart = barStartDp - rootStart
 
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(top = if (extraTop) 4.dp else 0.dp)
+            .padding(start = rootStart)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (outerRes != null) {
-                PreviewHelpTip(outerTip) {
-                    Image(
-                        painter = painterResource(outerRes),
-                        contentDescription = outerTip,
-                        modifier = Modifier.size(18.dp)
-                    )
+            if (!row.statusFirst) {
+                val statusRes = if (row.showStatusIcon) NotificationIcons.statusDrawable(row.statusIcon) else null
+                if (statusRes != null) {
+                    val tip = statusIconTooltip(row.statusIcon)
+                    PreviewHelpTip(tip) {
+                        Image(
+                            painter = painterResource(statusRes),
+                            contentDescription = tip,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(5.dp))
+                } else {
+                    Spacer(Modifier.width(23.dp))
                 }
-                Spacer(Modifier.width(5.dp))
-            } else {
-                Spacer(Modifier.width(23.dp))
-            }
-            if (innerRes != null) {
-                PreviewHelpTip(innerTip) {
-                    Image(
-                        painter = painterResource(innerRes),
-                        contentDescription = innerTip,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                Spacer(Modifier.width(5.dp))
-            } else {
-                Spacer(Modifier.width(23.dp))
             }
             if (row.isOtherPool) {
                 PreviewHelpTip(row.otherTooltip) {
@@ -661,7 +649,7 @@ private fun PreviewMeter(
                 fontSize = 10.5.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = barStartDp, top = 1.dp)
+                modifier = Modifier.padding(start = metaStart, top = 1.dp)
             )
         }
         row.slackMs?.let { slack ->
@@ -674,7 +662,7 @@ private fun PreviewMeter(
                 PacingPlanner.formatSlackWithWindows(slack, row.windowsNeeded),
                 color = color,
                 fontSize = 11.sp,
-                modifier = Modifier.padding(start = barStartDp, top = 1.dp)
+                modifier = Modifier.padding(start = metaStart, top = 1.dp)
             )
         }
     }
@@ -707,7 +695,8 @@ private fun PreviewReset(row: WidgetRow.Reset, now: Long, barStartDp: androidx.c
             }
         },
         maxLines = 1,
-        modifier = Modifier.padding(start = barStartDp)
+        textAlign = TextAlign.End,
+        modifier = Modifier.fillMaxWidth().padding(start = barStartDp)
     )
 }
 

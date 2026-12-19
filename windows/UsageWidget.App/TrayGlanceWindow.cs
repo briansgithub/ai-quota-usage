@@ -58,7 +58,8 @@ internal sealed class TrayGlanceWindow : Window
             return;
         }
         var hasAnyOther = model.Lines.Any(l => l.IsOtherPool);
-        var barStart = hasAnyOther ? RailStep * 3 : RailStep * 2;
+        var grouped = model.Lines.Any(l => l.StatusFirst);
+        var barStart = (grouped ? 10.0 : 30.0) + (hasAnyOther ? RailStep : 0);
         string? currentGroup = null;
         for (var i = 0; i < model.Lines.Count; i++)
         {
@@ -71,11 +72,29 @@ internal sealed class TrayGlanceWindow : Window
                 _body.Children.Add(heading);
                 currentGroup = line.GroupTitle;
             }
-            var extraTop = !newGroup && i > 0 && line.StatusFirst && line.ShowStatusIcon ? 4 : 0;
+            if (line.ShowBrandIcon)
+            {
+                var brandTop = !newGroup && i > 0 ? 3 : 0;
+                var brandRow = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Margin = new Thickness(0, brandTop, 0, 2)
+                };
+                if (ServiceLogos.BrandIcon(line.Section, IconSize) is { } brandIcon)
+                {
+                    brandIcon.VerticalAlignment = VerticalAlignment.Center;
+                    WidgetView.AttachTooltip(brandIcon, WidgetRows.BrandTooltip(line.Section));
+                    brandRow.Children.Add(brandIcon);
+                }
+                _body.Children.Add(brandRow);
+            }
+
+            var rootStart = 10.0;
+            var metaStart = barStart - rootStart;
             var container = new StackPanel
             {
-                Margin = new Thickness(0, extraTop, 0, 4),
-                MinWidth = 224,
+                Margin = new Thickness(rootStart, 0, 0, 4),
+                MinWidth = 224 - rootStart,
                 Background = Brushes.Transparent
             };
             container.MouseEnter += (_, _) => container.Background = RowHoverBrush;
@@ -96,18 +115,13 @@ internal sealed class TrayGlanceWindow : Window
             DockPanel.SetDock(pct, Dock.Right);
             row.Children.Add(pct);
 
-            var brandIcon = line.ShowBrandIcon ? ServiceLogos.BrandIcon(line.Section, IconSize) : null;
-            var statusIcon = line.ShowStatusIcon ? ServiceLogos.StatusIcon(line.StatusIcon, IconSize) : null;
-            var brandTip = WidgetRows.BrandTooltip(line.Section);
-            var statusTip = WidgetRows.StatusIconTooltip(line.StatusIcon);
-
-            var outerSlot = MakeRailSlot(line.StatusFirst ? statusIcon : brandIcon, line.StatusFirst ? statusTip : brandTip);
-            DockPanel.SetDock(outerSlot, Dock.Left);
-            row.Children.Add(outerSlot);
-
-            var innerSlot = MakeRailSlot(line.StatusFirst ? brandIcon : statusIcon, line.StatusFirst ? brandTip : statusTip);
-            DockPanel.SetDock(innerSlot, Dock.Left);
-            row.Children.Add(innerSlot);
+            if (!line.StatusFirst)
+            {
+                var statusIcon = line.ShowStatusIcon ? ServiceLogos.StatusIcon(line.StatusIcon, IconSize) : null;
+                var statusSlot = MakeRailSlot(statusIcon, WidgetRows.StatusIconTooltip(line.StatusIcon));
+                DockPanel.SetDock(statusSlot, Dock.Left);
+                row.Children.Add(statusSlot);
+            }
 
             if (hasAnyOther)
             {
@@ -135,13 +149,34 @@ internal sealed class TrayGlanceWindow : Window
             row.Children.Add(barHit);
             container.Children.Add(row);
 
-            if (!string.IsNullOrEmpty(line.DisplayTitle))
+            var nextLine = i + 1 < model.Lines.Count ? model.Lines[i + 1] : null;
+            var showReset = !string.IsNullOrEmpty(line.ResetHint)
+                && !(nextLine is not null && nextLine.Section == line.Section && nextLine.GroupTitle == line.GroupTitle && nextLine.ResetHint == line.ResetHint);
+            var hasTitle = !string.IsNullOrEmpty(line.DisplayTitle);
+            if (hasTitle || showReset)
             {
-                var label = Ui.T(line.DisplayTitle, Theme.MutedBrush, 10, wrap: TextWrapping.NoWrap);
-                label.TextTrimming = TextTrimming.CharacterEllipsis;
-                label.Margin = new Thickness(barStart, 0, 0, 0);
-                WidgetView.AttachTooltip(label, barTip);
-                container.Children.Add(label);
+                var metaRow = new DockPanel
+                {
+                    LastChildFill = true,
+                    Margin = new Thickness(metaStart, 1, 0, 0)
+                };
+                if (showReset)
+                {
+                    var resetText = Ui.T(line.ResetHint!, Theme.MutedBrush, 10, wrap: TextWrapping.NoWrap);
+                    resetText.TextAlignment = TextAlignment.Right;
+                    resetText.Margin = new Thickness(hasTitle ? 6 : 0, 0, 0, 0);
+                    WidgetView.AttachTooltip(resetText, barTip);
+                    DockPanel.SetDock(resetText, Dock.Right);
+                    metaRow.Children.Add(resetText);
+                }
+                if (hasTitle)
+                {
+                    var label = Ui.T(line.DisplayTitle!, Theme.MutedBrush, 10, wrap: TextWrapping.NoWrap);
+                    label.TextTrimming = TextTrimming.CharacterEllipsis;
+                    WidgetView.AttachTooltip(label, barTip);
+                    metaRow.Children.Add(label);
+                }
+                container.Children.Add(metaRow);
             }
             _body.Children.Add(container);
         }

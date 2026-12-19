@@ -43,12 +43,11 @@ object NotificationIcons {
         SoftwareSectionId.GEMINI_WEB -> R.drawable.brand_gemini
     }
 
-    /** Normalized full-color emoji status icon PNG (stopwatch, 5-o'clock, calendar). */
+    /** Normalized full-color emoji status icon PNG (stopwatch, calendar). */
     @DrawableRes
     internal fun statusDrawable(icon: WidgetStatusIcon): Int? = when (icon) {
         WidgetStatusIcon.NONE -> null
-        WidgetStatusIcon.FIVE_HOUR_ACTIVE -> R.drawable.icon_stopwatch
-        WidgetStatusIcon.FIVE_HOUR_IDLE -> R.drawable.icon_clock5
+        WidgetStatusIcon.FIVE_HOUR -> R.drawable.icon_stopwatch
         WidgetStatusIcon.LONG_CALENDAR -> R.drawable.icon_calendar
     }
 

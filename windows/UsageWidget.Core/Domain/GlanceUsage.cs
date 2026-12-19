@@ -65,22 +65,35 @@ public static class GlanceUsage
         var rows = WidgetRows.For(snapshot, display, rates ?? new PaceRates(), nowMs);
         var lines = new List<GlanceLine>();
         string? groupTitle = null;
+        WidgetRow.Heading? pendingBrand = null;
         foreach (var row in rows)
         {
             if (row is WidgetRow.Heading { Software: false } heading)
+            {
                 groupTitle = heading.Title;
+                pendingBrand = null;
+                continue;
+            }
+            if (row is WidgetRow.Heading { Software: true } brandHeading)
+            {
+                pendingBrand = brandHeading;
+                continue;
+            }
 
             if (row is not WidgetRow.Meter bar || bar.Value.DisplayUsedPercent is not { } used)
                 continue;
 
             var meter = bar.Value;
             var expected = bar.ExpectedUsedPercent;
-            var resetHint = meter.ResetsAtEpochMs is { } resetAt
+            var resetHint = WidgetRows.EffectiveResetAt(meter, nowMs) is { } resetAt
                 ? NyTime.FormatResetDateTime(resetAt, nowMs)
                 : null;
+            var showBrand = pendingBrand is not null;
+            var showStatus = !bar.StatusFirst && bar.ShowStatusIcon;
+            pendingBrand = null;
             lines.Add(new GlanceLine(Label(bar.Section, meter), used, expected, meter.IsCapBar, groupTitle,
                 LimitGrouping.Classify(meter) == LimitKind.Short, resetHint, bar.Section, bar.Title, bar.StatusIcon,
-                bar.StatusFirst, bar.ShowBrandIcon, bar.ShowStatusIcon, bar.IsOtherPool, bar.BarTooltip, bar.OtherTooltip));
+                bar.StatusFirst, showBrand, showStatus, bar.IsOtherPool, bar.BarTooltip, bar.OtherTooltip));
         }
 
         var emptyMessage = display.OnlyUsageRemaining ? "No visible limits" : "No usage data";

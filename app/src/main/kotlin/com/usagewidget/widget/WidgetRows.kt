@@ -41,8 +41,7 @@ internal fun updatedAgoLabel(
 
 internal enum class WidgetStatusIcon {
     NONE,
-    FIVE_HOUR_ACTIVE,
-    FIVE_HOUR_IDLE,
+    FIVE_HOUR,
     LONG_CALENDAR
 }
 
@@ -51,7 +50,10 @@ internal sealed class WidgetRow {
         val title: String,
         val software: Boolean = false,
         val section: SoftwareSectionId? = null,
-        val accessibilityLabel: String? = null
+        val accessibilityLabel: String? = null,
+        val statusIcon: WidgetStatusIcon = WidgetStatusIcon.NONE,
+        val statusFirst: Boolean = false,
+        val showStatusIcon: Boolean = false
     ) : WidgetRow()
     data class Reset(
         val at: Long,
@@ -141,7 +143,7 @@ internal fun widgetRows(
         }
     }.toMap()
     if (groupByLimit) {
-        val creditMeterBySection = visible.associate { it.id to it.creditMeterId() }
+        val creditMeterBySection = visible.associate { it.id to it.creditMeterId(nowMs) }
         val sectionsById = sections.associateBy { it.id }
         for (group in LimitGrouping.group(visible, nowMs, shortLimitsFirst, rates.usableHours)) {
             val groupMeters = group.entries.flatMap { it.meters }
@@ -187,7 +189,7 @@ internal fun widgetRows(
                 pacingByMeter = pacingByMeter,
                 nowMs = nowMs,
                 hours = rates.usableHours,
-                creditMeterId = filtered.creditMeterId()
+                creditMeterId = filtered.creditMeterId(nowMs)
             )
         }
     }
@@ -235,15 +237,15 @@ private fun MutableList<WidgetRow>.addSection(
         }
     } else null
     val headingCredits = credits.takeIf { creditMeterId == null && plan == null }
-    val softwareHeading = meters.any { it.spentShortWindow } ||
-        (meters.isEmpty() && plan != null) || headingCredits != null
+    val softwareHeading = meters.isNotEmpty() || plan != null || headingCredits != null
     if (softwareHeading) {
         add(
             WidgetRow.Heading(
                 title = headingCredits ?: "",
                 software = true,
                 section = section.id,
-                accessibilityLabel = if (headingCredits == null) provider else "$provider $WIDGET_DELIMITER $headingCredits"
+                accessibilityLabel = if (headingCredits == null) provider else "$provider $WIDGET_DELIMITER $headingCredits",
+                statusFirst = groupKind != null
             )
         )
     }
@@ -261,14 +263,11 @@ private fun MutableList<WidgetRow>.addSection(
             return@forEachIndexed
         }
         val isShort = !meter.isCapBar && LimitGrouping.classify(meter) == LimitKind.SHORT
+        val isActiveShort = isShort && LimitGrouping.isShortWindowActive(meter, nowMs)
         val statusIcon = when {
-            isShort -> if (LimitGrouping.isShortWindowActive(meter, nowMs)) {
-                WidgetStatusIcon.FIVE_HOUR_ACTIVE
-            } else {
-                WidgetStatusIcon.FIVE_HOUR_IDLE
-            }
-            groupKind == LimitKind.LONG -> WidgetStatusIcon.LONG_CALENDAR
-            groupKind == null && !meter.isCapBar -> WidgetStatusIcon.LONG_CALENDAR
+            groupKind != null -> WidgetStatusIcon.NONE
+            isShort -> WidgetStatusIcon.FIVE_HOUR
+            !meter.isCapBar -> WidgetStatusIcon.LONG_CALENDAR
             else -> WidgetStatusIcon.NONE
         }
         val otherPool = isOtherPoolMeter(meter.id)
@@ -278,6 +277,7 @@ private fun MutableList<WidgetRow>.addSection(
             else -> name
         }
         val pace = pacingByMeter[meter.id]
+        val effectiveReset = effectiveResetAt(meter, nowMs)
         add(
             WidgetRow.Meter(
                 section.id, meter, displayTitle, section.stale.isStale, softwareHeading,
@@ -287,14 +287,14 @@ private fun MutableList<WidgetRow>.addSection(
                 statusIcon = statusIcon,
                 statusFirst = groupKind != null,
                 isOtherPool = otherPool,
-                barTooltip = buildBarTooltip(section.id, meter, section.stale.isStale, statusIcon, pace),
+                barTooltip = buildBarTooltip(section.id, meter, section.stale.isStale, isShort, isActiveShort, effectiveReset, pace),
                 otherTooltip = if (otherPool) otherPoolTooltip(meter.id) else null
             )
         )
-        val reset = meter.resetsAtEpochMs
         // Put one caption beneath a run of bars with the same reset, in pace order.
-        if (reset != null && reset != meters.getOrNull(index + 1)?.takeUnless { it.spentShortWindow }?.resetsAtEpochMs) {
-            add(WidgetRow.Reset(reset, indented = softwareHeading, credits = creditsForCaption))
+        val nextReset = meters.getOrNull(index + 1)?.takeUnless { it.spentShortWindow }?.let { effectiveResetAt(it, nowMs) }
+        if (effectiveReset != null && effectiveReset != nextReset) {
+            add(WidgetRow.Reset(effectiveReset, indented = softwareHeading, credits = creditsForCaption))
             creditsForCaption = null
         }
     }
@@ -303,9 +303,17 @@ private fun MutableList<WidgetRow>.addSection(
     }
 }
 
-private fun SoftwareSection.creditMeterId(): String? =
+private fun effectiveResetAt(meter: UsageMeter, nowMs: Long): Long? {
+    val reset = meter.resetsAtEpochMs ?: return null
+    if (!meter.isCapBar && LimitGrouping.classify(meter) == LimitKind.SHORT && !LimitGrouping.isShortWindowActive(meter, nowMs)) {
+        return null
+    }
+    return reset
+}
+
+private fun SoftwareSection.creditMeterId(nowMs: Long): String? =
     listOfNotNull(weeklyMeterId(), fiveHourMeterId()).firstOrNull { id ->
-        meters.any { it.id == id && it.resetsAtEpochMs != null }
+        meters.any { it.id == id && effectiveResetAt(it, nowMs) != null }
     }
 
 private fun SoftwareSection.weeklyMeterId(): String? = when (id) {
@@ -380,8 +388,7 @@ internal fun brandTooltip(section: SoftwareSectionId): String = when (section) {
 }
 
 internal fun statusIconTooltip(icon: WidgetStatusIcon): String? = when (icon) {
-    WidgetStatusIcon.FIVE_HOUR_ACTIVE -> "5-hour session active"
-    WidgetStatusIcon.FIVE_HOUR_IDLE -> "5-hour session idle (starts on next prompt)"
+    WidgetStatusIcon.FIVE_HOUR -> "5-hour session"
     WidgetStatusIcon.LONG_CALENDAR -> "Long limit (weekly / monthly)"
     WidgetStatusIcon.NONE -> null
 }
@@ -390,7 +397,9 @@ private fun buildBarTooltip(
     section: SoftwareSectionId,
     meter: UsageMeter,
     stale: Boolean,
-    statusIcon: WidgetStatusIcon,
+    isShort: Boolean,
+    isActiveShort: Boolean,
+    effectiveReset: Long?,
     pace: com.usagewidget.domain.PacingResult?
 ): String {
     val pool = when (meter.id) {
@@ -420,53 +429,69 @@ private fun buildBarTooltip(
     meter.displayUsedPercent?.let { pct ->
         parts += (if (stale) "~" else "") + "$pct% used"
     }
-    when (statusIcon) {
-        WidgetStatusIcon.FIVE_HOUR_ACTIVE -> parts += "Active"
-        WidgetStatusIcon.FIVE_HOUR_IDLE -> parts += "Idle"
-        else -> {}
+    if (isShort) {
+        parts += if (isActiveShort) "Active" else "Idle"
     }
     pace?.let { parts += PacingPlanner.formatSlackWithWindows(it.slackMs, it.windowsNeeded) }
-    meter.resetsAtEpochMs?.let { parts += "Resets ${NyTime.formatResetTime(it)}" }
+    effectiveReset?.let { parts += "Resets ${NyTime.formatResetTime(it)}" }
     return parts.joinToString(" $WIDGET_DELIMITER ")
 }
 
 private fun consolidateIconRails(rows: MutableList<WidgetRow>, groupByLimit: Boolean) {
-    var lastStatus: WidgetStatusIcon? = null
     var lastBrand: SoftwareSectionId? = null
-    for (i in rows.indices) {
+    var pendingHeadingIndex: Int? = null
+    var i = 0
+    while (i < rows.size) {
         when (val row = rows[i]) {
             is WidgetRow.Heading -> {
                 if (!row.software) {
-                    lastStatus = null
                     lastBrand = null
-                } else if (row.section != null) {
-                    lastBrand = row.section
-                    if (!groupByLimit) lastStatus = null
+                    pendingHeadingIndex = null
+                } else {
+                    pendingHeadingIndex = i
+                    if (!groupByLimit) {
+                        lastBrand = row.section
+                    }
                 }
             }
             is WidgetRow.Meter -> {
                 if (groupByLimit) {
-                    val showStatus = row.statusIcon != WidgetStatusIcon.NONE && row.statusIcon != lastStatus
-                    if (showStatus) {
-                        lastStatus = row.statusIcon
-                        lastBrand = null
-                    }
                     val showBrand = row.section != lastBrand
                     lastBrand = row.section
-                    rows[i] = row.copy(statusFirst = true, showStatusIcon = showStatus, showBrandIcon = showBrand)
-                } else {
-                    val showBrand = row.section != lastBrand
-                    if (showBrand) {
-                        lastBrand = row.section
-                        lastStatus = null
+                    val hIdx = pendingHeadingIndex
+                    if (hIdx != null) {
+                        val h = rows[hIdx] as WidgetRow.Heading
+                        if (!showBrand && h.title.isEmpty()) {
+                            rows.removeAt(hIdx)
+                            i--
+                        } else {
+                            rows[hIdx] = h.copy(
+                                statusIcon = WidgetStatusIcon.NONE,
+                                statusFirst = true,
+                                showStatusIcon = false
+                            )
+                        }
+                        pendingHeadingIndex = null
                     }
-                    val showStatus = row.statusIcon != WidgetStatusIcon.NONE && row.statusIcon != lastStatus
-                    if (row.statusIcon != WidgetStatusIcon.NONE) lastStatus = row.statusIcon
-                    rows[i] = row.copy(statusFirst = false, showBrandIcon = showBrand, showStatusIcon = showStatus)
+                    rows[i] = row.copy(statusFirst = true, showStatusIcon = false, showBrandIcon = false)
+                } else {
+                    lastBrand = row.section
+                    pendingHeadingIndex = null
+                    val showStatus = row.statusIcon != WidgetStatusIcon.NONE
+                    rows[i] = row.copy(statusFirst = false, showBrandIcon = false, showStatusIcon = showStatus)
+                }
+            }
+            is WidgetRow.Reset -> {
+                val hIdx = pendingHeadingIndex
+                if (groupByLimit && hIdx != null) {
+                    val h = rows[hIdx] as WidgetRow.Heading
+                    rows[hIdx] = h.copy(statusFirst = true, statusIcon = WidgetStatusIcon.NONE, showStatusIcon = false)
+                    pendingHeadingIndex = null
                 }
             }
             else -> {}
         }
+        i++
     }
 }
 

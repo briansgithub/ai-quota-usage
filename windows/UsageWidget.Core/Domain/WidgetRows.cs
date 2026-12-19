@@ -3,8 +3,7 @@ namespace UsageWidget;
 public enum WidgetStatusIcon
 {
     None,
-    FiveHourActive,
-    FiveHourIdle,
+    FiveHour,
     LongCalendar
 }
 
@@ -13,7 +12,8 @@ public abstract record WidgetRow
 {
     private WidgetRow() { }
 
-    public sealed record Heading(string Title, bool Software = false, SoftwareSectionId? Section = null, string? AccessibilityLabel = null) : WidgetRow;
+    public sealed record Heading(string Title, bool Software = false, SoftwareSectionId? Section = null, string? AccessibilityLabel = null,
+        WidgetStatusIcon StatusIcon = WidgetStatusIcon.None, bool StatusFirst = false, bool ShowStatusIcon = false) : WidgetRow;
 
     /// <summary>
     /// Compact reset caption, e.g. <c>Wed 1 PM · 1d 15h · [1] 12/10</c>: <paramref name="Label"/> (Plan, a spent
@@ -107,7 +107,7 @@ public static class WidgetRows
 
         if (groupByLimit)
         {
-            var creditMeterBySection = visible.ToDictionary(s => s.Id, CreditMeterId);
+            var creditMeterBySection = visible.ToDictionary(s => s.Id, s => CreditMeterId(s, nowMs));
             var sectionsById = sections.ToDictionary(s => s.Id);
             foreach (var group in LimitGrouping.Group(visible, nowMs, shortLimitsFirst, paceRates.Usable))
             {
@@ -146,7 +146,7 @@ public static class WidgetRows
         {
             for (var i = 0; i < sections.Count; i++)
                 AddSection(rows, sections[i], visible[i].MeterList, null, primary: true, groupKind: null, pacingByMeter, nowMs, paceRates.Usable,
-                    CreditMeterId(visible[i]));
+                    CreditMeterId(visible[i], nowMs));
         }
 
         ConsolidateIconRails(rows, groupByLimit);
@@ -198,8 +198,7 @@ public static class WidgetRows
 
     public static string? StatusIconTooltip(WidgetStatusIcon icon) => icon switch
     {
-        WidgetStatusIcon.FiveHourActive => "5-hour session active",
-        WidgetStatusIcon.FiveHourIdle => "5-hour session idle (starts on next prompt)",
+        WidgetStatusIcon.FiveHour => "5-hour session",
         WidgetStatusIcon.LongCalendar => "Long limit (weekly / monthly)",
         _ => null
     };
@@ -208,7 +207,9 @@ public static class WidgetRows
         SoftwareSectionId section,
         UsageMeter meter,
         bool stale,
-        WidgetStatusIcon statusIcon,
+        bool isShort,
+        bool isActiveShort,
+        long? effectiveReset,
         PacingResult? pace)
     {
         var pool = meter.Id switch
@@ -238,53 +239,65 @@ public static class WidgetRows
         var parts = new List<string> { pool };
         if (meter.DisplayUsedPercent is { } pct)
             parts.Add((stale ? "~" : "") + $"{pct}% used");
-        if (statusIcon == WidgetStatusIcon.FiveHourActive) parts.Add("Active");
-        else if (statusIcon == WidgetStatusIcon.FiveHourIdle) parts.Add("Idle");
+        if (isShort)
+            parts.Add(isActiveShort ? "Active" : "Idle");
         if (pace is not null) parts.Add(PacingPlanner.FormatSlackWithWindows(pace.SlackMs, pace.WindowsNeeded));
-        if (meter.ResetsAtEpochMs is { } reset) parts.Add($"Resets {NyTime.FormatResetTime(reset)}");
+        if (effectiveReset is { } reset) parts.Add($"Resets {NyTime.FormatResetTime(reset)}");
         return string.Join($" {Delimiter} ", parts);
     }
 
     private static void ConsolidateIconRails(List<WidgetRow> rows, bool groupByLimit)
     {
-        WidgetStatusIcon? lastStatus = null;
         SoftwareSectionId? lastBrand = null;
+        int? pendingHeadingIndex = null;
         for (var i = 0; i < rows.Count; i++)
         {
             switch (rows[i])
             {
                 case WidgetRow.Heading h when !h.Software:
-                    lastStatus = null;
                     lastBrand = null;
+                    pendingHeadingIndex = null;
                     break;
-                case WidgetRow.Heading { Software: true, Section: { } sec }:
-                    lastBrand = sec;
-                    if (!groupByLimit) lastStatus = null;
+                case WidgetRow.Heading { Software: true } h:
+                    pendingHeadingIndex = i;
+                    if (!groupByLimit)
+                        lastBrand = h.Section;
                     break;
                 case WidgetRow.Meter m:
                     if (groupByLimit)
                     {
-                        var showStatus = m.StatusIcon != WidgetStatusIcon.None && m.StatusIcon != lastStatus;
-                        if (showStatus)
-                        {
-                            lastStatus = m.StatusIcon;
-                            lastBrand = null;
-                        }
                         var showBrand = m.Section != lastBrand;
                         lastBrand = m.Section;
-                        rows[i] = m with { StatusFirst = true, ShowStatusIcon = showStatus, ShowBrandIcon = showBrand };
+                        if (pendingHeadingIndex is { } hIdx)
+                        {
+                            var h = (WidgetRow.Heading)rows[hIdx];
+                            if (!showBrand && h.Title.Length == 0)
+                            {
+                                rows.RemoveAt(hIdx);
+                                i--;
+                            }
+                            else
+                            {
+                                rows[hIdx] = h with { StatusIcon = WidgetStatusIcon.None, StatusFirst = true, ShowStatusIcon = false };
+                            }
+                            pendingHeadingIndex = null;
+                        }
+                        rows[i] = m with { StatusFirst = true, ShowStatusIcon = false, ShowBrandIcon = false };
                     }
                     else
                     {
-                        var showBrand = m.Section != lastBrand;
-                        if (showBrand)
-                        {
-                            lastBrand = m.Section;
-                            lastStatus = null;
-                        }
-                        var showStatus = m.StatusIcon != WidgetStatusIcon.None && m.StatusIcon != lastStatus;
-                        if (m.StatusIcon != WidgetStatusIcon.None) lastStatus = m.StatusIcon;
-                        rows[i] = m with { StatusFirst = false, ShowBrandIcon = showBrand, ShowStatusIcon = showStatus };
+                        lastBrand = m.Section;
+                        pendingHeadingIndex = null;
+                        var showStatus = m.StatusIcon != WidgetStatusIcon.None;
+                        rows[i] = m with { StatusFirst = false, ShowBrandIcon = false, ShowStatusIcon = showStatus };
+                    }
+                    break;
+                case WidgetRow.Reset:
+                    if (groupByLimit && pendingHeadingIndex is { } rIdx)
+                    {
+                        var h = (WidgetRow.Heading)rows[rIdx];
+                        rows[rIdx] = h with { StatusFirst = true, StatusIcon = WidgetStatusIcon.None, ShowStatusIcon = false };
+                        pendingHeadingIndex = null;
                     }
                     break;
             }
@@ -314,14 +327,15 @@ public static class WidgetRows
             plan = at;
         // With no weekly or 5-hour caption (and no plan caption) to carry them, credits go on the heading.
         var headingCredits = creditMeterId is null && plan is null ? credits : null;
-        var softwareHeading = meters.Any(m => m.SpentShortWindow) || (meters.Count == 0 && plan is not null) || headingCredits is not null;
+        var softwareHeading = meters.Count > 0 || plan is not null || headingCredits is not null;
         if (softwareHeading)
         {
             rows.Add(new WidgetRow.Heading(
                 headingCredits ?? "",
                 Software: true,
                 Section: section.Id,
-                AccessibilityLabel: headingCredits is null ? provider : $"{provider} {Delimiter} {headingCredits}"));
+                AccessibilityLabel: headingCredits is null ? provider : $"{provider} {Delimiter} {headingCredits}",
+                StatusFirst: groupKind is not null));
         }
 
         string? creditsForCaption = null;
@@ -339,25 +353,31 @@ public static class WidgetRows
                 continue;
             }
             var isShort = !meter.IsCapBar && LimitGrouping.Classify(meter) == LimitKind.Short;
-            var statusIcon = isShort
-                ? (LimitGrouping.IsShortWindowActive(meter, nowMs) ? WidgetStatusIcon.FiveHourActive : WidgetStatusIcon.FiveHourIdle)
-                : groupKind == LimitKind.Long || (groupKind is null && !meter.IsCapBar)
-                    ? WidgetStatusIcon.LongCalendar
-                    : WidgetStatusIcon.None;
+            var isActiveShort = isShort && LimitGrouping.IsShortWindowActive(meter, nowMs);
+            var statusIcon = groupKind is not null
+                ? WidgetStatusIcon.None
+                : isShort
+                    ? WidgetStatusIcon.FiveHour
+                    : !meter.IsCapBar
+                        ? WidgetStatusIcon.LongCalendar
+                        : WidgetStatusIcon.None;
             var otherPool = IsOtherPoolMeter(meter.Id);
             var displayTitle = otherPool || meter.Id == "cursor.models" ? "" : name;
             pacingByMeter.TryGetValue(meter.Id, out var pace);
+            var effectiveReset = EffectiveResetAt(meter, nowMs);
             rows.Add(new WidgetRow.Meter(section.Id, meter, displayTitle, section.StaleValue.IsStale, softwareHeading,
                 SlackMs: pace?.SlackMs, WindowsNeeded: pace?.WindowsNeeded,
                 ExpectedUsedPercent: meter.IsCapBar ? null : PaceWindows.ExpectedUsedPercent(meter, nowMs, hours),
                 StatusIcon: statusIcon,
                 StatusFirst: groupKind is not null,
                 IsOtherPool: otherPool,
-                BarTooltip: BuildBarTooltip(section.Id, meter, section.StaleValue.IsStale, statusIcon, pace),
+                BarTooltip: BuildBarTooltip(section.Id, meter, section.StaleValue.IsStale, isShort, isActiveShort, effectiveReset, pace),
                 OtherTooltip: otherPool ? OtherPoolTooltip(meter.Id) : null));
             // One caption beneath a run of bars with the same reset, in pace order.
-            var next = index + 1 < meters.Count && !meters[index + 1].SpentShortWindow ? meters[index + 1].ResetsAtEpochMs : null;
-            if (meter.ResetsAtEpochMs is { } reset && reset != next)
+            var next = index + 1 < meters.Count && !meters[index + 1].SpentShortWindow
+                ? EffectiveResetAt(meters[index + 1], nowMs)
+                : null;
+            if (effectiveReset is { } reset && reset != next)
             {
                 rows.Add(new WidgetRow.Reset(reset, Indented: softwareHeading, Credits: creditsForCaption));
                 creditsForCaption = null;
@@ -367,10 +387,18 @@ public static class WidgetRows
             rows.Add(new WidgetRow.Reset(planAt, Label: "Plan", Indented: softwareHeading, Credits: creditMeterId is null ? credits : null));
     }
 
+    public static long? EffectiveResetAt(UsageMeter meter, long nowMs)
+    {
+        if (meter.ResetsAtEpochMs is not { } reset) return null;
+        if (!meter.IsCapBar && LimitGrouping.Classify(meter) == LimitKind.Short && !LimitGrouping.IsShortWindowActive(meter, nowMs))
+            return null;
+        return reset;
+    }
+
     /// <summary>The weekly bar (else the 5-hour bar) whose reset caption carries the manual-reset credits.</summary>
-    private static string? CreditMeterId(SoftwareSection section) =>
+    private static string? CreditMeterId(SoftwareSection section, long nowMs) =>
         new[] { WeeklyMeterId(section.Id), FiveHourMeterId(section.Id) }
-            .FirstOrDefault(id => id is not null && section.MeterList.Any(m => m.Id == id && m.ResetsAtEpochMs is not null));
+            .FirstOrDefault(id => id is not null && section.MeterList.Any(m => m.Id == id && EffectiveResetAt(m, nowMs) is not null));
 
     private static string? WeeklyMeterId(SoftwareSectionId id) => id switch
     {

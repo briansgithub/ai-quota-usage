@@ -43,31 +43,35 @@ internal static class WidgetView
     public static void Render(Panel target, IReadOnlyList<WidgetRow> rows, long nowMs, bool inlineSlack, Action<ProviderId> onSignIn)
     {
         var hasAnyOther = rows.Any(r => r is WidgetRow.Meter { IsOtherPool: true });
-        var barStart = hasAnyOther ? RailStep * 3 : RailStep * 2;
+        var grouped = rows.Any(r => r is WidgetRow.Meter { StatusFirst: true } or WidgetRow.Heading { Software: true, StatusFirst: true });
+        var barStart = (grouped ? 12.0 : 35.0) + (hasAnyOther ? RailStep : 0);
         for (var index = 0; index < rows.Count; index++)
         {
             var row = rows[index];
             var prev = index > 0 ? rows[index - 1] : null;
             var element = row switch
             {
-                WidgetRow.Heading h => Heading(h, index),
-                WidgetRow.Meter m => MeterRow(m, prev, hasAnyOther, barStart),
+                WidgetRow.Heading h => Heading(h, index, prev),
+                WidgetRow.Meter m => MeterRow(m, hasAnyOther, barStart),
                 WidgetRow.Reset r => ResetCaption(r, nowMs, barStart),
                 WidgetRow.SignIn s => SignInRow(s, onSignIn),
                 WidgetRow.Message m => Ui.T(m.Text, Theme.MutedBrush, 12),
                 _ => null
             };
             if (element is null) continue;
-            element.Margin = new Thickness(element.Margin.Left, element.Margin.Top, element.Margin.Right, row is WidgetRow.Meter ? 4 : 5);
+            var bottom = row is WidgetRow.Heading { Software: true } ? 2 : row is WidgetRow.Meter ? 4 : 5;
+            element.Margin = new Thickness(element.Margin.Left, element.Margin.Top, element.Margin.Right, bottom);
             target.Children.Add(element);
         }
         if (target.Children.Count > 0 && target.Children[^1] is FrameworkElement last)
             last.Margin = new Thickness(last.Margin.Left, last.Margin.Top, last.Margin.Right, 0);
     }
 
-    private static FrameworkElement Heading(WidgetRow.Heading h, int index)
+    private static FrameworkElement Heading(WidgetRow.Heading h, int index, WidgetRow? prev)
     {
-        var top = h.Software ? 2 : index > 0 ? 14 : 2;
+        var top = !h.Software ? (index > 0 ? 14 : 2)
+            : prev is not null and not WidgetRow.Heading ? 3
+            : 2;
         var label = h.AccessibilityLabel ?? h.Title;
         FrameworkElement element;
         if (h.Section is { } section)
@@ -124,13 +128,12 @@ internal static class WidgetView
         };
     }
 
-    private static FrameworkElement MeterRow(WidgetRow.Meter row, WidgetRow? prev, bool hasAnyOther, double barStart)
+    private static FrameworkElement MeterRow(WidgetRow.Meter row, bool hasAnyOther, double barStart)
     {
         var meter = row.Value;
-        var col = new StackPanel();
-        var extraTop = prev is not null and not WidgetRow.Heading && row.StatusFirst && row.ShowStatusIcon ? 4 : 0;
-        if (extraTop > 0)
-            col.Margin = new Thickness(0, extraTop, 0, 0);
+        var rootStart = 12.0;
+        var metaStart = barStart - rootStart;
+        var col = new StackPanel { Margin = new Thickness(rootStart, 0, 0, 0) };
 
         var line = new DockPanel { LastChildFill = true };
 
@@ -143,22 +146,13 @@ internal static class WidgetView
         DockPanel.SetDock(pct, Dock.Right);
         line.Children.Add(pct);
 
-        var brandIcon = row.ShowBrandIcon ? ServiceLogos.BrandIcon(row.Section, IconSize) : null;
-        var statusIcon = row.ShowStatusIcon ? ServiceLogos.StatusIcon(row.StatusIcon, IconSize) : null;
-        var brandTip = WidgetRows.BrandTooltip(row.Section);
-        var statusTip = WidgetRows.StatusIconTooltip(row.StatusIcon);
-
-        var outerSlot = row.StatusFirst
-            ? MakeRailSlot(statusIcon, statusTip)
-            : MakeRailSlot(brandIcon, brandTip);
-        DockPanel.SetDock(outerSlot, Dock.Left);
-        line.Children.Add(outerSlot);
-
-        var innerSlot = row.StatusFirst
-            ? MakeRailSlot(brandIcon, brandTip)
-            : MakeRailSlot(statusIcon, statusTip);
-        DockPanel.SetDock(innerSlot, Dock.Left);
-        line.Children.Add(innerSlot);
+        if (!row.StatusFirst)
+        {
+            var statusIcon = row.ShowStatusIcon ? ServiceLogos.StatusIcon(row.StatusIcon, IconSize) : null;
+            var statusSlot = MakeRailSlot(statusIcon, WidgetRows.StatusIconTooltip(row.StatusIcon));
+            DockPanel.SetDock(statusSlot, Dock.Left);
+            line.Children.Add(statusSlot);
+        }
 
         if (hasAnyOther)
         {
@@ -188,7 +182,7 @@ internal static class WidgetView
         {
             var title = Ui.T(row.Title, Theme.MutedBrush, 10.5, wrap: TextWrapping.NoWrap);
             title.TextTrimming = TextTrimming.CharacterEllipsis;
-            title.Margin = new Thickness(barStart, 1, 0, 0);
+            title.Margin = new Thickness(metaStart, 1, 0, 0);
             AttachTooltip(title, row.BarTooltip);
             col.Children.Add(title);
         }
@@ -196,7 +190,7 @@ internal static class WidgetView
         if (row.SlackMs is { } slackValue)
         {
             var slack = SlackLabel(slackValue, row.WindowsNeeded);
-            slack.Margin = new Thickness(barStart, 1, 0, 0);
+            slack.Margin = new Thickness(metaStart, 1, 0, 0);
             col.Children.Add(slack);
         }
 
@@ -224,6 +218,8 @@ internal static class WidgetView
         {
             TextWrapping = TextWrapping.NoWrap,
             TextTrimming = TextTrimming.CharacterEllipsis,
+            TextAlignment = TextAlignment.Right,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             FontFamily = new FontFamily("Segoe UI"),
             Margin = new Thickness(barStart, 0, 0, 0)
         };

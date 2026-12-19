@@ -28,8 +28,7 @@ internal static class ServiceLogos
 
     private static string StatusResourceName(WidgetStatusIcon icon) => icon switch
     {
-        WidgetStatusIcon.FiveHourActive => "icon_stopwatch.png",
-        WidgetStatusIcon.FiveHourIdle => "icon_clock5.png",
+        WidgetStatusIcon.FiveHour => "icon_stopwatch.png",
         WidgetStatusIcon.LongCalendar => "icon_calendar.png",
         _ => ""
     };

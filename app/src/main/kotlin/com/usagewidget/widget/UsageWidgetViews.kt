@@ -78,12 +78,13 @@ object UsageWidgetViews {
         views.setPendingIntentTemplate(R.id.usage_list, rowTemplate(context))
 
         val hasAnyOther = rows.any { it is WidgetRow.Meter && it.isOtherPool }
+        val grouped = rows.any { (it is WidgetRow.Meter && it.statusFirst) || (it is WidgetRow.Heading && it.software && it.statusFirst) }
         val items = RemoteViews.RemoteCollectionItems.Builder()
             .setHasStableIds(true)
             .setViewTypeCount(VIEW_TYPE_COUNT)
         rows.forEachIndexed { index, row ->
             val prev = rows.getOrNull(index - 1)
-            items.addItem(row.stableId(index), rowViews(context, index, row, prev, hasAnyOther, nowMs, widthDp, compact, density))
+            items.addItem(row.stableId(index), rowViews(context, index, row, prev, hasAnyOther, grouped, nowMs, widthDp, compact, density))
         }
         views.setRemoteAdapter(R.id.usage_list, items.build())
         return views
@@ -95,22 +96,24 @@ object UsageWidgetViews {
         row: WidgetRow,
         prev: WidgetRow?,
         hasAnyOther: Boolean,
+        grouped: Boolean,
         nowMs: Long,
         widthDp: Int,
         compact: Boolean,
         density: Float
     ): RemoteViews {
         val bottom = ((if (row is WidgetRow.Meter || compact) 4 else 5) * density).toInt()
-        val barStartDp = if (hasAnyOther) 69 else 46
+        val barStartDp = (if (grouped) 12 else 35) + (if (hasAnyOther) 23 else 0)
         val resetStart = (barStartDp * density).toInt()
         val pkg = context.packageName
         return when (row) {
             is WidgetRow.Heading -> RemoteViews(pkg, R.layout.widget_usage_heading).apply {
                 val topDp = when {
-                    row.software -> 2
-                    index > 0 -> 14
+                    !row.software -> if (index > 0) 14 else 2
+                    prev != null && prev !is WidgetRow.Heading -> 3
                     else -> 2
                 }
+                setViewVisibility(R.id.heading_status_icon, View.GONE)
                 if (row.section != null) {
                     setViewVisibility(R.id.heading_logo, View.VISIBLE)
                     setImageViewResource(R.id.heading_logo, NotificationIcons.brandDrawable(row.section))
@@ -122,12 +125,12 @@ object UsageWidgetViews {
                 setTextViewText(R.id.heading_text, row.title)
                 setTextViewTextSize(R.id.heading_text, TypedValue.COMPLEX_UNIT_SP, if (row.software) 12f else 14f)
                 setContentDescription(R.id.heading_root, row.accessibilityLabel ?: row.title)
-                setViewPadding(R.id.heading_root, 0, (topDp * density).toInt(), 0, bottom)
+                val headingBottom = if (row.software) (2 * density).toInt() else bottom
+                setViewPadding(R.id.heading_root, 0, (topDp * density).toInt(), 0, headingBottom)
                 setOnClickFillInIntent(R.id.heading_root, Intent())
             }
             is WidgetRow.Meter -> meterViews(context, row, hasAnyOther, barStartDp, nowMs, widthDp, density).apply {
-                val topDp = if (prev != null && prev !is WidgetRow.Heading && row.statusFirst && row.showStatusIcon) 4 else 0
-                setViewPadding(R.id.meter_root, 0, (topDp * density).toInt(), 0, bottom)
+                setViewPadding(R.id.meter_root, (12 * density).toInt(), 0, 0, bottom)
                 setOnClickFillInIntent(R.id.meter_root, Intent())
             }
             is WidgetRow.Reset -> ResetCountdown.remoteViews(context, row).apply {
@@ -162,29 +165,20 @@ object UsageWidgetViews {
         density: Float
     ): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_usage_meter)
-        val brandRes = if (row.showBrandIcon) NotificationIcons.brandDrawable(row.section) else null
-        val statusRes = if (row.showStatusIcon) NotificationIcons.statusDrawable(row.statusIcon) else null
-        val outerRes = if (row.statusFirst) statusRes else brandRes
-        val innerRes = if (row.statusFirst) brandRes else statusRes
-        val outerDesc = if (row.statusFirst) statusIconTooltip(row.statusIcon) else brandTooltip(row.section)
-        val innerDesc = if (row.statusFirst) brandTooltip(row.section) else statusIconTooltip(row.statusIcon)
+        views.setViewVisibility(R.id.meter_rail_inner, View.GONE)
 
-        if (outerRes != null) {
-            views.setViewVisibility(R.id.meter_rail_outer, View.VISIBLE)
-            views.setImageViewResource(R.id.meter_rail_outer, outerRes)
-            views.setContentDescription(R.id.meter_rail_outer, outerDesc)
+        if (!row.statusFirst) {
+            val statusRes = if (row.showStatusIcon) NotificationIcons.statusDrawable(row.statusIcon) else null
+            if (statusRes != null) {
+                views.setViewVisibility(R.id.meter_rail_outer, View.VISIBLE)
+                views.setImageViewResource(R.id.meter_rail_outer, statusRes)
+                views.setContentDescription(R.id.meter_rail_outer, statusIconTooltip(row.statusIcon))
+            } else {
+                views.setViewVisibility(R.id.meter_rail_outer, View.INVISIBLE)
+                views.setContentDescription(R.id.meter_rail_outer, null)
+            }
         } else {
-            views.setViewVisibility(R.id.meter_rail_outer, View.INVISIBLE)
-            views.setContentDescription(R.id.meter_rail_outer, null)
-        }
-
-        if (innerRes != null) {
-            views.setViewVisibility(R.id.meter_rail_inner, View.VISIBLE)
-            views.setImageViewResource(R.id.meter_rail_inner, innerRes)
-            views.setContentDescription(R.id.meter_rail_inner, innerDesc)
-        } else {
-            views.setViewVisibility(R.id.meter_rail_inner, View.INVISIBLE)
-            views.setContentDescription(R.id.meter_rail_inner, null)
+            views.setViewVisibility(R.id.meter_rail_outer, View.GONE)
         }
 
         if (row.isOtherPool) {
@@ -198,7 +192,7 @@ object UsageWidgetViews {
             views.setViewVisibility(R.id.meter_other_icon, View.GONE)
         }
 
-        val metaStartPx = (barStartDp * density).toInt()
+        val metaStartPx = ((barStartDp - 12) * density).toInt()
         if (row.title.isNotEmpty()) {
             views.setViewVisibility(R.id.meter_title, View.VISIBLE)
             views.setViewPadding(R.id.meter_title, metaStartPx, (1 * density).toInt(), 0, 0)
