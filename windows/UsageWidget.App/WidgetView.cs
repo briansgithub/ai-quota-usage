@@ -20,21 +20,29 @@ internal static class WidgetView
     private const double RailStep = IconSize + IconGap; // 23 DIP
     private const double PercentWidth = 36;
 
+    private static bool _tooltipStyleRegistered;
+
+    private static void EnsureTooltipStyle()
+    {
+        if (_tooltipStyleRegistered || Application.Current is not { } app) return;
+        _tooltipStyleRegistered = true;
+        var style = new Style(typeof(ToolTip));
+        style.Setters.Add(new Setter(Control.BackgroundProperty, Theme.ChromeBrush));
+        style.Setters.Add(new Setter(Control.BorderBrushProperty, Theme.OutlineBrush));
+        style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1)));
+        style.Setters.Add(new Setter(Control.ForegroundProperty, Theme.TextBrush));
+        style.Setters.Add(new Setter(Control.FontFamilyProperty, new FontFamily("Segoe UI")));
+        style.Setters.Add(new Setter(Control.FontSizeProperty, 11.0));
+        style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(6, 3, 6, 3)));
+        style.Setters.Add(new Setter(UIElement.IsHitTestVisibleProperty, false));
+        app.Resources[typeof(ToolTip)] = style;
+    }
+
     internal static void AttachTooltip(FrameworkElement target, string? text)
     {
         if (string.IsNullOrWhiteSpace(text)) return;
-        target.ToolTip = new ToolTip
-        {
-            Content = text,
-            Background = Theme.ChromeBrush,
-            BorderBrush = Theme.OutlineBrush,
-            BorderThickness = new Thickness(1),
-            Foreground = Theme.TextBrush,
-            FontFamily = new FontFamily("Segoe UI"),
-            FontSize = 11,
-            Padding = new Thickness(6, 3, 6, 3),
-            IsHitTestVisible = false
-        };
+        EnsureTooltipStyle();
+        target.ToolTip = text;
         ToolTipService.SetInitialShowDelay(target, 150);
         ToolTipService.SetBetweenShowDelay(target, 0);
         ToolTipService.SetShowDuration(target, 30_000);
