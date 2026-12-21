@@ -147,6 +147,21 @@ class AppSettings private constructor(context: Context) {
             publishAlerts()
         }
 
+    val mutedAlertSections: Set<com.usagewidget.domain.SoftwareSectionId>
+        get() = prefs.getStringSet(KEY_MUTED_ALERT_SECTIONS, emptySet())
+            ?.mapNotNull { wire -> runCatching { com.usagewidget.domain.SoftwareSectionId.fromWire(wire) }.getOrNull() }
+            ?.toSet()
+            .orEmpty()
+
+    fun setSectionAlertsEnabled(section: com.usagewidget.domain.SoftwareSectionId, enabled: Boolean) {
+        val current = mutedAlertSections
+        val next = if (enabled) current - section else current + section
+        if (next == current) return
+        prefs.edit().putStringSet(KEY_MUTED_ALERT_SECTIONS, next.map { it.wireName }.toSet()).apply()
+        publishAlerts()
+        publishQuota()
+    }
+
     var quietHoursEnabled: Boolean
         get() = prefs.getBoolean(KEY_QUIET, false)
         set(value) {
@@ -392,7 +407,8 @@ class AppSettings private constructor(context: Context) {
         quietHoursEndHour = quietHoursEndHour,
         notifyGlobalResets = notifyGlobalResets,
         notifyNewManualResets = notifyNewManualResets,
-        excludeOvernightHours = excludeOvernightHours
+        excludeOvernightHours = excludeOvernightHours,
+        mutedAlertSections = mutedAlertSections
     )
 
     private fun readQuotaPreferences(): QuotaThresholdPreferences {
@@ -409,7 +425,8 @@ class AppSettings private constructor(context: Context) {
         return QuotaThresholdPreferences(
             masterEnabled = quotaAlertsEnabled,
             thresholds = QuotaThresholds.parseCsv(quotaThresholdsCsv),
-            enabledRules = enabled
+            enabledRules = enabled,
+            mutedAlertSections = mutedAlertSections
         )
     }
 
@@ -594,6 +611,7 @@ class AppSettings private constructor(context: Context) {
         private const val KEY_NOTIFY_PACE = "notify_pacing_reminders"
         private const val KEY_NOTIFY_MISSED = "notify_pacing_missed"
         private const val KEY_QUIET = "quiet_hours_enabled"
+        private const val KEY_MUTED_ALERT_SECTIONS = "muted_alert_sections"
         private const val KEY_QUIET_START = "quiet_hours_start_hour"
         private const val KEY_QUIET_END = "quiet_hours_end_hour"
         private const val KEY_SEEN_ALERTS = "seen_alert_keys"

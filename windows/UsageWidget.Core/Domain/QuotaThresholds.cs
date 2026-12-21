@@ -188,13 +188,15 @@ public static class QuotaRuleIds
 public sealed record QuotaThresholdPreferences(
     bool MasterEnabled = true,
     IReadOnlyList<int>? Thresholds = null,
-    IReadOnlySet<string>? EnabledRules = null)
+    IReadOnlySet<string>? EnabledRules = null,
+    IReadOnlySet<SoftwareSectionId>? MutedAlertSections = null)
 {
     public IReadOnlyList<int> ThresholdList => QuotaThresholds.Normalize(Thresholds);
     public IReadOnlySet<string> EnabledRuleSet =>
         EnabledRules ?? QuotaRuleIds.DefaultEnabledWires;
     public string ThresholdsCsv => QuotaThresholds.ToCsv(ThresholdList);
-    public bool IsRuleEnabled(QuotaRuleId id) => MasterEnabled && EnabledRuleSet.Contains(id.Wire());
+    public bool IsRuleEnabled(QuotaRuleId id) =>
+        MasterEnabled && EnabledRuleSet.Contains(id.Wire()) && (MutedAlertSections is null || !MutedAlertSections.Contains(id.Section()));
 }
 
 public sealed record QuotaThresholdState(
@@ -244,7 +246,7 @@ public static class QuotaThresholdEngine
 
         foreach (var rule in QuotaRuleIds.All)
         {
-            if (!prefs.EnabledRuleSet.Contains(rule.Wire())) continue;
+            if (!prefs.EnabledRuleSet.Contains(rule.Wire()) || prefs.MutedAlertSections?.Contains(rule.Section()) == true) continue;
             if (!sections.TryGetValue(rule.Section(), out var section)) continue;
             if (!IsLive(section)) continue;
             var meter = section.MeterList.FirstOrDefault(m => m.Id == rule.MeterId());

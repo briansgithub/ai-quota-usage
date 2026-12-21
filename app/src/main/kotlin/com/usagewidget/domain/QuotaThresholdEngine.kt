@@ -114,11 +114,13 @@ enum class QuotaRuleId(
 data class QuotaThresholdPreferences(
     val masterEnabled: Boolean = true,
     val thresholds: List<Int> = QuotaThresholds.DEFAULT,
-    val enabledRules: Set<String> = QuotaRuleId.DEFAULT_ENABLED
+    val enabledRules: Set<String> = QuotaRuleId.DEFAULT_ENABLED,
+    val mutedAlertSections: Set<SoftwareSectionId> = emptySet()
 ) {
     val thresholdsCsv: String get() = QuotaThresholds.toCsv(thresholds)
 
-    fun isRuleEnabled(id: QuotaRuleId): Boolean = masterEnabled && id.wire in enabledRules
+    fun isRuleEnabled(id: QuotaRuleId): Boolean =
+        masterEnabled && id.wire in enabledRules && id.section !in mutedAlertSections
 }
 
 @Serializable
@@ -174,7 +176,7 @@ object QuotaThresholdEngine {
         val next = prior.toMutableMap()
 
         for (rule in QuotaRuleId.entries) {
-            if (rule.wire !in prefs.enabledRules) continue
+            if (rule.wire !in prefs.enabledRules || rule.section in prefs.mutedAlertSections) continue
             val section = sections[rule.section] ?: continue
             if (!isLive(section)) continue
             val meter = section.meters.find { it.id == rule.meterId } ?: continue

@@ -86,6 +86,11 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         repo.settings().quietHoursEnabled = enabled
     }
 
+    fun setSectionAlertsEnabled(section: com.usagewidget.domain.SoftwareSectionId, enabled: Boolean) {
+        repo.settings().setSectionAlertsEnabled(section, enabled)
+        repo.syncNotifications()
+    }
+
     fun setPercentPerWindow(value: Double) {
         repo.settings().percentPerFiveHourWindow = PacingPolicy.clampPercentPerWindow(value)
         repo.settings().relearnPaceRates(repo.snapshot.value)

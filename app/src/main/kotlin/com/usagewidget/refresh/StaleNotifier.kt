@@ -27,7 +27,12 @@ class StaleNotifier(
             SoftwareSectionId.entries.forEach { cancel(it) }
             return
         }
+        val muted = settings.mutedAlertSections
         SoftwareSectionId.entries.forEach { section ->
+            if (section in muted) {
+                cancel(section)
+                return@forEach
+            }
             val stale: StaleView = snapshot.health(section).staleView(nowMs)
             if (stale.shouldNotify) {
                 val already = settings.lastNotifiedAt(section.wireName)

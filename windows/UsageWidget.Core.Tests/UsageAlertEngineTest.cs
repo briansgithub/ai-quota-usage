@@ -301,6 +301,45 @@ public class UsageAlertEngineTest
         Assert.DoesNotContain(plan.Alerts, a => a.DedupeKey.StartsWith("pace-critical:"));
     }
 
+    [Fact]
+    public void MutedAlertSectionsSuppressUsageAndQuotaAlertsForThatModelOnly()
+    {
+        var scheduled = Now + 24 * Hour;
+        var previous = new UsageSnapshot(Now - Hour, Providers: new[]
+        {
+            new ProviderSnapshot("claude", "Claude", "OK", Meters: new[]
+            {
+                new UsageMeter("claude.weekly", "Weekly", UsedPercent: 40, RemainingPercent: 60, ResetsAtEpochMs: scheduled)
+            }),
+            new ProviderSnapshot("openai", "ChatGPT / Codex", "OK", Meters: new[]
+            {
+                new UsageMeter("openai.weekly", "Weekly", UsedPercent: 40, RemainingPercent: 60, ResetsAtEpochMs: scheduled)
+            })
+        });
+        var current = new UsageSnapshot(Now, Providers: new[]
+        {
+            new ProviderSnapshot("claude", "Claude", "OK", Meters: new[]
+            {
+                new UsageMeter("claude.weekly", "Weekly", UsedPercent: 0, RemainingPercent: 100, ResetsAtEpochMs: scheduled + 7 * 24 * Hour)
+            }),
+            new ProviderSnapshot("openai", "ChatGPT / Codex", "OK", Meters: new[]
+            {
+                new UsageMeter("openai.weekly", "Weekly", UsedPercent: 0, RemainingPercent: 100, ResetsAtEpochMs: scheduled + 7 * 24 * Hour)
+            })
+        });
+
+        var muted = new HashSet<SoftwareSectionId> { SoftwareSectionId.Claude };
+        var plan = UsageAlertEngine.Evaluate(previous, current, Now, Prefs with { MutedAlertSections = muted }, Array.Empty<string>());
+        Assert.DoesNotContain(plan.Alerts, a => a.Section == SoftwareSectionId.Claude);
+        Assert.Contains(plan.Alerts, a => a.Section == SoftwareSectionId.Codex);
+
+        var quotaPrefs = new QuotaThresholdPreferences(
+            MasterEnabled: true,
+            EnabledRules: new HashSet<string> { QuotaRuleId.ClaudeWeekly.Wire() },
+            MutedAlertSections: muted);
+        Assert.False(quotaPrefs.IsRuleEnabled(QuotaRuleId.ClaudeWeekly));
+    }
+
     private static UsageAlertPlan ClaudeSlackPlan(params UsageMeter[] meters)
     {
         var current = new UsageSnapshot(

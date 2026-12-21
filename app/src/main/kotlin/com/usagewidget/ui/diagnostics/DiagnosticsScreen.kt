@@ -3,6 +3,7 @@ package com.usagewidget.ui.diagnostics
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -45,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import com.usagewidget.R
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -57,6 +61,7 @@ import com.usagewidget.domain.QuotaRuleId
 import com.usagewidget.domain.RatioLearner
 import com.usagewidget.domain.SectionHealth
 import com.usagewidget.domain.SoftwareSectionId
+import com.usagewidget.refresh.NotificationIcons
 import com.usagewidget.ui.dashboard.DashboardViewModel
 import com.usagewidget.ui.theme.CursorBar
 import com.usagewidget.ui.theme.CursorChrome
@@ -168,6 +173,23 @@ fun DiagnosticsScreen(
                     checked = alerts.quietHoursEnabled,
                     onCheckedChange = { viewModel.setQuietHoursEnabled(it) }
                 )
+                HorizontalDivider(color = CursorMuted.copy(alpha = 0.2f))
+                Text("Alerts by model", style = MaterialTheme.typography.titleSmall, color = CursorText)
+                Text(
+                    "Turn off all notifications (resets, pacing, quota, and stale alerts) for specific models.",
+                    color = CursorMuted,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                SoftwareSectionId.entries.forEach { section ->
+                    SectionAlertSwitch(
+                        section = section,
+                        checked = section !in alerts.mutedAlertSections,
+                        onCheckedChange = { enabled ->
+                            viewModel.setSectionAlertsEnabled(section, enabled)
+                            if (enabled) onNotificationsToggled(viewModel.wantsNotificationPermission())
+                        }
+                    )
+                }
                 HorizontalDivider(color = CursorMuted.copy(alpha = 0.2f))
                 Text("Quota remaining", style = MaterialTheme.typography.titleSmall, color = CursorText)
                 Text(
@@ -380,6 +402,29 @@ private fun SettingSwitch(
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             label,
+            color = CursorText,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f)
+        )
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun SectionAlertSwitch(
+    section: SoftwareSectionId,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Image(
+            painter = painterResource(NotificationIcons.brandDrawable(section)),
+            contentDescription = null,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            section.title,
             color = CursorText,
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.weight(1f)

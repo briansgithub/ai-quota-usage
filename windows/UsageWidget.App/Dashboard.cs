@@ -703,6 +703,34 @@ internal sealed class AlertsWindow : Window
         stack.Children.Add(Ui.Check("Missed-window and unused-usage alerts", s.NotifyPacingMissed, v => s.NotifyPacingMissed = v));
         stack.Children.Add(Ui.Check("Quiet hours (11 PM–8 AM New York)", s.QuietHoursEnabled, v => s.QuietHoursEnabled = v));
 
+        stack.Children.Add(Heading("Alerts by model", 13));
+        stack.Children.Add(Ui.T("Turn off all notifications (resets, pacing, quota, and stale alerts) for specific models.", Theme.MutedBrush, 11.5));
+        foreach (var section in Enum.GetValues<SoftwareSectionId>())
+        {
+            var sec = section;
+            var content = new StackPanel { Orientation = Orientation.Horizontal };
+            if (ServiceLogos.BrandIcon(sec, 16) is { } icon)
+            {
+                icon.Margin = new Thickness(0, 0, 6, 0);
+                icon.VerticalAlignment = VerticalAlignment.Center;
+                content.Children.Add(icon);
+            }
+            var label = Ui.T(sec.Title(), Theme.TextBrush, 12.5);
+            label.VerticalAlignment = VerticalAlignment.Center;
+            content.Children.Add(label);
+            var cb = new CheckBox
+            {
+                Content = content,
+                IsChecked = s.IsSectionAlertsEnabled(sec),
+                Foreground = Theme.TextBrush,
+                Margin = new Thickness(0, 4, 0, 2),
+                VerticalContentAlignment = VerticalAlignment.Center
+            };
+            cb.Checked += (_, _) => s.SetSectionAlertsEnabled(sec, true);
+            cb.Unchecked += (_, _) => s.SetSectionAlertsEnabled(sec, false);
+            stack.Children.Add(cb);
+        }
+
         stack.Children.Add(Heading("Quota remaining", 13));
         stack.Children.Add(Ui.T("Notify when remaining quota crosses a step downward. One notice per step per billing window; several steps between refreshes send the lowest. Agents are never paused.", Theme.MutedBrush, 11.5));
         stack.Children.Add(Ui.Check("Quota remaining notifications", s.QuotaAlertsEnabled, v => s.QuotaAlertsEnabled = v));

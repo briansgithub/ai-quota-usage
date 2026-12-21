@@ -75,6 +75,31 @@ public sealed class AppSettings
     public bool QuietHoursEnabled { get => _state.QuietHoursEnabled; set => Set(s => s with { QuietHoursEnabled = value }); }
     public int QuietHoursStartHour { get => _state.QuietHoursStartHour; set => Set(s => s with { QuietHoursStartHour = value }); }
     public int QuietHoursEndHour { get => _state.QuietHoursEndHour; set => Set(s => s with { QuietHoursEndHour = value }); }
+
+    /// <summary>Brands/models whose alerts (resets, pacing, quota, stale) are turned off.</summary>
+    public IReadOnlySet<SoftwareSectionId> MutedAlertSections
+    {
+        get
+        {
+            var set = new HashSet<SoftwareSectionId>();
+            if (_state.MutedAlertSections is null) return set;
+            foreach (var wire in _state.MutedAlertSections)
+            {
+                try { set.Add(SoftwareSectionIds.FromWire(wire)); }
+                catch { /* ignore unknown wire names */ }
+            }
+            return set;
+        }
+    }
+
+    public bool IsSectionAlertsEnabled(SoftwareSectionId section) => !MutedAlertSections.Contains(section);
+
+    public void SetSectionAlertsEnabled(SoftwareSectionId section, bool enabled)
+    {
+        var set = MutedAlertSections.ToHashSet();
+        if (enabled ? !set.Remove(section) : !set.Add(section)) return;
+        Set(s => s with { MutedAlertSections = set.Select(x => x.Wire()).OrderBy(x => x, StringComparer.Ordinal).ToList() });
+    }
     public long NextRefreshAtEpochMs { get => _state.NextRefreshAtEpochMs; private set => Set(s => s with { NextRefreshAtEpochMs = value }); }
     public long LastPeriodicRunEpochMs { get => _state.LastPeriodicRunEpochMs; private set => Set(s => s with { LastPeriodicRunEpochMs = value }); }
     public bool AlwaysOnTop { get => _state.AlwaysOnTop; set => Set(s => s with { AlwaysOnTop = value }); }
@@ -197,7 +222,8 @@ public sealed class AppSettings
         NotifyGlobalResets,
         NotifyNewManualResets,
         PaceRatesValue().Learned,
-        ExcludeOvernightHours);
+        ExcludeOvernightHours,
+        MutedAlertSections);
 
     public QuotaThresholdPreferences QuotaPreferences()
     {
@@ -215,7 +241,8 @@ public sealed class AppSettings
         return new QuotaThresholdPreferences(
             QuotaAlertsEnabled,
             QuotaThresholds.ParseCsv(QuotaThresholdsCsv),
-            enabled);
+            enabled,
+            MutedAlertSections);
     }
 
     public IReadOnlyDictionary<string, QuotaThresholdState> QuotaFiredStates() =>
@@ -304,7 +331,8 @@ public sealed record SettingsState(
     string? DispatchHubUrl = null,
     bool ShortLimitsFirst = false,
     bool ExcludeOvernightHours = false,
-    bool QuotaGeminiWebEnabled = false);
+    bool QuotaGeminiWebEnabled = false,
+    List<string>? MutedAlertSections = null);
 
 public interface ISettingsStore
 {

@@ -312,7 +312,8 @@ public sealed record AlertPreferences(
     bool NotifyGlobalResets = true,
     bool NotifyNewManualResets = true,
     IReadOnlyDictionary<string, double>? LearnedRates = null,
-    bool ExcludeOvernightHours = false)
+    bool ExcludeOvernightHours = false,
+    IReadOnlySet<SoftwareSectionId>? MutedAlertSections = null)
 {
     /// <summary>
     /// Per-model rates: learned (<see cref="RatioLearner"/>) where known, else <see cref="PercentPerWindow"/>,
@@ -377,7 +378,13 @@ public static class UsageAlertEngine
         }
 
         var quiet = QuietHours.IsQuiet(nowMs, prefs.QuietHoursEnabled, prefs.QuietHoursStartHour, prefs.QuietHoursEndHour);
-        var toPost = quiet ? new List<AlertToPost>() : candidates.Where(a => NotificationDedupe.ShouldNotify(seenKeys, a.DedupeKey)).ToList();
+        var muted = prefs.MutedAlertSections;
+        var toPost = quiet
+            ? new List<AlertToPost>()
+            : candidates
+                .Where(a => a.Section is not { } sec || muted is null || !muted.Contains(sec))
+                .Where(a => NotificationDedupe.ShouldNotify(seenKeys, a.DedupeKey))
+                .ToList();
         IReadOnlyCollection<string> newSeen = quiet ? seenKeys.ToList() : NotificationDedupe.RememberAll(seenKeys, toPost.Select(a => a.DedupeKey));
 
         var wakes = new List<ScheduledWake>();

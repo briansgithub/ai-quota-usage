@@ -88,4 +88,25 @@ public class AppSettingsTest
         Assert.Equal(QuotaThresholds.Default, prefs.ThresholdList);
         Assert.DoesNotContain(QuotaRuleId.CodexWeekly.Wire(), prefs.EnabledRuleSet);
     }
+
+    [Fact]
+    public void PerModelAlertTogglesDefaultOnAndRoundTrip()
+    {
+        var store = new MemorySettingsStore();
+        var settings = new AppSettings(store);
+        Assert.True(settings.IsSectionAlertsEnabled(SoftwareSectionId.Claude));
+        Assert.Empty(settings.MutedAlertSections);
+
+        settings.SetSectionAlertsEnabled(SoftwareSectionId.Claude, false);
+        Assert.False(settings.IsSectionAlertsEnabled(SoftwareSectionId.Claude));
+        Assert.Contains(SoftwareSectionId.Claude, settings.AlertPreferencesValue().MutedAlertSections!);
+        Assert.Contains(SoftwareSectionId.Claude, settings.QuotaPreferences().MutedAlertSections!);
+
+        var reloaded = new AppSettings(store);
+        Assert.False(reloaded.IsSectionAlertsEnabled(SoftwareSectionId.Claude));
+        Assert.True(reloaded.IsSectionAlertsEnabled(SoftwareSectionId.Codex));
+
+        reloaded.SetSectionAlertsEnabled(SoftwareSectionId.Claude, true);
+        Assert.True(new AppSettings(store).IsSectionAlertsEnabled(SoftwareSectionId.Claude));
+    }
 }

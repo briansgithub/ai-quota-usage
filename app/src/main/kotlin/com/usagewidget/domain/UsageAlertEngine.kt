@@ -20,7 +20,9 @@ data class AlertPreferences(
     val notifyGlobalResets: Boolean = true,
     val notifyNewManualResets: Boolean = true,
     /** Treat 1–10 AM as unusable for pacing: even pace and slack count usable hours only ([UsableHours]). */
-    val excludeOvernightHours: Boolean = false
+    val excludeOvernightHours: Boolean = false,
+    /** Brands/models whose alerts (resets, pacing, quota, stale) are turned off. */
+    val mutedAlertSections: Set<SoftwareSectionId> = emptySet()
 ) {
     fun paceRates(): PaceRates = PaceRates(percentPerWindow, learnedRates, UsableHours.of(excludeOvernightHours))
 }
@@ -105,7 +107,9 @@ object UsageAlertEngine {
         val toPost = if (quiet) {
             emptyList()
         } else {
-            candidates.filter { NotificationDedupe.shouldNotify(seenKeys, it.dedupeKey) }
+            candidates
+                .filter { it.section == null || it.section !in prefs.mutedAlertSections }
+                .filter { NotificationDedupe.shouldNotify(seenKeys, it.dedupeKey) }
         }
         val newSeen = if (quiet) {
             seenKeys

@@ -412,6 +412,62 @@ class UsageAlertEngineTest {
         assertTrue(initial.alerts.none { it.dedupeKey.startsWith("manual-reset-granted:") })
     }
 
+    @Test
+    fun mutedAlertSectionsSuppressUsageAndQuotaAlertsForThatModelOnly() {
+        val scheduled = now + 24 * hour
+        val previous = UsageSnapshot(
+            fetchedAtEpochMs = now - hour,
+            providers = listOf(
+                ProviderSnapshot(
+                    id = ProviderId.CLAUDE.wireName,
+                    displayName = "Claude",
+                    status = ProviderStatus.OK.name,
+                    meters = listOf(UsageMeter("claude.weekly", "Weekly", usedPercent = 40.0, remainingPercent = 60.0, resetsAtEpochMs = scheduled))
+                ),
+                ProviderSnapshot(
+                    id = ProviderId.OPENAI.wireName,
+                    displayName = "ChatGPT / Codex",
+                    status = ProviderStatus.OK.name,
+                    meters = listOf(UsageMeter("openai.weekly", "Weekly", usedPercent = 40.0, remainingPercent = 60.0, resetsAtEpochMs = scheduled))
+                )
+            )
+        )
+        val current = UsageSnapshot(
+            fetchedAtEpochMs = now,
+            providers = listOf(
+                ProviderSnapshot(
+                    id = ProviderId.CLAUDE.wireName,
+                    displayName = "Claude",
+                    status = ProviderStatus.OK.name,
+                    meters = listOf(UsageMeter("claude.weekly", "Weekly", usedPercent = 0.0, remainingPercent = 100.0, resetsAtEpochMs = scheduled + 7 * 24 * hour))
+                ),
+                ProviderSnapshot(
+                    id = ProviderId.OPENAI.wireName,
+                    displayName = "ChatGPT / Codex",
+                    status = ProviderStatus.OK.name,
+                    meters = listOf(UsageMeter("openai.weekly", "Weekly", usedPercent = 0.0, remainingPercent = 100.0, resetsAtEpochMs = scheduled + 7 * 24 * hour))
+                )
+            )
+        )
+
+        val mutedPlan = UsageAlertEngine.evaluate(
+            previous,
+            current,
+            now,
+            prefs.copy(mutedAlertSections = setOf(SoftwareSectionId.CLAUDE)),
+            emptySet()
+        )
+        assertTrue(mutedPlan.alerts.none { it.section == SoftwareSectionId.CLAUDE })
+        assertTrue(mutedPlan.alerts.any { it.section == SoftwareSectionId.CODEX })
+
+        val quotaPrefs = QuotaThresholdPreferences(
+            masterEnabled = true,
+            enabledRules = setOf(QuotaRuleId.CLAUDE_WEEKLY.wire),
+            mutedAlertSections = setOf(SoftwareSectionId.CLAUDE)
+        )
+        assertFalse(quotaPrefs.isRuleEnabled(QuotaRuleId.CLAUDE_WEEKLY))
+    }
+
     private fun claudeSlackPlan(vararg meters: UsageMeter): UsageAlertPlan {
         val current = UsageSnapshot(
             fetchedAtEpochMs = now,

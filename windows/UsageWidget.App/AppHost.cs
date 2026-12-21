@@ -469,9 +469,11 @@ internal sealed class AppHost : IDisposable
         var hiddenBars = Settings.HiddenWidgetBars;
         var showCursorOnDemand = Settings.ShowCursorOnDemand;
         var showGrokOnDemand = Settings.ShowGrokOnDemand;
+        var mutedAlerts = Settings.MutedAlertSections;
         foreach (var health in snapshot.HealthList)
         {
             var section = SoftwareSectionIds.FromWire(health.SectionId);
+            if (mutedAlerts.Contains(section)) continue;
             if (WidgetBars.IsSectionHidden(section, hiddenBars, showCursorOnDemand, showGrokOnDemand)) continue;
             var view = health.StaleView(nowMs);
             if (!view.ShouldNotify) continue;
