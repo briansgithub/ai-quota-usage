@@ -15,7 +15,7 @@ namespace UsageWidget.App;
 /// </summary>
 internal static class WidgetView
 {
-    private const double IconSize = 18;
+    private const double IconSize = MiniChrome.DesignIconSize;
     private const double IconGap = 5;
     private const double RailStep = IconSize + IconGap; // 23 DIP
     private const double PercentWidth = 36;
@@ -48,19 +48,22 @@ internal static class WidgetView
         ToolTipService.SetShowDuration(target, 30_000);
     }
 
-    public static void Render(Panel target, IReadOnlyList<WidgetRow> rows, long nowMs, bool inlineSlack, Action<ProviderId> onSignIn)
+    public static void Render(Panel target, IReadOnlyList<WidgetRow> rows, long nowMs, bool inlineSlack, Action<ProviderId> onSignIn, double brandIconSize = IconSize)
     {
+        if (brandIconSize <= 0) brandIconSize = IconSize;
         var hasAnyOther = rows.Any(r => r is WidgetRow.Meter { IsOtherPool: true });
         var grouped = rows.Any(r => r is WidgetRow.Meter { StatusFirst: true } or WidgetRow.Heading { Software: true, StatusFirst: true });
-        var barStart = (grouped ? 12.0 : 35.0) + (hasAnyOther ? RailStep : 0);
+        // Stopwatch, calendar, and puzzle icons stay design-size and sit to the right of the model logo.
+        var railStart = brandIconSize + IconGap;
+        var barStart = railStart + (grouped ? 0 : RailStep) + (hasAnyOther ? RailStep : 0);
         for (var index = 0; index < rows.Count; index++)
         {
             var row = rows[index];
             var prev = index > 0 ? rows[index - 1] : null;
             var element = row switch
             {
-                WidgetRow.Heading h => Heading(h, index, prev),
-                WidgetRow.Meter m => MeterRow(m, hasAnyOther, barStart),
+                WidgetRow.Heading h => Heading(h, index, prev, brandIconSize),
+                WidgetRow.Meter m => MeterRow(m, hasAnyOther, barStart, railStart),
                 WidgetRow.Reset r => ResetCaption(r, nowMs, barStart),
                 WidgetRow.SignIn s => SignInRow(s, onSignIn),
                 WidgetRow.Message m => Ui.T(m.Text, Theme.MutedBrush, 12),
@@ -75,7 +78,7 @@ internal static class WidgetView
             last.Margin = new Thickness(last.Margin.Left, last.Margin.Top, last.Margin.Right, 0);
     }
 
-    private static FrameworkElement Heading(WidgetRow.Heading h, int index, WidgetRow? prev)
+    private static FrameworkElement Heading(WidgetRow.Heading h, int index, WidgetRow? prev, double brandIconSize)
     {
         var top = !h.Software ? (index > 0 ? 14 : 2)
             : prev is not null and not WidgetRow.Heading ? 3
@@ -89,7 +92,7 @@ internal static class WidgetView
                 Orientation = Orientation.Horizontal,
                 Margin = new Thickness(0, top, 0, 0)
             };
-            if (ServiceLogos.BrandIcon(section, IconSize) is { } icon)
+            if (ServiceLogos.BrandIcon(section, brandIconSize) is { } icon)
             {
                 icon.VerticalAlignment = VerticalAlignment.Center;
                 if (h.Title.Length > 0) icon.Margin = new Thickness(0, 0, IconGap, 0);
@@ -136,10 +139,10 @@ internal static class WidgetView
         };
     }
 
-    private static FrameworkElement MeterRow(WidgetRow.Meter row, bool hasAnyOther, double barStart)
+    private static FrameworkElement MeterRow(WidgetRow.Meter row, bool hasAnyOther, double barStart, double railStart)
     {
         var meter = row.Value;
-        var rootStart = 12.0;
+        var rootStart = railStart;
         var metaStart = barStart - rootStart;
         var col = new StackPanel { Margin = new Thickness(rootStart, 0, 0, 0) };
 

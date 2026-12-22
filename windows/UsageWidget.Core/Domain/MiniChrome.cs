@@ -38,6 +38,8 @@ public static class MiniChrome
     public const double MinWidth = 240;
     public const double MinHeight = 200;
     public const double DefaultWidth = 280;
+    /// <summary>Model logos at the default mini-panel size. Status and other-pool icons stay this size.</summary>
+    public const double DesignIconSize = 18;
     /// <summary>
     /// Default mini-panel height. Must cover caption + four compact cards (Cursor, Grok Bot,
     /// Codex, Claude, including on-demand bars) + footer; 460 clipped the Codex card. Scale still uses
@@ -60,6 +62,30 @@ public static class MiniChrome
     {
         if (windowWidth <= 0 || windowHeight <= 0 || designWidth <= 0 || designHeight <= 0) return 1;
         return Math.Min(windowWidth / designWidth, windowHeight / designHeight);
+    }
+
+    /// <summary>
+    /// Layout size of a model logo before the mini panel's uniform transform.
+    /// A window smaller than the default box keeps the design icon size; the panel's uniform
+    /// scale shrinks those icons with the rest of the layout. A window that grows on only one
+    /// side keeps uniform scale near 1, so the layout icon grows with the larger side. When both
+    /// sides grow together, uniform scale already enlarges the design-size icons.
+    /// Depends only on the window and the default box, so icon size cannot feed back into scale.
+    /// </summary>
+    public static double IconLayoutSize(
+        double windowWidth,
+        double windowHeight,
+        double designWidth = DefaultWidth,
+        double designHeight = DefaultHeight,
+        double designIconSize = DesignIconSize)
+    {
+        if (windowWidth <= 0 || windowHeight <= 0 || designWidth <= 0 || designHeight <= 0) return designIconSize;
+        var widthRatio = windowWidth / designWidth;
+        var heightRatio = windowHeight / designHeight;
+        var fit = Math.Min(widthRatio, heightRatio);
+        if (fit < 1) return designIconSize;
+        var grow = Math.Max(widthRatio, heightRatio);
+        return designIconSize * grow / fit;
     }
 
     public static MiniRect LayoutSize(double windowWidth, double windowHeight, double scale)

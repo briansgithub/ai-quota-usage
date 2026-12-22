@@ -314,7 +314,10 @@ internal sealed class MiniPanelWindow : Window
     private readonly DispatcherTimer _feedbackHide = new() { Interval = TimeSpan.FromMilliseconds(1600) };
     private bool _applyingPlacement;
     private bool _captionLive;
+    private bool _relayouting;
     private double _currentScale = 1;
+    private UsageSnapshot? _boundSnapshot;
+    private long _boundNowMs;
 
     public MiniPanelWindow(AppHost host)
     {
@@ -449,7 +452,7 @@ internal sealed class MiniPanelWindow : Window
         LocationChanged += (_, _) => PersistPlacement();
         SizeChanged += (_, _) =>
         {
-            ApplyScale();
+            Relayout();
             PersistPlacement();
         };
         Closing += (_, e) =>
@@ -576,6 +579,38 @@ internal sealed class MiniPanelWindow : Window
     }
 
     /// <summary>
+    /// Re-draw the quota rows so model logos match the current window,
+    /// then fit the stack with the panel's uniform scale.
+    /// </summary>
+    private void Relayout()
+    {
+        if (_relayouting) return;
+        _relayouting = true;
+        try
+        {
+            if (_boundSnapshot is null)
+            {
+                ApplyScale();
+                return;
+            }
+            RenderBody();
+            ApplyScale();
+        }
+        finally { _relayouting = false; }
+    }
+
+    private void RenderBody()
+    {
+        if (_boundSnapshot is null) return;
+        _body.Children.Clear();
+        var rows = WidgetRows.For(_boundSnapshot, _host.Settings.WidgetDisplayValue(), _host.Settings.PaceRatesValue(), _boundNowMs);
+        var width = ActualWidth > 0 ? ActualWidth : Width;
+        var height = ActualHeight > 0 ? ActualHeight : Height;
+        var brandIconSize = MiniChrome.IconLayoutSize(width, height);
+        WidgetView.Render(_body, rows, _boundNowMs, inlineSlack: Width >= 250, _host.OpenSignIn, brandIconSize);
+    }
+
+    /// <summary>
     /// Natural height of the card stack + footer actions at <paramref name="innerWidth"/>,
     /// excluding the caption (added by <see cref="MiniChrome.ContentHeight"/>).
     /// Always measured at the design width so scale cannot oscillate.
@@ -686,11 +721,10 @@ internal sealed class MiniPanelWindow : Window
         _title.Text = refreshing ? "Refreshing…" : "Quota used";
         _refresh.Visibility = refreshing ? Visibility.Collapsed : Visibility.Visible;
         _spinner.Visibility = refreshing ? Visibility.Visible : Visibility.Collapsed;
-        _body.Children.Clear();
         // Same rows as the Android widget: quota bars, compact resets with credits, weekly slack. Stale
         // sections show "~NN%" in amber instead of a banner.
-        var rows = WidgetRows.For(snapshot, _host.Settings.WidgetDisplayValue(), _host.Settings.PaceRatesValue(), nowMs);
-        WidgetView.Render(_body, rows, nowMs, inlineSlack: Width >= 250, _host.OpenSignIn);
-        ApplyScale();
+        _boundSnapshot = snapshot;
+        _boundNowMs = nowMs;
+        Relayout();
     }
 }

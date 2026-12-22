@@ -79,6 +79,37 @@ public class MiniScaleTest
     }
 
     [Fact]
+    public void IconsStayDesignSizeAtTheDefaultWindow()
+    {
+        Assert.Equal(MiniChrome.DesignIconSize, MiniChrome.IconLayoutSize(MiniChrome.DefaultWidth, MiniChrome.DefaultHeight));
+    }
+
+    [Fact]
+    public void IconsKeepDesignLayoutSizeOnASmallWindow()
+    {
+        Assert.Equal(MiniChrome.DesignIconSize, MiniChrome.IconLayoutSize(MiniChrome.DefaultWidth / 2, MiniChrome.DefaultHeight / 2));
+        Assert.Equal(MiniChrome.DesignIconSize, MiniChrome.IconLayoutSize(MiniChrome.DefaultWidth / 2, MiniChrome.DefaultHeight));
+    }
+
+    [Fact]
+    public void IconsGrowWhenOnlyTheWindowWidthGrows()
+    {
+        Assert.Equal(MiniChrome.DesignIconSize * 2, MiniChrome.IconLayoutSize(MiniChrome.DefaultWidth * 2, MiniChrome.DefaultHeight));
+    }
+
+    [Fact]
+    public void IconsGrowWhenOnlyTheWindowHeightGrows()
+    {
+        Assert.Equal(MiniChrome.DesignIconSize * 2, MiniChrome.IconLayoutSize(MiniChrome.DefaultWidth, MiniChrome.DefaultHeight * 2));
+    }
+
+    [Fact]
+    public void IconsKeepDesignLayoutSizeWhenBothSidesGrowTogether()
+    {
+        Assert.Equal(MiniChrome.DesignIconSize, MiniChrome.IconLayoutSize(MiniChrome.DefaultWidth * 2, MiniChrome.DefaultHeight * 2));
+    }
+
+    [Fact]
     public void DefaultHeightCoversThreeCompactCards()
     {
         // 460 clipped Codex at 1:1. New default must be tall enough that a typical
