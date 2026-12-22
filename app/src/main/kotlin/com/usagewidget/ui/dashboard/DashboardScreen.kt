@@ -233,7 +233,9 @@ fun DashboardScreen(
                             excludeOvernightHours = alerts.excludeOvernightHours,
                             onExcludeOvernightHours = viewModel::setExcludeOvernightHours,
                             onWidgetBar = viewModel::setWidgetBarVisible,
-                            onMoveWidgetSection = viewModel::moveWidgetSection
+                            onMoveWidgetSection = viewModel::moveWidgetSection,
+                            mutedAlertSections = alerts.mutedAlertSections,
+                            onSectionAlerts = viewModel::setSectionAlertsEnabled
                         )
                     }
                 }

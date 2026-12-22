@@ -20,6 +20,8 @@ import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material.icons.outlined.FilterAltOff
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Icon
@@ -63,6 +65,8 @@ fun DisplaySettings(
     onExcludeOvernightHours: (Boolean) -> Unit,
     onWidgetBar: (meterId: String, visible: Boolean) -> Unit,
     onMoveWidgetSection: (section: SoftwareSectionId, delta: Int) -> Unit,
+    mutedAlertSections: Set<SoftwareSectionId> = emptySet(),
+    onSectionAlerts: (section: SoftwareSectionId, enabled: Boolean) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -119,7 +123,7 @@ fun DisplaySettings(
         }
         SettingsGroup(
             title = "Widget bars",
-            hint = "Tap a bar to show or hide it on the home-screen widget. Use the arrows to reorder software."
+            hint = "Tap a bar to show or hide it on the home-screen widget. Use the bell to toggle alerts and arrows to reorder software."
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 // On-demand hidden everywhere wins; its widget chip is shown off and disabled.
@@ -137,6 +141,8 @@ fun DisplaySettings(
                         ServiceHeader(
                             section = section,
                             allHidden = allHidden,
+                            alertsEnabled = section !in mutedAlertSections,
+                            onToggleAlerts = { onSectionAlerts(section, section in mutedAlertSections) },
                             canMoveUp = index > 0,
                             canMoveDown = index < orderedSections.lastIndex,
                             onMoveUp = { onMoveWidgetSection(section, -1) },
@@ -181,6 +187,8 @@ private fun SettingsGroup(title: String, hint: String, content: @Composable () -
 private fun ServiceHeader(
     section: SoftwareSectionId,
     allHidden: Boolean,
+    alertsEnabled: Boolean,
+    onToggleAlerts: () -> Unit,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onMoveUp: () -> Unit,
@@ -205,6 +213,17 @@ private fun ServiceHeader(
                 color = CursorMuted,
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.padding(end = 4.dp)
+            )
+        }
+        IconButton(
+            onClick = onToggleAlerts,
+            modifier = Modifier.size(32.dp)
+        ) {
+            Icon(
+                imageVector = if (alertsEnabled) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsOff,
+                contentDescription = if (alertsEnabled) "Turn off ${section.title} alerts" else "Turn on ${section.title} alerts",
+                tint = if (alertsEnabled) CursorBar else CursorMuted.copy(alpha = 0.55f),
+                modifier = Modifier.size(18.dp)
             )
         }
         IconButton(

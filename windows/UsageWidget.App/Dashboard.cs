@@ -357,6 +357,7 @@ internal sealed class DisplaySettingsPanel : StackPanel
     private const string FilterGlyph = "";
     private const string ChevronUpGlyph = "";
     private const string ChevronDownGlyph = "";
+    private const string BellGlyph = "\uEA8F";
 
     private readonly AppHost _host;
     private string? _key;
@@ -381,7 +382,8 @@ internal sealed class DisplaySettingsPanel : StackPanel
         return string.Join("|", d.ShowCursorOnDemand, d.ShowGrokOnDemand, d.OnlyUsageRemaining, d.KeepResetTimes, d.GroupByLimit, d.ShortLimitsFirst,
             Settings.ExcludeOvernightHours, Settings.AlwaysOnTop,
             string.Join(",", (d.HiddenWidgetBars ?? new HashSet<string>()).OrderBy(x => x, StringComparer.Ordinal)),
-            string.Join(",", d.WidgetSectionOrder ?? Array.Empty<SoftwareSectionId>()));
+            string.Join(",", d.WidgetSectionOrder ?? Array.Empty<SoftwareSectionId>()),
+            string.Join(",", Settings.MutedAlertSections.Select(x => x.Wire()).OrderBy(x => x, StringComparer.Ordinal)));
     }
 
     public static TextBlock GroupTitle(string title) => Ui.T(title, Theme.BarBrush, 11, FontWeights.SemiBold);
@@ -426,7 +428,7 @@ internal sealed class DisplaySettingsPanel : StackPanel
         pacing.Children.Add(TogglePill("Skip 1–10 AM", Settings.ExcludeOvernightHours, v => Settings.ExcludeOvernightHours = v));
         Children.Add(pacing);
 
-        Children.Add(SectionHeader("WIDGET BARS", "Click a bar to show or hide it on the mini panel and tray popup. Use the arrows to reorder software.", top: 10));
+        Children.Add(SectionHeader("WIDGET BARS", "Click a bar to show or hide it on the mini panel and tray popup. Use the bell to toggle alerts and arrows to reorder software.", top: 10));
         var hidden = Settings.HiddenWidgetBars;
         // On-demand hidden everywhere wins; its widget pill is shown off and disabled.
         var forcedOff = new HashSet<string>();
@@ -466,6 +468,12 @@ internal sealed class DisplaySettingsPanel : StackPanel
         var brush = allHidden ? Theme.MutedBrush : Theme.TextBrush;
         var row = new DockPanel { Margin = new Thickness(0, 4, 0, 5), LastChildFill = true };
         var arrows = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        var alertsOn = Settings.IsSectionAlertsEnabled(section);
+        arrows.Children.Add(AlertToggleButton(section, alertsOn, () =>
+        {
+            Settings.SetSectionAlertsEnabled(section, !alertsOn);
+            Dispatcher.BeginInvoke(Rebuild);
+        }));
         arrows.Children.Add(OrderButton(ChevronUpGlyph, $"Move {section.Title()} up", canMoveUp, () =>
         {
             Settings.MoveWidgetSection(section, -1);
@@ -498,6 +506,59 @@ internal sealed class DisplaySettingsPanel : StackPanel
         name.VerticalAlignment = VerticalAlignment.Center;
         row.Children.Add(name);
         return row;
+    }
+
+    private static Button AlertToggleButton(SoftwareSectionId section, bool alertsOn, Action onClick)
+    {
+        var glyph = new Grid { Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center };
+        glyph.Children.Add(new TextBlock
+        {
+            Text = BellGlyph,
+            FontFamily = new FontFamily("Segoe MDL2 Assets"),
+            FontSize = 12,
+            Foreground = alertsOn ? Theme.BarBrush : Theme.MutedBrush,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        if (!alertsOn)
+        {
+            glyph.Children.Add(new Line
+            {
+                X1 = 1.5, Y1 = 12.5, X2 = 12.5, Y2 = 1.5,
+                Stroke = Theme.MutedBrush,
+                StrokeThickness = 1.4,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round
+            });
+        }
+        var label = alertsOn
+            ? $"Alerts on for {section.Title()}. Click to turn off."
+            : $"Alerts off for {section.Title()}. Click to turn on.";
+        var btn = new Button
+        {
+            Width = 26,
+            Height = 22,
+            Margin = new Thickness(0, 0, 2, 0),
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Cursor = Cursors.Hand,
+            Opacity = alertsOn ? 1.0 : 0.55,
+            Content = glyph
+        };
+        WidgetView.AttachTooltip(btn, label);
+        System.Windows.Automation.AutomationProperties.SetName(btn, label);
+        var border = new FrameworkElementFactory(typeof(Border));
+        border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(4));
+        var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
+        presenter.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        presenter.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+        border.AppendChild(presenter);
+        btn.Template = new ControlTemplate(typeof(Button)) { VisualTree = border };
+        btn.MouseEnter += (_, _) => btn.Background = PillOffHoverBrush;
+        btn.MouseLeave += (_, _) => btn.Background = Brushes.Transparent;
+        btn.Click += (_, _) => onClick();
+        return btn;
     }
 
     private static Button OrderButton(string glyph, string label, bool enabled, Action onClick)
