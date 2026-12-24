@@ -18,6 +18,8 @@ internal sealed class SignInWindow : Window
     private readonly TextBlock _hint;
     private bool _captured;
     private bool _closing;
+    private int _cursorConsentClicks;
+    private DateTime _lastCursorConsentClick = DateTime.MinValue;
 
     public SignInWindow(AppHost host, ProviderId provider, SoftwareSectionId sectionId, bool reauth)
     {
@@ -97,9 +99,27 @@ internal sealed class SignInWindow : Window
     private async Task PollSession()
     {
         if (_captured || _closing || _host.IsExiting || _web.CoreWebView2 is null) return;
+        var src = _web.CoreWebView2.Source ?? "";
+        if (_provider == ProviderId.Cursor && CursorEndpoints.IsConsentUrl(src))
+        {
+            if (_cursorConsentClicks < 4 && (DateTime.UtcNow - _lastCursorConsentClick).TotalMilliseconds >= 2500)
+            {
+                try
+                {
+                    var raw = await _web.ExecuteScriptAsync(CursorEndpoints.ConsentSignInClickJs);
+                    if (WebViewHtmlExtractor.UnquoteJsString(raw) == "clicked")
+                    {
+                        _lastCursorConsentClick = DateTime.UtcNow;
+                        _cursorConsentClicks++;
+                        _hint.Text = "Confirming Cursor sign-in…";
+                    }
+                }
+                catch { /* page still hydrating */ }
+            }
+            return;
+        }
         if (_provider == ProviderId.GeminiWeb)
         {
-            var src = _web.CoreWebView2.Source ?? "";
             if (!src.Contains("gemini.google.com", StringComparison.OrdinalIgnoreCase) || HttpBodies.LooksLikeLoginUrl(src))
                 return;
         }

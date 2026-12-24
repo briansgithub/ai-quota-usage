@@ -4,10 +4,13 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.webkit.CookieManager
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import com.usagewidget.auth.SecureCookieStore
 import com.usagewidget.domain.ProviderId
 import com.usagewidget.providers.cursor.CursorEndpoints
 import com.usagewidget.providers.claude.ClaudeEndpoints
@@ -24,6 +27,9 @@ import kotlinx.coroutines.withTimeout
 class HiddenWebViewExtractor(private val appContext: Context) {
 
     suspend fun extractPageText(provider: ProviderId, timeoutMs: Long = 25_000L): String {
+        if (provider == ProviderId.CURSOR) {
+            return extractCursorPageText(timeoutMs)
+        }
         return withTimeout(timeoutMs) {
             suspendCancellableCoroutine { cont ->
                 Handler(Looper.getMainLooper()).post {
@@ -53,6 +59,188 @@ class HiddenWebViewExtractor(private val appContext: Context) {
                     }
                     webView.loadUrl(pageUrl(provider))
                 }
+            }
+        }
+    }
+
+    /**
+     * Silently renews an expired Cursor `WorkosCursorSessionToken` when the WebView still holds
+     * a live SSO session (e.g. `accounts.spacexsi.com`), auto-clicking the OAuth2 consent
+     * "Sign in" button (`accounts.spacexsi.com/oauth2/consent`) so the user doesn't have to.
+     * Returns `true` only if a fresh `WorkosCursorSessionToken` was captured into [cookies].
+     */
+    suspend fun renewCursorSession(
+        cookies: SecureCookieStore,
+        timeoutMs: Long = 25_000L
+    ): Boolean = runCatching {
+        withTimeout(timeoutMs) {
+            suspendCancellableCoroutine { cont ->
+                val main = Handler(Looper.getMainLooper())
+                main.post {
+                    clearStaleCursorSessionCookie()
+                    val webView = createWebView()
+                    var done = false
+                    var loginPolls = 0
+                    var consentClicks = 0
+                    var lastConsentClickAt = 0L
+                    val finish = {
+                        main.post {
+                            webView.stopLoading()
+                            webView.destroy()
+                        }
+                    }
+                    cont.invokeOnCancellation { done = true; finish() }
+                    lateinit var poll: Runnable
+                    poll = Runnable {
+                        if (done) return@Runnable
+                        val url = webView.url.orEmpty()
+                        if (CursorEndpoints.isDashboardUrl(url) && hasCursorSessionInCookieManager()) {
+                            CookieManager.getInstance().flush()
+                            cookies.captureFromCookieManager(ProviderId.CURSOR)
+                            done = true
+                            finish()
+                            if (cont.isActive) cont.resume(cookies.hasSession(ProviderId.CURSOR))
+                            return@Runnable
+                        }
+                        if (CursorEndpoints.isConsentUrl(url)) {
+                            loginPolls = 0
+                            val now = SystemClock.elapsedRealtime()
+                            if (consentClicks < MAX_CONSENT_CLICKS && now - lastConsentClickAt >= CONSENT_CLICK_INTERVAL_MS) {
+                                webView.evaluateJavascript(CursorEndpoints.CONSENT_SIGN_IN_CLICK_JS) { raw ->
+                                    if (done) return@evaluateJavascript
+                                    if (decodeJsString(raw) == "clicked") {
+                                        lastConsentClickAt = SystemClock.elapsedRealtime()
+                                        consentClicks++
+                                    }
+                                }
+                            }
+                            main.postDelayed(poll, 500)
+                            return@Runnable
+                        }
+                        if (CursorEndpoints.isInteractiveLoginUrl(url)) {
+                            loginPolls++
+                            if (loginPolls >= 2) {
+                                done = true
+                                finish()
+                                if (cont.isActive) cont.resume(false)
+                                return@Runnable
+                            }
+                        } else {
+                            loginPolls = 0
+                        }
+                        main.postDelayed(poll, 500)
+                    }
+                    webView.webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                            val u = request.url.toString()
+                            return !(u.startsWith("http://") || u.startsWith("https://"))
+                        }
+                    }
+                    webView.loadUrl(CursorEndpoints.LOGIN_PAGE)
+                    main.postDelayed(poll, 800)
+                }
+            }
+        }
+    }.getOrDefault(false)
+
+    private suspend fun extractCursorPageText(timeoutMs: Long): String = withTimeout(timeoutMs) {
+        suspendCancellableCoroutine { cont ->
+            val main = Handler(Looper.getMainLooper())
+            main.post {
+                val webView = createWebView()
+                var done = false
+                var loginPolls = 0
+                var dashboardPolls = 0
+                var consentClicks = 0
+                var lastConsentClickAt = 0L
+                val finish = {
+                    main.post {
+                        webView.stopLoading()
+                        webView.destroy()
+                    }
+                }
+                cont.invokeOnCancellation { done = true; finish() }
+                lateinit var poll: Runnable
+                poll = Runnable {
+                    if (done) return@Runnable
+                    val url = webView.url.orEmpty()
+                    if (CursorEndpoints.isConsentUrl(url)) {
+                        loginPolls = 0
+                        dashboardPolls = 0
+                        val now = SystemClock.elapsedRealtime()
+                        if (consentClicks < MAX_CONSENT_CLICKS && now - lastConsentClickAt >= CONSENT_CLICK_INTERVAL_MS) {
+                            webView.evaluateJavascript(CursorEndpoints.CONSENT_SIGN_IN_CLICK_JS) { raw ->
+                                if (done) return@evaluateJavascript
+                                if (decodeJsString(raw) == "clicked") {
+                                    lastConsentClickAt = SystemClock.elapsedRealtime()
+                                    consentClicks++
+                                }
+                            }
+                        }
+                        main.postDelayed(poll, 500)
+                        return@Runnable
+                    }
+                    if (CursorEndpoints.isInteractiveLoginUrl(url)) {
+                        loginPolls++
+                        if (loginPolls >= 2) {
+                            done = true
+                            finish()
+                            if (cont.isActive) {
+                                cont.resumeWithException(IllegalStateException("Cursor requires sign-in"))
+                            }
+                            return@Runnable
+                        }
+                        main.postDelayed(poll, 500)
+                        return@Runnable
+                    }
+                    loginPolls = 0
+                    if (CursorEndpoints.isDashboardUrl(url)) {
+                        dashboardPolls++
+                        webView.evaluateJavascript(INNER_TEXT_JS) { raw ->
+                            if (done) return@evaluateJavascript
+                            val text = decodeJsString(raw)
+                            val ready = text.contains("% used", ignoreCase = true) || dashboardPolls >= 8
+                            if (ready) {
+                                done = true
+                                finish()
+                                if (cont.isActive) cont.resume(text)
+                            } else {
+                                main.postDelayed(poll, 500)
+                            }
+                        }
+                        return@Runnable
+                    }
+                    main.postDelayed(poll, 500)
+                }
+                webView.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                        val u = request.url.toString()
+                        return !(u.startsWith("http://") || u.startsWith("https://"))
+                    }
+                }
+                webView.loadUrl(CursorEndpoints.SPENDING_PAGE)
+                main.postDelayed(poll, 1000)
+            }
+        }
+    }
+
+    private fun clearStaleCursorSessionCookie() {
+        val manager = CookieManager.getInstance()
+        manager.setAcceptCookie(true)
+        for (host in CursorEndpoints.cookieHosts) {
+            val cleanHost = host.removePrefix("www.")
+            manager.setCookie("https://$host", "${CursorEndpoints.SESSION_COOKIE}=; Path=/; Max-Age=0; Secure")
+            manager.setCookie("https://$host", "${CursorEndpoints.SESSION_COOKIE}=; Domain=.$cleanHost; Path=/; Max-Age=0; Secure")
+        }
+        manager.flush()
+    }
+
+    private fun hasCursorSessionInCookieManager(): Boolean {
+        val manager = CookieManager.getInstance()
+        return CursorEndpoints.cookieHosts.any { host ->
+            val header = manager.getCookie("https://$host")
+            SecureCookieStore.cookieMap(header).any { (k, v) ->
+                k.equals(CursorEndpoints.SESSION_COOKIE, ignoreCase = true) && v.isNotBlank()
             }
         }
     }
@@ -191,6 +379,8 @@ class HiddenWebViewExtractor(private val appContext: Context) {
 
     companion object {
         const val GEMINI_WEB_SIGNED_OUT = "__GEMINI_WEB_SIGNED_OUT__"
+        private const val MAX_CONSENT_CLICKS = 4
+        private const val CONSENT_CLICK_INTERVAL_MS = 2500L
         private const val INNER_TEXT_JS =
             "(function(){return document.body ? document.body.innerText : '';})()"
         private const val GEMINI_WEB_EXTRACT_JS =

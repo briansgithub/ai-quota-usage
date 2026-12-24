@@ -13,6 +13,71 @@ public static class CursorEndpoints
     public const string SandUsage = "https://cursor.com/api/dashboard/get-sand-usage-status";
     public const string SessionCookie = "WorkosCursorSessionToken";
     public static readonly string[] CookieHosts = { "cursor.com", "www.cursor.com" };
+
+    /// <summary>
+    /// Clicks the primary "Sign in" confirmation button on Cursor's xAI / SpaceXSI
+    /// OAuth2 consent page (accounts.spacexsi.com/oauth2/consent) while ignoring
+    /// "Cancel", "Sign out", and "Sign in with another account".
+    /// </summary>
+    public const string ConsentSignInClickJs =
+        "(function(){try{" +
+        "var els=document.querySelectorAll('button, a, [role=\"button\"], input[type=\"submit\"]');" +
+        "for(var i=0;i<els.length;i++){" +
+        "var el=els[i];" +
+        "if(el.disabled||el.getAttribute('aria-disabled')==='true')continue;" +
+        "var r=el.getBoundingClientRect();" +
+        "if(r.width<=0||r.height<=0)continue;" +
+        "var t=(el.innerText||el.textContent||el.value||'').replace(/\\s+/g,' ').trim().toLowerCase();" +
+        "if(t==='sign in'){el.click();return 'clicked';}" +
+        "}" +
+        "return 'waiting';" +
+        "}catch(e){return 'error';}})()";
+
+    public static bool IsConsentUrl(string? url)
+    {
+        if (!TryParseHostAndPath(url, out var host, out var path)) return false;
+        var trustedHost = host is "accounts.spacexsi.com" or "accounts.x.ai" or "cursor.com"
+            || host.EndsWith(".spacexsi.com", StringComparison.Ordinal)
+            || host.EndsWith(".x.ai", StringComparison.Ordinal)
+            || host.EndsWith(".cursor.com", StringComparison.Ordinal)
+            || host.EndsWith(".cursor.sh", StringComparison.Ordinal);
+        return trustedHost && (path == "/oauth2/consent" || path.StartsWith("/oauth2/consent/", StringComparison.Ordinal));
+    }
+
+    public static bool IsInteractiveLoginUrl(string? url)
+    {
+        if (!TryParseHostAndPath(url, out var host, out var path)) return false;
+        if ((host is "accounts.spacexsi.com" or "accounts.x.ai"
+                || host.EndsWith(".spacexsi.com", StringComparison.Ordinal)
+                || host.EndsWith(".x.ai", StringComparison.Ordinal)) &&
+            (path == "/sign-in" || path.StartsWith("/sign-in/", StringComparison.Ordinal)
+                || path == "/login" || path.StartsWith("/login/", StringComparison.Ordinal)))
+            return true;
+        if (host == "authenticator.cursor.sh") return true;
+        if (host == "accounts.google.com") return true;
+        if (host == "github.com" && (path.StartsWith("/login", StringComparison.Ordinal) || path.StartsWith("/sessions", StringComparison.Ordinal)))
+            return true;
+        return false;
+    }
+
+    public static bool IsDashboardUrl(string? url)
+    {
+        if (!TryParseHostAndPath(url, out var host, out var path)) return false;
+        var isCursorHost = host is "cursor.com" or "www.cursor.com";
+        return isCursorHost && (path == "/dashboard" || path.StartsWith("/dashboard/", StringComparison.Ordinal)
+            || path == "/settings" || path.StartsWith("/settings/", StringComparison.Ordinal));
+    }
+
+    private static bool TryParseHostAndPath(string? url, out string host, out string path)
+    {
+        host = "";
+        path = "";
+        if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            return false;
+        host = uri.Host.ToLowerInvariant();
+        path = uri.AbsolutePath.ToLowerInvariant();
+        return host.Length > 0;
+    }
 }
 
 public sealed record CursorPlanUsage(string? PlanLabel, double? CursorModelsUsedPercent, double? OtherModelsUsedPercent, long? ResetsAtEpochMs, long? WindowStartEpochMs = null, OnDemandSpend? OnDemand = null);

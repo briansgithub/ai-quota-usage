@@ -182,7 +182,7 @@ class UsageRepository private constructor(private val context: Context) {
         allowHtmlFallback: Boolean,
         now: Long
     ): ProviderResult {
-        val result = withContext(Dispatchers.IO) {
+        var fetched = withContext(Dispatchers.IO) {
             when (provider) {
                 ProviderId.CURSOR -> cursor.fetch(now)
                 ProviderId.OPENAI -> openai.fetch(now)
@@ -191,7 +191,17 @@ class UsageRepository private constructor(private val context: Context) {
                 ProviderId.GEMINI_WEB -> geminiWeb.fetch(now)
             }
         }
-        if (provider == ProviderId.GEMINI) return result
+        if (provider == ProviderId.GEMINI) return fetched
+        if (provider == ProviderId.CURSOR && fetched is ProviderResult.NeedsSignIn && cookies.hasSession(ProviderId.CURSOR)) {
+            // Cursor's xAI/SpaceXSI SSO stops at /oauth2/consent with a "Sign in" button when
+            // WorkosCursorSessionToken expires even though the SSO cookie is still live.
+            // Renew silently in a hidden WebView before clearing the session.
+            val renewed = runCatching { extractor.renewCursorSession(cookies) }.getOrDefault(false)
+            if (renewed && cookies.hasSession(ProviderId.CURSOR)) {
+                fetched = withContext(Dispatchers.IO) { cursor.fetch(now) }
+            }
+        }
+        val result = fetched
         if (result is ProviderResult.Success || result is ProviderResult.NeedsSignIn) {
             return result
         }

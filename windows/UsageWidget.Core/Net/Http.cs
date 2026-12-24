@@ -339,10 +339,14 @@ public static class FetchErrorClassifier
 public interface IHtmlExtractor
 {
     Task<string> ExtractPageTextAsync(ProviderId provider, CancellationToken cancellationToken = default);
+    Task<bool> RenewCursorSessionAsync(CancellationToken cancellationToken = default) => Task.FromResult(false);
 }
 
 public sealed class NullHtmlExtractor : IHtmlExtractor
 {
     public Task<string> ExtractPageTextAsync(ProviderId provider, CancellationToken cancellationToken = default) =>
         Task.FromException<string>(new InvalidOperationException("HTML fallback is not available"));
+
+    public Task<bool> RenewCursorSessionAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(false);
 }

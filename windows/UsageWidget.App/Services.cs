@@ -254,8 +254,163 @@ internal sealed class WebViewHtmlExtractor : IHtmlExtractor
             return _dispatcher.InvokeAsync(() => ReadClaudeUsageJsonOnUi(cancellationToken)).Task.Unwrap();
         if (provider == ProviderId.GeminiWeb)
             return _dispatcher.InvokeAsync(() => ReadGeminiWebUsageOnUi(_cookies, cancellationToken)).Task.Unwrap();
-        var url = provider == ProviderId.Cursor ? CursorEndpoints.SpendingPage : OpenAiEndpoints.UsagePage;
-        return _dispatcher.InvokeAsync(() => ExtractOnUi(url, cancellationToken)).Task.Unwrap();
+        if (provider == ProviderId.Cursor)
+            return _dispatcher.InvokeAsync(() => ExtractCursorPageOnUi(_cookies, cancellationToken)).Task.Unwrap();
+        return _dispatcher.InvokeAsync(() => ExtractOnUi(OpenAiEndpoints.UsagePage, cancellationToken)).Task.Unwrap();
+    }
+
+    public Task<bool> RenewCursorSessionAsync(CancellationToken cancellationToken = default) =>
+        _dispatcher.InvokeAsync(() => RenewCursorSessionOnUi(_cookies, cancellationToken)).Task.Unwrap();
+
+    private static async Task<bool> RenewCursorSessionOnUi(ICookieStore? cookies, CancellationToken cancellationToken)
+    {
+        var window = new Window
+        {
+            Width = 1,
+            Height = 1,
+            WindowStyle = WindowStyle.None,
+            ShowInTaskbar = false,
+            Opacity = 0,
+            ShowActivated = false,
+            Title = "Usage Widget extract"
+        };
+        var web = new WebView2();
+        window.Content = web;
+        window.Show();
+        try
+        {
+            var env = await CoreWebView2Environment.CreateAsync(userDataFolder: Paths.WebViewUserData);
+            await web.EnsureCoreWebView2Async(env);
+            await WebViewCookieBridge.ClearSessionCookiesAsync(web, ProviderId.Cursor);
+            web.CoreWebView2.Navigate(CursorEndpoints.LoginPage);
+            var deadline = DateTime.UtcNow.AddSeconds(25);
+            var loginPolls = 0;
+            var consentClicks = 0;
+            var lastConsentClick = DateTime.MinValue;
+            while (DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(500, cancellationToken);
+                var currentUrl = web.CoreWebView2.Source ?? "";
+                if (CursorEndpoints.IsDashboardUrl(currentUrl) && await WebViewCookieBridge.WebViewHasSessionAsync(web, ProviderId.Cursor))
+                {
+                    if (cookies is not null)
+                        await WebViewCookieBridge.CaptureAsync(web, cookies, ProviderId.Cursor);
+                    return cookies is null || cookies.HasSession(ProviderId.Cursor);
+                }
+                if (CursorEndpoints.IsConsentUrl(currentUrl))
+                {
+                    loginPolls = 0;
+                    if (consentClicks < 4 && (DateTime.UtcNow - lastConsentClick).TotalMilliseconds >= 2500)
+                    {
+                        try
+                        {
+                            var raw = await web.ExecuteScriptAsync(CursorEndpoints.ConsentSignInClickJs);
+                            if (UnquoteJsString(raw) == "clicked")
+                            {
+                                lastConsentClick = DateTime.UtcNow;
+                                consentClicks++;
+                            }
+                        }
+                        catch { /* page still hydrating */ }
+                    }
+                    continue;
+                }
+                if (CursorEndpoints.IsInteractiveLoginUrl(currentUrl))
+                {
+                    loginPolls++;
+                    if (loginPolls >= 2) return false;
+                }
+                else
+                {
+                    loginPolls = 0;
+                }
+            }
+            return false;
+        }
+        catch { return false; }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private static async Task<string> ExtractCursorPageOnUi(ICookieStore? cookies, CancellationToken cancellationToken)
+    {
+        var window = new Window
+        {
+            Width = 1,
+            Height = 1,
+            WindowStyle = WindowStyle.None,
+            ShowInTaskbar = false,
+            Opacity = 0,
+            ShowActivated = false,
+            Title = "Usage Widget extract"
+        };
+        var web = new WebView2();
+        window.Content = web;
+        window.Show();
+        try
+        {
+            var env = await CoreWebView2Environment.CreateAsync(userDataFolder: Paths.WebViewUserData);
+            await web.EnsureCoreWebView2Async(env);
+            web.CoreWebView2.Navigate(CursorEndpoints.SpendingPage);
+            var deadline = DateTime.UtcNow.AddSeconds(25);
+            var loginPolls = 0;
+            var dashboardPolls = 0;
+            var consentClicks = 0;
+            var lastConsentClick = DateTime.MinValue;
+            while (DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(500, cancellationToken);
+                var currentUrl = web.CoreWebView2.Source ?? "";
+                if (CursorEndpoints.IsConsentUrl(currentUrl))
+                {
+                    loginPolls = 0;
+                    dashboardPolls = 0;
+                    if (consentClicks < 4 && (DateTime.UtcNow - lastConsentClick).TotalMilliseconds >= 2500)
+                    {
+                        try
+                        {
+                            var raw = await web.ExecuteScriptAsync(CursorEndpoints.ConsentSignInClickJs);
+                            if (UnquoteJsString(raw) == "clicked")
+                            {
+                                lastConsentClick = DateTime.UtcNow;
+                                consentClicks++;
+                            }
+                        }
+                        catch { /* page still hydrating */ }
+                    }
+                    continue;
+                }
+                if (CursorEndpoints.IsInteractiveLoginUrl(currentUrl))
+                {
+                    loginPolls++;
+                    if (loginPolls >= 2)
+                        throw new SessionExpiredException(401, currentUrl);
+                    continue;
+                }
+                loginPolls = 0;
+                if (CursorEndpoints.IsDashboardUrl(currentUrl))
+                {
+                    dashboardPolls++;
+                    if (cookies is not null && await WebViewCookieBridge.WebViewHasSessionAsync(web, ProviderId.Cursor))
+                        await WebViewCookieBridge.CaptureAsync(web, cookies, ProviderId.Cursor);
+                    try
+                    {
+                        var raw = await web.ExecuteScriptAsync("document.body ? document.body.innerText : ''");
+                        var text = UnquoteJsString(raw);
+                        if (text.Contains("% used", StringComparison.OrdinalIgnoreCase) || dashboardPolls >= 8)
+                            return text;
+                    }
+                    catch { /* page still loading */ }
+                }
+            }
+            throw new TimeoutException("Timed out reading Cursor usage page");
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     private static async Task<string> ExtractOnUi(string url, CancellationToken cancellationToken)

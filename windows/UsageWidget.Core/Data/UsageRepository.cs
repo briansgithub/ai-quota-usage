@@ -177,16 +177,26 @@ public sealed class UsageRepository
 
     private ProviderResult FetchProvider(ProviderId provider, bool allowHtmlFallback, long now)
     {
+        var fetchCursorPlan = _settings is null || !WidgetBars.IsSectionHidden(SoftwareSectionId.Cursor, _settings.HiddenWidgetBars, _settings.ShowCursorOnDemand, _settings.ShowGrokOnDemand);
+        var fetchCursorGrok = _settings is null || !WidgetBars.IsSectionHidden(SoftwareSectionId.GrokBot, _settings.HiddenWidgetBars, _settings.ShowCursorOnDemand, _settings.ShowGrokOnDemand);
         var result = provider switch
         {
-            ProviderId.Cursor => _cursor.Fetch(
-                now,
-                fetchPlan: _settings is null || !WidgetBars.IsSectionHidden(SoftwareSectionId.Cursor, _settings.HiddenWidgetBars, _settings.ShowCursorOnDemand, _settings.ShowGrokOnDemand),
-                fetchGrok: _settings is null || !WidgetBars.IsSectionHidden(SoftwareSectionId.GrokBot, _settings.HiddenWidgetBars, _settings.ShowCursorOnDemand, _settings.ShowGrokOnDemand)),
+            ProviderId.Cursor => _cursor.Fetch(now, fetchPlan: fetchCursorPlan, fetchGrok: fetchCursorGrok),
             ProviderId.Claude => _claude.Fetch(now),
             ProviderId.GeminiWeb => _geminiWeb.Fetch(now),
             _ => _openai.Fetch(now)
         };
+        if (provider == ProviderId.Cursor && result is ProviderResult.NeedsSignIn && _cookies.HasSession(ProviderId.Cursor))
+        {
+            // Cursor's xAI/SpaceXSI SSO stops at /oauth2/consent with a "Sign in" button when
+            // WorkosCursorSessionToken expires even though the SSO cookie is still live.
+            // Renew silently in a hidden WebView before clearing the session.
+            bool renewed;
+            try { renewed = _html.RenewCursorSessionAsync().GetAwaiter().GetResult(); }
+            catch { renewed = false; }
+            if (renewed && _cookies.HasSession(ProviderId.Cursor))
+                result = _cursor.Fetch(now, fetchPlan: fetchCursorPlan, fetchGrok: fetchCursorGrok);
+        }
         if (result is ProviderResult.Success or ProviderResult.NeedsSignIn) return result;
         if (result is ProviderResult.Failure failure && allowHtmlFallback && _cookies.HasSession(provider))
         {

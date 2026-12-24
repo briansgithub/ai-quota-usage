@@ -351,4 +351,42 @@ class CursorUsageParserTest {
         assertTrue(snapshot.meters.any { it.id == "cursor.on_demand" })
         assertTrue(snapshot.meters.none { it.id == "cursor.grok_on_demand" })
     }
+
+    @Test
+    fun cursorConsentLoginAndDashboardUrlClassification() {
+        assertTrue(
+            CursorEndpoints.isConsentUrl(
+                "https://accounts.spacexsi.com/oauth2/consent?response_type=code&client_id=9e8c1cce"
+            )
+        )
+        assertTrue(
+            CursorEndpoints.isConsentUrl(
+                "https://accounts.x.ai/oauth2/consent?response_type=code"
+            )
+        )
+        // return_to query param mentioning /oauth2/consent on /sign-in must NOT count as consent
+        org.junit.Assert.assertFalse(
+            CursorEndpoints.isConsentUrl(
+                "https://accounts.spacexsi.com/sign-in?redirect=oauth2-provider&return_to=%2Foauth2%2Fconsent"
+            )
+        )
+        assertTrue(
+            CursorEndpoints.isInteractiveLoginUrl(
+                "https://accounts.spacexsi.com/sign-in?redirect=oauth2-provider&return_to=%2Foauth2%2Fconsent"
+            )
+        )
+        org.junit.Assert.assertFalse(
+            CursorEndpoints.isInteractiveLoginUrl(
+                "https://cursor.com/api/auth/login?redirect_uri=https%3A%2F%2Fcursor.com%2Fdashboard%2Fspending"
+            )
+        )
+        org.junit.Assert.assertFalse(
+            CursorEndpoints.isDashboardUrl(
+                "https://cursor.com/api/auth/login?redirect_uri=https%3A%2F%2Fcursor.com%2Fdashboard%2Fspending"
+            )
+        )
+        assertTrue(CursorEndpoints.isDashboardUrl("https://cursor.com/dashboard/spending"))
+        assertTrue(CursorEndpoints.isDashboardUrl("https://cursor.com/dashboard/billing"))
+        assertTrue(CursorEndpoints.isDashboardUrl("https://www.cursor.com/settings"))
+    }
 }

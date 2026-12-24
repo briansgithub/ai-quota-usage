@@ -1,3 +1,5 @@
+using System.Net;
+using System.Text;
 using UsageWidget;
 using Xunit;
 
@@ -323,5 +325,86 @@ public class CursorUsageParserTest
         var snapshot = CursorUsageParser.ToSnapshot(plan, grok);
         Assert.Contains(snapshot.MeterList, m => m.Id == "cursor.on_demand");
         Assert.DoesNotContain(snapshot.MeterList, m => m.Id == "cursor.grok_on_demand");
+    }
+
+    [Fact]
+    public void CursorConsentLoginAndDashboardUrlClassification()
+    {
+        Assert.True(CursorEndpoints.IsConsentUrl("https://accounts.spacexsi.com/oauth2/consent?response_type=code&client_id=9e8c1cce"));
+        Assert.True(CursorEndpoints.IsConsentUrl("https://accounts.x.ai/oauth2/consent?response_type=code"));
+        Assert.False(CursorEndpoints.IsConsentUrl("https://accounts.spacexsi.com/sign-in?redirect=oauth2-provider&return_to=%2Foauth2%2Fconsent"));
+        Assert.True(CursorEndpoints.IsInteractiveLoginUrl("https://accounts.spacexsi.com/sign-in?redirect=oauth2-provider&return_to=%2Foauth2%2Fconsent"));
+        Assert.False(CursorEndpoints.IsInteractiveLoginUrl("https://cursor.com/api/auth/login?redirect_uri=https%3A%2F%2Fcursor.com%2Fdashboard%2Fspending"));
+        Assert.False(CursorEndpoints.IsDashboardUrl("https://cursor.com/api/auth/login?redirect_uri=https%3A%2F%2Fcursor.com%2Fdashboard%2Fspending"));
+        Assert.True(CursorEndpoints.IsDashboardUrl("https://cursor.com/dashboard/spending"));
+        Assert.True(CursorEndpoints.IsDashboardUrl("https://cursor.com/dashboard/billing"));
+        Assert.True(CursorEndpoints.IsDashboardUrl("https://www.cursor.com/settings"));
+    }
+
+    [Fact]
+    public void RepositoryRenewsExpiredCursorSessionViaConsentExtractorAndRetries()
+    {
+        var cookies = new MemoryCookieStore();
+        cookies.SaveCookies("cursor.com", "WorkosCursorSessionToken=expired-token");
+        var summaryJson = Fixture.Load("cursor-usage-summary.json");
+        var sandJson = Fixture.Load("cursor-sand-usage.json");
+        var handler = new StubHandler(req =>
+        {
+            var cookie = req.Headers.TryGetValues("Cookie", out var vals) ? string.Join("; ", vals) : "";
+            if (cookie.Contains("expired-token"))
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = new StringContent("""{"error":"not_authenticated"}""", Encoding.UTF8, "application/json") };
+            var body = req.RequestUri!.AbsolutePath.Contains("usage-summary") ? summaryJson : sandJson;
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+        });
+        var extractor = new FakeCursorRenewer(() =>
+        {
+            cookies.SaveCookies("cursor.com", "WorkosCursorSessionToken=fresh-token");
+            return true;
+        });
+        var repo = new UsageRepository(cookies, html: extractor, http: new AuthenticatedHttp(cookies, handler));
+
+        var snapshot = repo.Refresh(allowHtmlFallback: false, only: new[] { ProviderId.Cursor });
+
+        Assert.Equal(1, extractor.RenewCalls);
+        Assert.True(cookies.HasSession(ProviderId.Cursor));
+        var cursor = snapshot.Provider(ProviderId.Cursor);
+        Assert.NotNull(cursor);
+        Assert.Equal("OK", cursor!.Status);
+        Assert.Contains(cursor.MeterList, m => m.Id == "cursor.models");
+    }
+
+    [Fact]
+    public void RepositoryClearsCursorWhenSilentRenewalFails()
+    {
+        var cookies = new MemoryCookieStore();
+        cookies.SaveCookies("cursor.com", "WorkosCursorSessionToken=expired-token");
+        var handler = new StubHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = new StringContent("""{"error":"not_authenticated"}""", Encoding.UTF8, "application/json") });
+        var extractor = new FakeCursorRenewer(() => false);
+        var repo = new UsageRepository(cookies, html: extractor, http: new AuthenticatedHttp(cookies, handler));
+
+        var snapshot = repo.Refresh(allowHtmlFallback: false, only: new[] { ProviderId.Cursor });
+
+        Assert.Equal(1, extractor.RenewCalls);
+        Assert.False(cookies.HasSession(ProviderId.Cursor));
+        Assert.Equal(ProviderStatus.Unsigned, snapshot.Provider(ProviderId.Cursor)?.ProviderStatus);
+    }
+
+    private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        protected override HttpResponseMessage Send(HttpRequestMessage request, CancellationToken cancellationToken) => respond(request);
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => Task.FromResult(respond(request));
+    }
+
+    private sealed class FakeCursorRenewer(Func<bool> onRenew) : IHtmlExtractor
+    {
+        public int RenewCalls { get; private set; }
+        public Task<string> ExtractPageTextAsync(ProviderId provider, CancellationToken cancellationToken = default) =>
+            Task.FromException<string>(new InvalidOperationException("unexpected html fallback"));
+        public Task<bool> RenewCursorSessionAsync(CancellationToken cancellationToken = default)
+        {
+            RenewCalls++;
+            return Task.FromResult(onRenew());
+        }
     }
 }

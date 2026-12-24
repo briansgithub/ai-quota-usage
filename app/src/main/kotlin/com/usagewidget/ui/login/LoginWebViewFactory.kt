@@ -161,12 +161,36 @@ fun createLoginWebView(
             }
         }
 
+        var consentClicks = 0
+        var lastConsentClickAt = 0L
+
+        fun tryAutoConfirmCursorConsent(view: WebView, attempt: Int = 0) {
+            if (provider != ProviderId.CURSOR) return
+            val currentUrl = view.url.orEmpty()
+            if (!CursorEndpoints.isConsentUrl(currentUrl)) return
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (consentClicks >= 4 || (consentClicks > 0 && now - lastConsentClickAt < 2500L)) return
+            view.evaluateJavascript(CursorEndpoints.CONSENT_SIGN_IN_CLICK_JS) { raw ->
+                if (raw?.contains("clicked") == true) {
+                    consentClicks++
+                    lastConsentClickAt = android.os.SystemClock.elapsedRealtime()
+                } else if (attempt < 8) {
+                    view.postDelayed({ tryAutoConfirmCursorConsent(view, attempt + 1) }, 400)
+                }
+            }
+        }
+
         override fun onPageFinished(view: WebView, url: String) {
             emit { copy(url = url, title = view.title.orEmpty(), progress = 100) }
             if (looksLikeGoogleBlock(url, view.title)) emit { copy(googleBlocked = true) }
+            if (provider == ProviderId.CURSOR && CursorEndpoints.isConsentUrl(url)) {
+                view.postDelayed({ tryAutoConfirmCursorConsent(view) }, 350)
+            }
+            CookieManager.getInstance().flush()
             store.captureFromCookieManager(provider)
             if (store.hasSession(provider) && landedOnProviderHome(provider, url)) {
                 view.postDelayed({
+                    CookieManager.getInstance().flush()
                     store.captureFromCookieManager(provider)
                     if (store.hasSession(provider)) onMaybeSignedIn()
                 }, 600)
@@ -232,11 +256,7 @@ fun loginFallbackUrl(provider: ProviderId): String = when (provider) {
 fun landedOnProviderHome(provider: ProviderId, url: String): Boolean {
     val lower = url.lowercase()
     return when (provider) {
-        ProviderId.CURSOR ->
-            lower.contains("cursor.com") &&
-                (lower.contains("/dashboard") || lower.contains("/settings")) &&
-                !lower.contains("login") &&
-                !lower.contains("authenticator")
+        ProviderId.CURSOR -> CursorEndpoints.isDashboardUrl(url)
         ProviderId.OPENAI ->
             (lower.contains("chatgpt.com") || lower.contains("chat.openai.com")) &&
                 !lower.contains("/auth") &&
