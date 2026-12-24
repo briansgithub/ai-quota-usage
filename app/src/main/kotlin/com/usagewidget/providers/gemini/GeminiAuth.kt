@@ -18,26 +18,40 @@ object GeminiOAuth {
     const val CLIENT_ID = "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com"
     const val TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
     const val USER_AGENT = "antigravity/2.34.0 (aidev_client; os_type=android; arch=arm64)"
-    private const val REFERENCE = "https://raw.githubusercontent.com/PowerUserZ/OpenTokenUsage/main/docs/providers/antigravity.md"
+    // Live doc first; 2026-12-24 upstream rewrote main to the official CLI and dropped the
+    // installed-app client. Keep a pinned revision that still publishes it.
+    internal const val REFERENCE =
+        "https://raw.githubusercontent.com/PowerUserZ/OpenTokenUsage/main/docs/providers/antigravity.md"
+    internal const val REFERENCE_PINNED =
+        "https://raw.githubusercontent.com/PowerUserZ/OpenTokenUsage/24dd6122332e5f24e095070d4f94ec538a2f2f54/docs/providers/antigravity.md"
+    private val REFERENCES = listOf(REFERENCE, REFERENCE_PINNED)
     private val http = OkHttpClient.Builder().callTimeout(10, TimeUnit.SECONDS).followRedirects(false).build()
     @Volatile private var cachedPublicCredential: String? = null
 
     internal enum class RefreshStatus { OK, AUTH_REJECTED, TRANSIENT_FAILURE }
     internal data class RefreshResult(val status: RefreshStatus, val outcome: FetchOutcome = FetchOutcome.UNKNOWN)
 
+    internal fun credentialFromReference(text: String): String? {
+        if (text.length > 100_000 || !text.contains("client_id=$CLIENT_ID")) return null
+        return Regex("client_secret=(GOCSPX-[A-Za-z0-9_-]+)").find(text)?.groupValues?.get(1)
+    }
+
     // Public installed-app credential resolved in memory only; never persisted or logged.
     private fun publicClientCredential(): String? {
         cachedPublicCredential?.let { return it }
-        val resolved = runCatching {
-            http.newCall(Request.Builder().url(REFERENCE).build()).execute().use {
-                if (!it.isSuccessful) return@use null
-                val text = it.body?.string() ?: return@use null
-                if (text.length > 100_000 || !text.contains("client_id=$CLIENT_ID")) return@use null
-                Regex("client_secret=(GOCSPX-[A-Za-z0-9_-]+)").find(text)?.groupValues?.get(1)
+        for (url in REFERENCES) {
+            val resolved = runCatching {
+                http.newCall(Request.Builder().url(url).build()).execute().use {
+                    if (!it.isSuccessful) return@use null
+                    credentialFromReference(it.body?.string() ?: return@use null)
+                }
+            }.getOrNull()
+            if (resolved != null) {
+                cachedPublicCredential = resolved
+                return resolved
             }
-        }.getOrNull()
-        if (resolved != null) cachedPublicCredential = resolved
-        return resolved
+        }
+        return null
     }
 
     fun exchange(store: SecureCookieStore, fields: Map<String, String>): Boolean =

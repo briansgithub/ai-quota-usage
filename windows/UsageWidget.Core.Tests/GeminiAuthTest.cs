@@ -7,6 +7,34 @@ namespace UsageWidget.Tests;
 
 public class GeminiAuthTest
 {
+    [Fact]
+    public void CredentialFromReferenceReadsPublishedClientAndIgnoresCliOnlyDocs()
+    {
+        var published = "client_id=" + GeminiOAuth.ClientId + "\n&client_secret=GOCSPX-synthetic-test-secret";
+        Assert.Equal("GOCSPX-synthetic-test-secret", GeminiOAuth.CredentialFromReference(published));
+        Assert.Null(GeminiOAuth.CredentialFromReference("agy usage --json\nGoogle's documented command"));
+        Assert.Null(GeminiOAuth.CredentialFromReference("client_id=" + GeminiOAuth.ClientId));
+        Assert.Contains("24dd6122332e5f24e095070d4f94ec538a2f2f54", GeminiOAuth.CredentialReferencePinned);
+    }
+
+    [Fact]
+    public void PublicClientCredentialFallsBackToPinnedReferenceWhenMainDropsTheClient()
+    {
+        using var http = new HttpClient(new Handler(request =>
+        {
+            var url = request.RequestUri!.AbsoluteUri;
+            if (url == GeminiOAuth.CredentialReference)
+                return new(HttpStatusCode.OK) { Content = new StringContent("agy usage --json") };
+            if (url == GeminiOAuth.CredentialReferencePinned)
+                return new(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("client_id=" + GeminiOAuth.ClientId + "\nclient_secret=GOCSPX-synthetic-fallback")
+                };
+            return new(HttpStatusCode.NotFound);
+        }));
+        Assert.Equal("GOCSPX-synthetic-fallback", GeminiOAuth.PublicClientCredential(http));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

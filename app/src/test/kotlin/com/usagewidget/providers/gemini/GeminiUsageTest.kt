@@ -389,4 +389,15 @@ class GeminiUsageTest {
         val meters = GeminiUsageParser.merge(GeminiUsageParser.aicodeSummary(raw))
         assertEquals(listOf("gemini.gemini-5h", "gemini.3p-weekly"), meters.map { it.id })
     }
+
+    @Test fun credentialFromReferenceReadsPublishedClientAndIgnoresCliOnlyDocs() {
+        val published = """
+            client_id=${GeminiOAuth.CLIENT_ID}
+            &client_secret=GOCSPX-synthetic-test-secret
+        """.trimIndent()
+        assertEquals("GOCSPX-synthetic-test-secret", GeminiOAuth.credentialFromReference(published))
+        assertNull(GeminiOAuth.credentialFromReference("agy usage --json\nGoogle's documented command"))
+        assertNull(GeminiOAuth.credentialFromReference("client_id=${GeminiOAuth.CLIENT_ID}"))
+        assertTrue(GeminiOAuth.REFERENCE_PINNED.contains("24dd6122332e5f24e095070d4f94ec538a2f2f54"))
+    }
 }

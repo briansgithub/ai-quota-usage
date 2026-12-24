@@ -13,26 +13,38 @@ public static class GeminiOAuth
     public const string ClientId = "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com";
     public const string TokenEndpoint = "https://oauth2.googleapis.com/token";
     public const string CredentialReference = "https://raw.githubusercontent.com/PowerUserZ/OpenTokenUsage/main/docs/providers/antigravity.md";
+    // 2026-12-24 upstream rewrote main to the official CLI and dropped the installed-app client.
+    public const string CredentialReferencePinned = "https://raw.githubusercontent.com/PowerUserZ/OpenTokenUsage/24dd6122332e5f24e095070d4f94ec538a2f2f54/docs/providers/antigravity.md";
     public const string StorageKey = "gemini-oauth.invalid";
     public const string UserAgent = "antigravity/2.34.0 (aidev_client; os_type=windows; arch=amd64)";
     public const string CredentialTarget = "gemini:antigravity";
     public const string VscdbOAuthKey = "antigravityUnifiedStateSync.oauthToken";
     private static volatile string? _cachedPublicCredential;
+    private static readonly string[] CredentialReferences = { CredentialReference, CredentialReferencePinned };
+
+    public static string? CredentialFromReference(string text)
+    {
+        if (text.Length > 100_000 || !text.Contains("client_id=" + ClientId)) return null;
+        var match = Regex.Match(text, @"client_secret=(GOCSPX-[A-Za-z0-9_-]+)");
+        return match.Success ? match.Groups[1].Value : null;
+    }
 
     // The installed-app credential is published upstream. Resolve only in memory; never log or persist it.
     public static string? PublicClientCredential(HttpClient http)
     {
         if (_cachedPublicCredential is { } cached) return cached;
-        try
+        foreach (var url in CredentialReferences)
         {
-            var reference = http.GetStringAsync(CredentialReference).GetAwaiter().GetResult();
-            if (reference.Length > 100_000 || !reference.Contains("client_id=" + ClientId)) return null;
-            var match = Regex.Match(reference, @"client_secret=(GOCSPX-[A-Za-z0-9_-]+)");
-            if (!match.Success) return null;
-            _cachedPublicCredential = match.Groups[1].Value;
-            return _cachedPublicCredential;
+            try
+            {
+                var resolved = CredentialFromReference(http.GetStringAsync(url).GetAwaiter().GetResult());
+                if (resolved is null) continue;
+                _cachedPublicCredential = resolved;
+                return resolved;
+            }
+            catch { }
         }
-        catch { return null; }
+        return null;
     }
 }
 
