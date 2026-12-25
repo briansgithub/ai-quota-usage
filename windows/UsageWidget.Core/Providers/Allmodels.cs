@@ -12,9 +12,9 @@ namespace UsageWidget;
 /// - <c>GET /api/me/billing/history?limit=100[&amp;cursor=...]</c> -&gt; <c>{ items: [{ amountCredits, ... }], nextCursor }</c>
 ///
 /// Spend-cap progress bar is derived from:
-///   totalAdded = sum of all positive transaction amounts
-///   spent      = max(0, totalAdded - balanceUsd)
-///   used%      = clamp(spent / totalAdded * 100, 0, 100)
+///   recentTopup = most recent positive `topup` transaction amount (fallback: most recent positive entry)
+///   used        = max(0, recentTopup - balanceUsd)
+///   used%       = clamp(used / recentTopup * 100, 0, 100)
 /// </summary>
 public static class AllmodelsEndpoints
 {
@@ -74,12 +74,22 @@ public static class AllmodelsMeterIds
 
 public sealed record AllmodelsBalance(double BalanceUsd, double? Credits = null);
 
-public sealed record AllmodelsHistoryPage(double PositiveAddedUsd, int ItemCount, string? NextCursor);
+public sealed record AllmodelsTxnAmount(double Usd, long? CreatedAtMs);
+
+public sealed record AllmodelsHistoryPage(
+    AllmodelsTxnAmount? LatestTopup,
+    AllmodelsTxnAmount? LatestPositive,
+    int ItemCount,
+    string? NextCursor);
 
 public static class AllmodelsUsageParser
 {
     private static readonly Regex BalanceHeadingRegex = new(
         @"Credit\s+balance\s+\$([0-9,]+(?:\.[0-9]+)?)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex TopupLineAmountRegex = new(
+        @"\btopup\b[^\r\n]*?\+\$([0-9,]+(?:\.[0-9]+)?)",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex PositiveAmountRegex = new(
@@ -103,7 +113,8 @@ public static class AllmodelsUsageParser
         var items = JsonNav.Field(root, "items").AsArr()
             ?? throw new ArgumentException("Allmodels billing history response is missing items");
 
-        var positiveUsd = 0.0;
+        AllmodelsTxnAmount? latestTopup = null;
+        AllmodelsTxnAmount? latestPositive = null;
         var count = 0;
         foreach (var node in items)
         {
@@ -114,20 +125,35 @@ public static class AllmodelsUsageParser
             double? usd = amountCredits is { } ac && double.IsFinite(ac)
                 ? ac / AllmodelsMeterIds.CreditsPerUsd
                 : item.Obj("metadata").Num("amountUsd", "amount_usd");
-            if (usd is { } v && double.IsFinite(v) && v > 0.0)
-                positiveUsd += v;
+            if (usd is not { } v || !double.IsFinite(v) || v <= 0.0) continue;
+
+            var createdAt = item.Long("createdAt", "created_at");
+            var candidate = new AllmodelsTxnAmount(v, createdAt);
+            latestPositive = PickNewer(latestPositive, candidate);
+            var type = item.Str("type") ?? "";
+            if (type.Equals("topup", StringComparison.OrdinalIgnoreCase) ||
+                type.Equals("top_up", StringComparison.OrdinalIgnoreCase))
+                latestTopup = PickNewer(latestTopup, candidate);
         }
 
         var next = root.Str("nextCursor", "next_cursor");
-        return new AllmodelsHistoryPage(positiveUsd, count, string.IsNullOrWhiteSpace(next) ? null : next);
+        return new AllmodelsHistoryPage(latestTopup, latestPositive, count, string.IsNullOrWhiteSpace(next) ? null : next);
     }
 
     public static ProviderSnapshot ParseApi(string balanceRaw, IReadOnlyList<string> historyPagesRaw, string source = "json")
     {
         var balance = ParseBalance(balanceRaw);
-        var totalAddedUsd = historyPagesRaw.Sum(p => ParseHistoryPage(p).PositiveAddedUsd);
+        AllmodelsTxnAmount? latestTopup = null;
+        AllmodelsTxnAmount? latestPositive = null;
+        foreach (var rawPage in historyPagesRaw)
+        {
+            var page = ParseHistoryPage(rawPage);
+            if (page.LatestTopup is not null) latestTopup = PickNewer(latestTopup, page.LatestTopup);
+            if (page.LatestPositive is not null) latestPositive = PickNewer(latestPositive, page.LatestPositive);
+        }
+        var recentTopupUsd = latestTopup?.Usd ?? latestPositive?.Usd ?? 0.0;
         var diagnostic = UsageDump.AllmodelsPayload(balanceRaw, historyPagesRaw.Count > 0 ? historyPagesRaw[0] : null);
-        return BuildSnapshot(balance.BalanceUsd, totalAddedUsd, source, diagnostic);
+        return BuildSnapshot(balance.BalanceUsd, recentTopupUsd, source, diagnostic);
     }
 
     /// <summary>
@@ -180,41 +206,54 @@ public static class AllmodelsUsageParser
 
         var historyIdx = text.IndexOf("Transaction history", StringComparison.OrdinalIgnoreCase);
         var historySection = historyIdx >= 0 ? text[historyIdx..] : "";
-        var totalAddedUsd = 0.0;
-        foreach (Match m in PositiveAmountRegex.Matches(historySection))
+        var recentTopupUsd = 0.0;
+        var topupMatch = TopupLineAmountRegex.Match(historySection);
+        if (topupMatch.Success && TryParseUsd(topupMatch.Groups[1].Value, out var topupAmt) && topupAmt > 0.0)
         {
-            if (TryParseUsd(m.Groups[1].Value, out var amt) && amt > 0.0)
-                totalAddedUsd += amt;
+            recentTopupUsd = topupAmt;
         }
-        return BuildSnapshot(balanceUsd, totalAddedUsd, source, diagnosticJson: null);
+        else
+        {
+            foreach (Match m in PositiveAmountRegex.Matches(historySection))
+            {
+                if (TryParseUsd(m.Groups[1].Value, out var amt) && amt > 0.0)
+                {
+                    recentTopupUsd = amt;
+                    break;
+                }
+            }
+        }
+        return BuildSnapshot(balanceUsd, recentTopupUsd, source, diagnosticJson: null);
     }
 
     public static ProviderSnapshot BuildSnapshot(
         double balanceUsd,
-        double totalAddedUsd,
+        double recentTopupUsd,
         string source = "json",
         string? diagnosticJson = null)
     {
         var safeBalance = double.IsFinite(balanceUsd) ? Math.Max(0.0, balanceUsd) : 0.0;
-        var effectiveTotal = double.IsFinite(totalAddedUsd) && totalAddedUsd > 0.0
-            ? totalAddedUsd
+        var effectiveTopup = double.IsFinite(recentTopupUsd) && recentTopupUsd > 0.0
+            ? recentTopupUsd
             : safeBalance > 0.0 ? safeBalance : 0.0;
 
+        double usedUsd;
         double usedPercent;
         double remainingPercent;
-        if (effectiveTotal <= 0.0)
+        if (effectiveTopup <= 0.0)
         {
+            usedUsd = 0.0;
             usedPercent = 100.0;
             remainingPercent = 0.0;
         }
         else
         {
-            var spent = Math.Max(0.0, effectiveTotal - safeBalance);
-            usedPercent = Math.Clamp(spent / effectiveTotal * 100.0, 0.0, 100.0);
+            usedUsd = Math.Max(0.0, effectiveTopup - safeBalance);
+            usedPercent = Math.Clamp(usedUsd / effectiveTopup * 100.0, 0.0, 100.0);
             remainingPercent = Percent.RemainingFromUsed(usedPercent) ?? Math.Clamp(100.0 - usedPercent, 0.0, 100.0);
         }
 
-        var title = $"{FormatUsd(safeBalance)} / {FormatUsd(effectiveTotal)} left";
+        var title = $"{FormatUsd(usedUsd)} / {FormatUsd(effectiveTopup)}";
         var meter = new UsageMeter(
             Id: AllmodelsMeterIds.Credits,
             Title: title,
@@ -236,6 +275,14 @@ public static class AllmodelsUsageParser
     {
         var safe = double.IsFinite(dollars) ? Math.Max(0.0, dollars) : 0.0;
         return "$" + safe.ToString("N2", CultureInfo.InvariantCulture);
+    }
+
+    private static AllmodelsTxnAmount PickNewer(AllmodelsTxnAmount? current, AllmodelsTxnAmount candidate)
+    {
+        if (current is null) return candidate;
+        return current.CreatedAtMs is { } curAt && candidate.CreatedAtMs is { } candAt && candAt > curAt
+            ? candidate
+            : current;
     }
 
     private static bool TryParseUsd(string raw, out double value) =>
@@ -273,10 +320,10 @@ public sealed class AllmodelsUsageClient
             string? cursor = null;
             for (var page = 0; page < AllmodelsEndpoints.MaxHistoryPages; page++)
             {
-                var historyRes = _http.GetJson(AllmodelsEndpoints.History(cursor), host, headers);
+                var historyRes = _http.GetJson(AllmodelsEndpoints.History(cursor, limit: 25), host, headers);
                 pages.Add(historyRes.Body);
                 var parsed = AllmodelsUsageParser.ParseHistoryPage(historyRes.Body);
-                if (string.IsNullOrWhiteSpace(parsed.NextCursor) || !seenCursors.Add(parsed.NextCursor))
+                if (parsed.LatestTopup is not null || string.IsNullOrWhiteSpace(parsed.NextCursor) || !seenCursors.Add(parsed.NextCursor))
                     break;
                 cursor = parsed.NextCursor;
             }

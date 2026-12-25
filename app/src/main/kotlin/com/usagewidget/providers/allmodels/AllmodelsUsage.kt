@@ -33,9 +33,9 @@ import kotlinx.serialization.json.JsonObject
  * - `GET /api/me/billing/history?limit=100[&cursor=...]` -> `{ items: [{ amountCredits, ... }], nextCursor }`
  *
  * Spend-cap progress bar is derived from:
- *   totalAdded = sum of all positive transaction amounts
- *   spent      = max(0, totalAdded - balanceUsd)
- *   used%      = clamp(spent / totalAdded * 100, 0, 100)
+ *   recentTopup = most recent positive `topup` transaction amount (fallback: most recent positive entry)
+ *   used        = max(0, recentTopup - balanceUsd)
+ *   used%       = clamp(used / recentTopup * 100, 0, 100)
  */
 object AllmodelsEndpoints {
     const val ORIGIN = "https://dash.allmodels.io"
@@ -90,8 +90,14 @@ data class AllmodelsBalance(
     val credits: Double? = null
 )
 
+data class AllmodelsTxnAmount(
+    val usd: Double,
+    val createdAtMs: Long?
+)
+
 data class AllmodelsHistoryPage(
-    val positiveAddedUsd: Double,
+    val latestTopup: AllmodelsTxnAmount?,
+    val latestPositive: AllmodelsTxnAmount?,
     val itemCount: Int,
     val nextCursor: String?
 )
@@ -99,6 +105,10 @@ data class AllmodelsHistoryPage(
 object AllmodelsUsageParser {
     private val balanceHeadingRegex = Regex(
         """Credit\s+balance\s+\$([0-9,]+(?:\.[0-9]+)?)""",
+        RegexOption.IGNORE_CASE
+    )
+    private val topupLineAmountRegex = Regex(
+        """\btopup\b[^\r\n]*?\+\$([0-9,]+(?:\.[0-9]+)?)""",
         RegexOption.IGNORE_CASE
     )
     private val positiveAmountRegex = Regex("""\+\$([0-9,]+(?:\.[0-9]+)?)""")
@@ -122,7 +132,8 @@ object AllmodelsUsageParser {
         val root = JsonNav.parseObject(raw)
         val items = root["items"] as? JsonArray
             ?: throw IllegalArgumentException("Allmodels billing history response is missing items")
-        var positiveUsd = 0.0
+        var latestTopup: AllmodelsTxnAmount? = null
+        var latestPositive: AllmodelsTxnAmount? = null
         for (element in items) {
             val item = element as? JsonObject ?: continue
             val amountCredits = item.num("amountCredits", "amount_credits")
@@ -131,13 +142,19 @@ object AllmodelsUsageParser {
                     amountCredits / AllmodelsMeterIds.CREDITS_PER_USD
                 else -> item.obj("metadata")?.num("amountUsd", "amount_usd")
             }
-            if (usd != null && usd.isFinite() && usd > 0.0) {
-                positiveUsd += usd
+            if (usd == null || !usd.isFinite() || usd <= 0.0) continue
+            val createdAt = item.num("createdAt", "created_at")?.toLong()
+            val candidate = AllmodelsTxnAmount(usd = usd, createdAtMs = createdAt)
+            latestPositive = pickNewer(latestPositive, candidate)
+            val type = item.str("type").orEmpty()
+            if (type.equals("topup", ignoreCase = true) || type.equals("top_up", ignoreCase = true)) {
+                latestTopup = pickNewer(latestTopup, candidate)
             }
         }
         val nextCursor = root.str("nextCursor", "next_cursor")?.takeIf { it.isNotBlank() }
         return AllmodelsHistoryPage(
-            positiveAddedUsd = positiveUsd,
+            latestTopup = latestTopup,
+            latestPositive = latestPositive,
             itemCount = items.size,
             nextCursor = nextCursor
         )
@@ -149,11 +166,18 @@ object AllmodelsUsageParser {
         source: String = "json"
     ): ProviderSnapshot {
         val balance = parseBalance(balanceRaw)
-        val totalAddedUsd = historyPagesRaw.sumOf { parseHistoryPage(it).positiveAddedUsd }
+        var latestTopup: AllmodelsTxnAmount? = null
+        var latestPositive: AllmodelsTxnAmount? = null
+        for (rawPage in historyPagesRaw) {
+            val page = parseHistoryPage(rawPage)
+            page.latestTopup?.let { latestTopup = pickNewer(latestTopup, it) }
+            page.latestPositive?.let { latestPositive = pickNewer(latestPositive, it) }
+        }
+        val recentTopupUsd = latestTopup?.usd ?: latestPositive?.usd ?: 0.0
         val diagnostic = UsageDump.allmodelsPayload(balanceRaw, historyPagesRaw.firstOrNull())
         return buildSnapshot(
             balanceUsd = balance.balanceUsd,
-            totalAddedUsd = totalAddedUsd,
+            recentTopupUsd = recentTopupUsd,
             source = source,
             diagnosticJson = diagnostic
         )
@@ -193,13 +217,16 @@ object AllmodelsUsageParser {
             ?: throw IllegalArgumentException("Could not parse Allmodels Credit balance")
         val historyIdx = text.indexOf("Transaction history", ignoreCase = true)
         val historySection = if (historyIdx >= 0) text.substring(historyIdx) else ""
-        val totalAddedUsd = positiveAmountRegex.findAll(historySection)
-            .mapNotNull { parseUsdNumber(it.groupValues[1]) }
-            .filter { it > 0.0 }
-            .sum()
+        val recentTopupUsd = topupLineAmountRegex.find(historySection)
+            ?.let { parseUsdNumber(it.groupValues[1]) }
+            ?.takeIf { it > 0.0 }
+            ?: positiveAmountRegex.findAll(historySection)
+                .mapNotNull { parseUsdNumber(it.groupValues[1]) }
+                .firstOrNull { it > 0.0 }
+            ?: 0.0
         return buildSnapshot(
             balanceUsd = balanceUsd,
-            totalAddedUsd = totalAddedUsd,
+            recentTopupUsd = recentTopupUsd,
             source = source,
             diagnosticJson = null
         )
@@ -207,27 +234,29 @@ object AllmodelsUsageParser {
 
     fun buildSnapshot(
         balanceUsd: Double,
-        totalAddedUsd: Double,
+        recentTopupUsd: Double,
         source: String = "json",
         diagnosticJson: String? = null
     ): ProviderSnapshot {
         val safeBalance = if (balanceUsd.isFinite()) balanceUsd.coerceAtLeast(0.0) else 0.0
-        val effectiveTotal = when {
-            totalAddedUsd.isFinite() && totalAddedUsd > 0.0 -> totalAddedUsd
+        val effectiveTopup = when {
+            recentTopupUsd.isFinite() && recentTopupUsd > 0.0 -> recentTopupUsd
             safeBalance > 0.0 -> safeBalance
             else -> 0.0
         }
+        val usedUsd: Double
         val usedPercent: Double
         val remainingPercent: Double
-        if (effectiveTotal <= 0.0) {
+        if (effectiveTopup <= 0.0) {
+            usedUsd = 0.0
             usedPercent = 100.0
             remainingPercent = 0.0
         } else {
-            val spent = (effectiveTotal - safeBalance).coerceAtLeast(0.0)
-            usedPercent = (spent / effectiveTotal * 100.0).coerceIn(0.0, 100.0)
+            usedUsd = (effectiveTopup - safeBalance).coerceAtLeast(0.0)
+            usedPercent = (usedUsd / effectiveTopup * 100.0).coerceIn(0.0, 100.0)
             remainingPercent = Percent.remainingFromUsed(usedPercent) ?: (100.0 - usedPercent).coerceIn(0.0, 100.0)
         }
-        val title = "${formatUsd(safeBalance)} / ${formatUsd(effectiveTotal)} left"
+        val title = "${formatUsd(usedUsd)} / ${formatUsd(effectiveTopup)}"
         val meter = UsageMeter(
             id = AllmodelsMeterIds.CREDITS,
             title = title,
@@ -249,6 +278,13 @@ object AllmodelsUsageParser {
     fun formatUsd(dollars: Double): String {
         val safe = if (dollars.isFinite()) dollars.coerceAtLeast(0.0) else 0.0
         return String.format(Locale.US, "$%,.2f", safe)
+    }
+
+    private fun pickNewer(current: AllmodelsTxnAmount?, candidate: AllmodelsTxnAmount): AllmodelsTxnAmount {
+        if (current == null) return candidate
+        val curAt = current.createdAtMs
+        val candAt = candidate.createdAtMs
+        return if (curAt != null && candAt != null && candAt > curAt) candidate else current
     }
 
     private fun parseUsdNumber(raw: String): Double? =
@@ -274,12 +310,12 @@ class AllmodelsUsageClient(
             val seenCursors = mutableSetOf<String>()
             var cursor: String? = null
             for (page in 0 until AllmodelsEndpoints.MAX_HISTORY_PAGES) {
-                val url = AllmodelsEndpoints.history(cursor)
+                val url = AllmodelsEndpoints.history(cursor, limit = 25)
                 val historyRes = http.getJson(url, host, extraHeaders = headers)
                 pages += historyRes.body
                 val parsed = AllmodelsUsageParser.parseHistoryPage(historyRes.body)
                 val next = parsed.nextCursor
-                if (next.isNullOrBlank() || !seenCursors.add(next)) break
+                if (parsed.latestTopup != null || next.isNullOrBlank() || !seenCursors.add(next)) break
                 cursor = next
             }
             val snapshot = AllmodelsUsageParser.parseApi(balanceRes.body, pages, source = "json")
