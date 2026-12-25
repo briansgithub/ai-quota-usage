@@ -124,7 +124,7 @@ internal sealed class DpapiCookieStore : ICookieStore
         lock (_gate)
         {
             var dump = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var host in CursorEndpoints.CookieHosts.Concat(OpenAiEndpoints.CookieHosts).Concat(ClaudeEndpoints.CookieHosts).Concat(GeminiWebEndpoints.CookieHosts).Append(GeminiOAuth.StorageKey))
+            foreach (var host in CursorEndpoints.CookieHosts.Concat(OpenAiEndpoints.CookieHosts).Concat(ClaudeEndpoints.CookieHosts).Concat(GeminiWebEndpoints.CookieHosts).Concat(AllmodelsEndpoints.CookieHosts).Append(GeminiOAuth.StorageKey))
             {
                 var header = _memory.GetHeader(host);
                 if (!string.IsNullOrWhiteSpace(header))
@@ -264,6 +264,8 @@ internal sealed class WebViewHtmlExtractor : IHtmlExtractor
             return _dispatcher.InvokeAsync(() => ReadClaudeUsageJsonOnUi(cancellationToken)).Task.Unwrap();
         if (provider == ProviderId.GeminiWeb)
             return _dispatcher.InvokeAsync(() => ReadGeminiWebUsageOnUi(_cookies, cancellationToken)).Task.Unwrap();
+        if (provider == ProviderId.Allmodels)
+            return _dispatcher.InvokeAsync(() => ReadAllmodelsBillingOnUi(_cookies, cancellationToken)).Task.Unwrap();
         if (provider == ProviderId.Cursor)
             return _dispatcher.InvokeAsync(() => ExtractCursorPageOnUi(_cookies, cancellationToken)).Task.Unwrap();
         return _dispatcher.InvokeAsync(() => ExtractOnUi(OpenAiEndpoints.UsagePage, cancellationToken)).Task.Unwrap();
@@ -604,6 +606,82 @@ internal sealed class WebViewHtmlExtractor : IHtmlExtractor
         }
     }
 
+    private const string AllmodelsExtractJs =
+        "(function(){try{" +
+        "if(window.__uwAmResult)return window.__uwAmResult;" +
+        "if(!window.__uwAmStarted){window.__uwAmStarted=true;" +
+        "(async function(){try{" +
+        "var bRes=await fetch('/api/me/balance',{credentials:'include',cache:'no-store'});" +
+        "if(bRes.status===401||bRes.status===403){window.__uwAmResult='" + AllmodelsEndpoints.SignedOutSentinel + "';return;}" +
+        "if(!bRes.ok)throw new Error('balance '+bRes.status);" +
+        "var b=await bRes.json();" +
+        "var pages=[];var seen={};var cur=null;" +
+        "for(var p=0;p<20;p++){" +
+        "var u='/api/me/billing/history?limit=100'+(cur?'&cursor='+encodeURIComponent(cur):'');" +
+        "var hRes=await fetch(u,{credentials:'include',cache:'no-store'});" +
+        "if(hRes.status===401||hRes.status===403){window.__uwAmResult='" + AllmodelsEndpoints.SignedOutSentinel + "';return;}" +
+        "if(!hRes.ok)throw new Error('history '+hRes.status);" +
+        "var h=await hRes.json();pages.push(h);" +
+        "var nxt=h&&(h.nextCursor||h.next_cursor);" +
+        "if(!nxt||seen[nxt])break;seen[nxt]=true;cur=nxt;" +
+        "}" +
+        "window.__uwAmResult=JSON.stringify({balance:b,historyPages:pages});" +
+        "}catch(e){window.__uwAmFetchErr=true;}})();}" +
+        "if(window.__uwAmFetchErr){" +
+        "var t=(document.body&&document.body.innerText||'').trim();" +
+        "if(/Credit\\s+balance/i.test(t)&&!/Loading\\s+balance/i.test(t)&&!/Loading\\s+transactions/i.test(t)&&!/Credit\\s+balance\\s+\\$00\\.00/i.test(t))return t;" +
+        "}" +
+        "return '';" +
+        "}catch(e){return '';}})()";
+
+    private static async Task<string> ReadAllmodelsBillingOnUi(ICookieStore? cookies, CancellationToken cancellationToken)
+    {
+        var window = new Window
+        {
+            Width = 1,
+            Height = 1,
+            WindowStyle = WindowStyle.None,
+            ShowInTaskbar = false,
+            Opacity = 0,
+            ShowActivated = false,
+            Title = "Usage Widget extract"
+        };
+        var web = new WebView2();
+        window.Content = web;
+        window.Show();
+        try
+        {
+            var env = await CoreWebView2Environment.CreateAsync(userDataFolder: Paths.WebViewUserData);
+            await web.EnsureCoreWebView2Async(env);
+            web.CoreWebView2.Navigate(AllmodelsEndpoints.BillingPage);
+            var deadline = DateTime.UtcNow.AddSeconds(30);
+            while (DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(500, cancellationToken);
+                var currentUrl = web.CoreWebView2.Source ?? "";
+                if (AllmodelsEndpoints.IsAuthRoute(currentUrl))
+                    return AllmodelsEndpoints.SignedOutSentinel;
+                try
+                {
+                    var raw = await web.ExecuteScriptAsync(AllmodelsExtractJs);
+                    var value = UnquoteJsString(raw).Trim();
+                    if (value.Length > 0)
+                    {
+                        if (cookies is not null && value != AllmodelsEndpoints.SignedOutSentinel)
+                            await WebViewCookieBridge.CaptureAsync(web, cookies, ProviderId.Allmodels);
+                        return value;
+                    }
+                }
+                catch { /* page still loading */ }
+            }
+            throw new TimeoutException("Timed out reading dash.allmodels.io/billing");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     internal static string UnquoteJsString(string raw)
     {
         if (string.IsNullOrEmpty(raw) || raw == "null") return "";
@@ -619,6 +697,7 @@ internal static class WebViewCookieBridge
         ProviderId.Cursor => name.Equals(CursorEndpoints.SessionCookie, StringComparison.OrdinalIgnoreCase),
         ProviderId.Claude => name.Equals(ClaudeEndpoints.SessionCookie, StringComparison.OrdinalIgnoreCase),
         ProviderId.GeminiWeb => GeminiWebEndpoints.SessionCookieNames.Any(n => n.Equals(name, StringComparison.OrdinalIgnoreCase)),
+        ProviderId.Allmodels => AllmodelsEndpoints.IsSessionCookieName(name),
         _ => name.StartsWith(OpenAiEndpoints.SessionCookiePrefix, StringComparison.OrdinalIgnoreCase)
     };
 

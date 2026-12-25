@@ -20,6 +20,7 @@ internal static class ToastIcons
     private static Color BrandColor(SoftwareSectionId section) => section switch
     {
         SoftwareSectionId.Gemini or SoftwareSectionId.GeminiWeb => Color.FromRgb(0x42, 0x85, 0xF4),
+        SoftwareSectionId.Allmodels => Color.FromRgb(0x60, 0xA5, 0xFA),
         SoftwareSectionId.Claude => Color.FromRgb(0xD9, 0x77, 0x57),
         _ => Colors.Black
     };

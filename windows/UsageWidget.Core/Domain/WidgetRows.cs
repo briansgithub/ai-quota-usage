@@ -193,6 +193,7 @@ public static class WidgetRows
         SoftwareSectionId.Claude => "Claude (Anthropic)",
         SoftwareSectionId.Gemini => "Gemini (Antigravity)",
         SoftwareSectionId.GeminiWeb => "Gemini (Web)",
+        SoftwareSectionId.Allmodels => "Allmodels",
         _ => section.Title()
     };
 
@@ -234,6 +235,7 @@ public static class WidgetRows
             "gemini.argon-weekly" => "Antigravity Argon Weekly",
             GeminiWebMeterIds.FiveHour => "Gemini Web 5-hour",
             GeminiWebMeterIds.Weekly => "Gemini Web Weekly",
+            AllmodelsMeterIds.Credits => string.IsNullOrWhiteSpace(meter.Title) ? "Allmodels" : $"Allmodels {Delimiter} {meter.Title}",
             _ => string.IsNullOrWhiteSpace(meter.Title) ? section.Title() : $"{section.Title()} {meter.Title}"
         };
         var parts = new List<string> { pool };
@@ -418,6 +420,8 @@ public static class WidgetRows
 
     public static string MeterName(UsageMeter meter, string provider, string? window, LimitKind? groupKind = null)
     {
+        if (meter.Id == AllmodelsMeterIds.Credits && !string.IsNullOrWhiteSpace(meter.Title))
+            return meter.Title;
         var label = WidgetBars.Catalog.FirstOrDefault(o => o.MeterId == meter.Id)?.Label ?? meter.Title;
         var name = label.Replace("5-hour", "5hr", StringComparison.OrdinalIgnoreCase)
             .Replace("Third-party", "3rd-party", StringComparison.OrdinalIgnoreCase)

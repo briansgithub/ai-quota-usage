@@ -83,6 +83,7 @@ public static class CookieUtil
         ProviderId.OpenAi => OpenAiEndpoints.CookieHosts,
         ProviderId.Claude => ClaudeEndpoints.CookieHosts,
         ProviderId.GeminiWeb => GeminiWebEndpoints.CookieHosts,
+        ProviderId.Allmodels => AllmodelsEndpoints.CookieHosts,
         _ => Array.Empty<string>()
     };
 }
@@ -116,6 +117,9 @@ public sealed class MemoryCookieStore : ICookieStore
                 return true;
             if (provider == ProviderId.GeminiWeb &&
                 map.Any(kv => GeminiWebEndpoints.SessionCookieNames.Any(n => n.Equals(kv.Key, StringComparison.OrdinalIgnoreCase)) && kv.Value.Length > 0))
+                return true;
+            if (provider == ProviderId.Allmodels &&
+                map.Any(kv => AllmodelsEndpoints.IsSessionCookieName(kv.Key) && kv.Value.Length > 0))
                 return true;
         }
         return false;
@@ -187,6 +191,7 @@ public static class SessionPaste
         ProviderId.OpenAi => OpenAiEndpoints.SessionCookiePrefix,
         ProviderId.Claude => ClaudeEndpoints.SessionCookie,
         ProviderId.GeminiWeb => GeminiWebEndpoints.PrimarySessionCookie,
+        ProviderId.Allmodels => AllmodelsEndpoints.PrimarySessionCookie,
         _ => "session"
     };
 }

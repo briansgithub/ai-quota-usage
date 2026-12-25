@@ -145,7 +145,8 @@ public class WidgetBarsTest
                 SoftwareSectionId.Codex,
                 SoftwareSectionId.Cursor,
                 SoftwareSectionId.GrokBot,
-                SoftwareSectionId.GeminiWeb
+                SoftwareSectionId.GeminiWeb,
+                SoftwareSectionId.Allmodels
             },
             shown.Select(s => s.Id).ToArray());
     }
@@ -162,7 +163,8 @@ public class WidgetBarsTest
                 SoftwareSectionId.Cursor,
                 SoftwareSectionId.GrokBot,
                 SoftwareSectionId.Codex,
-                SoftwareSectionId.GeminiWeb
+                SoftwareSectionId.GeminiWeb,
+                SoftwareSectionId.Allmodels
             },
             parsed);
     }
@@ -172,7 +174,7 @@ public class WidgetBarsTest
     {
         var initial = WidgetBars.DefaultSectionOrder;
         Assert.Equal(initial, WidgetBars.MoveSection(initial, SoftwareSectionId.Cursor, -1));
-        Assert.Equal(initial, WidgetBars.MoveSection(initial, SoftwareSectionId.GeminiWeb, 1));
+        Assert.Equal(initial, WidgetBars.MoveSection(initial, SoftwareSectionId.Allmodels, 1));
 
         var movedUp = WidgetBars.MoveSection(initial, SoftwareSectionId.Gemini, -1);
         Assert.Equal(
@@ -183,7 +185,8 @@ public class WidgetBarsTest
                 SoftwareSectionId.Codex,
                 SoftwareSectionId.Gemini,
                 SoftwareSectionId.Claude,
-                SoftwareSectionId.GeminiWeb
+                SoftwareSectionId.GeminiWeb,
+                SoftwareSectionId.Allmodels
             },
             movedUp);
     }

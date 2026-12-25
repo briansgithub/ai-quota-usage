@@ -15,7 +15,7 @@ internal sealed class AppHost : IDisposable
     private readonly UsageRepository _repo;
     /// <summary>Per-provider refresh schedule (see <see cref="AdaptiveRefresh"/>).</summary>
     private readonly Dictionary<ProviderId, ProviderCadence> _cadence = new();
-    private static readonly ProviderId[] AllProviders = { ProviderId.Cursor, ProviderId.OpenAi, ProviderId.Gemini, ProviderId.Claude, ProviderId.GeminiWeb };
+    private static readonly ProviderId[] AllProviders = { ProviderId.Cursor, ProviderId.OpenAi, ProviderId.Gemini, ProviderId.Claude, ProviderId.GeminiWeb, ProviderId.Allmodels };
     private readonly Random _jitter = new();
     private AgentActivityWatcher? _activity;
     /// <summary>True while a scheduled per-provider check runs: no spinner for those.</summary>
@@ -119,6 +119,7 @@ internal sealed class AppHost : IDisposable
                 SoftwareSectionId.Claude => ProviderId.Claude,
                 SoftwareSectionId.Gemini => ProviderId.Gemini,
                 SoftwareSectionId.GeminiWeb => ProviderId.GeminiWeb,
+                SoftwareSectionId.Allmodels => ProviderId.Allmodels,
                 _ => ProviderId.Cursor
             })
             .Distinct()
@@ -339,6 +340,7 @@ internal sealed class AppHost : IDisposable
             ProviderId.OpenAi => SoftwareSectionId.Codex,
             ProviderId.Claude => SoftwareSectionId.Claude,
             ProviderId.GeminiWeb => SoftwareSectionId.GeminiWeb,
+            ProviderId.Allmodels => SoftwareSectionId.Allmodels,
             _ => SoftwareSectionId.Gemini
         }, reauth: false);
     }
@@ -564,6 +566,7 @@ internal sealed class AppHost : IDisposable
         menu.Items.Add("Connect Gemini (Antigravity)", null, (_, _) => OpenSignIn(ProviderId.Gemini, SoftwareSectionId.Gemini, false));
         menu.Items.Add("Sign in to Gemini (Web)", null, (_, _) => OpenSignIn(ProviderId.GeminiWeb, SoftwareSectionId.GeminiWeb, false));
         menu.Items.Add("Sign in to Claude", null, (_, _) => OpenSignIn(ProviderId.Claude, SoftwareSectionId.Claude, false));
+        menu.Items.Add("Sign in to Allmodels", null, (_, _) => OpenSignIn(ProviderId.Allmodels, SoftwareSectionId.Allmodels, false));
         menu.Items.Add(new Forms.ToolStripSeparator());
         _alwaysOnTopItem = new Forms.ToolStripMenuItem("Always on top") { Checked = Settings.AlwaysOnTop, CheckOnClick = true };
         _alwaysOnTopItem.CheckedChanged += (_, _) => SetAlwaysOnTop(_alwaysOnTopItem.Checked);

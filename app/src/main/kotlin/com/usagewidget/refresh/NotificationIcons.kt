@@ -30,6 +30,7 @@ object NotificationIcons {
         SoftwareSectionId.CLAUDE -> R.drawable.ic_notify_claude
         SoftwareSectionId.GEMINI -> R.drawable.ic_notify_antigravity
         SoftwareSectionId.GEMINI_WEB -> R.drawable.ic_notify_gemini
+        SoftwareSectionId.ALLMODELS -> R.drawable.ic_notify_allmodels
     }
 
     /** Normalized full-color brand logo PNG sized for dark widget surfaces. */
@@ -41,6 +42,7 @@ object NotificationIcons {
         SoftwareSectionId.CLAUDE -> R.drawable.brand_claude
         SoftwareSectionId.GEMINI -> R.drawable.brand_antigravity
         SoftwareSectionId.GEMINI_WEB -> R.drawable.brand_gemini
+        SoftwareSectionId.ALLMODELS -> R.drawable.brand_allmodels
     }
 
     /** Normalized full-color emoji status icon PNG (stopwatch, calendar). */
@@ -57,6 +59,7 @@ object NotificationIcons {
 
     private fun brandColor(section: SoftwareSectionId): Int = when (section) {
         SoftwareSectionId.GEMINI, SoftwareSectionId.GEMINI_WEB -> Color.parseColor("#4285F4")
+        SoftwareSectionId.ALLMODELS -> Color.parseColor("#60A5FA")
         SoftwareSectionId.CLAUDE -> Color.parseColor("#D97757")
         SoftwareSectionId.CODEX, SoftwareSectionId.CURSOR, SoftwareSectionId.GROK_BOT -> Color.BLACK
     }

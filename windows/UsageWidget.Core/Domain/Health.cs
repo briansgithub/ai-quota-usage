@@ -183,6 +183,9 @@ public static class MeterIds
     public static List<UsageMeter> GeminiWebMeters(IEnumerable<UsageMeter> meters) =>
         meters.Where(m => m.Id.StartsWith("gemini_web.")).ToList();
 
+    public static List<UsageMeter> AllmodelsMeters(IEnumerable<UsageMeter> meters) =>
+        meters.Where(m => m.Id.StartsWith("allmodels.")).ToList();
+
     public static List<UsageMeter> ForSection(SoftwareSectionId sectionId, IEnumerable<UsageMeter> meters) =>
         sectionId switch
         {
@@ -192,6 +195,7 @@ public static class MeterIds
             SoftwareSectionId.Claude => ClaudeMeters(meters),
             SoftwareSectionId.Gemini => meters.Where(m => m.Id.StartsWith("gemini.")).ToList(),
             SoftwareSectionId.GeminiWeb => GeminiWebMeters(meters),
+            SoftwareSectionId.Allmodels => AllmodelsMeters(meters),
             _ => new List<UsageMeter>()
         };
 }
@@ -212,7 +216,8 @@ public static class HealthSynthesis
             Synthesized(SoftwareSectionId.Codex, openai, MeterIds.CodexMeters(openai?.MeterList ?? Array.Empty<UsageMeter>()), at),
             Synthesized(SoftwareSectionId.Claude, claude, MeterIds.ClaudeMeters(claude?.MeterList ?? Array.Empty<UsageMeter>()), at),
             Synthesized(SoftwareSectionId.Gemini, snapshot.Provider(ProviderId.Gemini), snapshot.Provider(ProviderId.Gemini)?.MeterList.ToList() ?? new List<UsageMeter>(), at),
-            Synthesized(SoftwareSectionId.GeminiWeb, snapshot.Provider(ProviderId.GeminiWeb), MeterIds.GeminiWebMeters(snapshot.Provider(ProviderId.GeminiWeb)?.MeterList ?? Array.Empty<UsageMeter>()), at)
+            Synthesized(SoftwareSectionId.GeminiWeb, snapshot.Provider(ProviderId.GeminiWeb), MeterIds.GeminiWebMeters(snapshot.Provider(ProviderId.GeminiWeb)?.MeterList ?? Array.Empty<UsageMeter>()), at),
+            Synthesized(SoftwareSectionId.Allmodels, snapshot.Provider(ProviderId.Allmodels), MeterIds.AllmodelsMeters(snapshot.Provider(ProviderId.Allmodels)?.MeterList ?? Array.Empty<UsageMeter>()), at)
         };
         return snapshot with { SectionHealth = health };
     }
@@ -261,7 +266,7 @@ public static class DiagnosticSanitizer
     private static readonly Regex Jwt = new(@"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9._-]+", RegexOptions.Compiled);
     private static readonly Regex Bearer = new(@"(?i)Bearer\s+[A-Za-z0-9._\-+=/]+", RegexOptions.Compiled);
     private static readonly Regex CookiePair = new(
-        @"(?i)(WorkosCursorSessionToken|__Secure-next-auth\.session-token(?:\.\d+)?|Cookie|Authorization)\s*[:=]\s*\S+",
+        @"(?i)(WorkosCursorSessionToken|__Secure-next-auth\.session-token(?:\.\d+)?|(?:__Secure-|__Host-)?(?:better-auth\.)?session_token|Cookie|Authorization)\s*[:=]\s*\S+",
         RegexOptions.Compiled);
     private static readonly Regex Account = new(@"acct_[A-Za-z0-9]+", RegexOptions.Compiled);
 

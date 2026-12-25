@@ -344,6 +344,9 @@ private fun widgetMeterName(
     window: String?,
     groupKind: LimitKind?
 ): String {
+    if (meter.id == com.usagewidget.providers.allmodels.AllmodelsMeterIds.CREDITS && meter.title.isNotBlank()) {
+        return meter.title
+    }
     val label = WidgetBars.catalog.firstOrNull { it.meterId == meter.id }?.label ?: meter.title
     var name = label.replace("5-hour", "5hr", ignoreCase = true)
         .replace("Third-party", "3rd-party", ignoreCase = true)
@@ -385,6 +388,7 @@ internal fun brandTooltip(section: SoftwareSectionId): String = when (section) {
     SoftwareSectionId.CLAUDE -> "Claude (Anthropic)"
     SoftwareSectionId.GEMINI -> "Gemini (Antigravity)"
     SoftwareSectionId.GEMINI_WEB -> "Gemini (Web)"
+    SoftwareSectionId.ALLMODELS -> "Allmodels"
 }
 
 internal fun statusIconTooltip(icon: WidgetStatusIcon): String? = when (icon) {
@@ -423,6 +427,7 @@ private fun buildBarTooltip(
         "gemini.argon-weekly" -> "Antigravity Argon Weekly"
         "gemini_web.five_hour" -> "Gemini Web 5-hour"
         "gemini_web.weekly" -> "Gemini Web Weekly"
+        "allmodels.credits" -> listOf("Allmodels", meter.title).filter { it.isNotBlank() }.joinToString(" $WIDGET_DELIMITER ")
         else -> listOf(section.title, meter.title).filter { it.isNotBlank() }.joinToString(" ")
     }
     val parts = mutableListOf(pool)

@@ -1,5 +1,6 @@
 package com.usagewidget.domain
 
+import com.usagewidget.providers.allmodels.AllmodelsMeterIds
 import com.usagewidget.providers.claude.ClaudeMeterIds
 import com.usagewidget.providers.geminiweb.GeminiWebMeterIds
 
@@ -9,7 +10,8 @@ enum class SoftwareSectionId(val title: String, val wireName: String) {
     CODEX("Codex", "codex"),
     CLAUDE("Claude", "claude"),
     GEMINI("Gemini", "gemini"),
-    GEMINI_WEB("Gemini Web", "gemini_web");
+    GEMINI_WEB("Gemini Web", "gemini_web"),
+    ALLMODELS("Allmodels", "allmodels");
 
     companion object {
         fun fromWire(value: String): SoftwareSectionId =
@@ -69,7 +71,33 @@ object UsageSections {
             codexSection(openai, hydrated.health(SoftwareSectionId.CODEX), nowMs),
             claudeSection(claude, hydrated.health(SoftwareSectionId.CLAUDE), nowMs),
             geminiSection(hydrated.provider(ProviderId.GEMINI), hydrated.health(SoftwareSectionId.GEMINI), nowMs),
-            geminiWebSection(hydrated.provider(ProviderId.GEMINI_WEB), hydrated.health(SoftwareSectionId.GEMINI_WEB), nowMs)
+            geminiWebSection(hydrated.provider(ProviderId.GEMINI_WEB), hydrated.health(SoftwareSectionId.GEMINI_WEB), nowMs),
+            allmodelsSection(hydrated.provider(ProviderId.ALLMODELS), hydrated.health(SoftwareSectionId.ALLMODELS), nowMs)
+        )
+    }
+
+    private fun allmodelsSection(
+        allmodels: ProviderSnapshot?,
+        health: SectionHealth,
+        nowMs: Long
+    ): SoftwareSection {
+        val status = allmodels?.providerStatus ?: ProviderStatus.UNSIGNED
+        val sourceMeters = allmodels?.meters.orEmpty().ifEmpty {
+            if (health.outcomeEnum == FetchOutcome.SUCCESS) emptyList() else health.lastGoodMeters
+        }
+        val meters = MeterIds.allmodelsMeters(sourceMeters).ifEmpty {
+            listOf(placeholder(AllmodelsMeterIds.CREDITS, "Credit balance"))
+        }
+        val stale = health.staleView(nowMs)
+        return SoftwareSection(
+            id = SoftwareSectionId.ALLMODELS,
+            signInProvider = ProviderId.ALLMODELS,
+            status = status,
+            subtitle = allmodels?.planLabel ?: health.lastGoodPlanLabel,
+            error = stale.shortReason ?: allmodels?.error,
+            meters = meters,
+            health = health,
+            stale = stale
         )
     }
 

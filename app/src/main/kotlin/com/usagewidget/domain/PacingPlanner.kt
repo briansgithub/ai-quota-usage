@@ -377,6 +377,7 @@ object PacingPlanner {
                     hours = rates.usableHours
                 )
             }
+            SoftwareSectionId.ALLMODELS -> null
         }
     }
 

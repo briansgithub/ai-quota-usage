@@ -15,6 +15,8 @@ import com.usagewidget.domain.UsageSnapshot
 import com.usagewidget.extract.HiddenWebViewExtractor
 import com.usagewidget.net.AuthenticatedHttp
 import com.usagewidget.net.FetchErrorClassifier
+import com.usagewidget.providers.allmodels.AllmodelsEndpoints
+import com.usagewidget.providers.allmodels.AllmodelsUsageClient
 import com.usagewidget.providers.cursor.CursorEndpoints
 import com.usagewidget.providers.cursor.CursorUsageClient
 import com.usagewidget.providers.claude.ClaudeEndpoints
@@ -48,6 +50,7 @@ class UsageRepository private constructor(private val context: Context) {
     private val openai = OpenAiUsageClient(http, cookies)
     private val claude = ClaudeUsageClient(http, cookies)
     private val geminiWeb = GeminiWebUsageClient(http, cookies)
+    private val allmodels = AllmodelsUsageClient(http, cookies)
     private val extractor = HiddenWebViewExtractor(context.applicationContext)
     private val mutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -100,10 +103,10 @@ class UsageRepository private constructor(private val context: Context) {
             val now = System.currentTimeMillis()
             val previous = sanitizeSignedOut(_snapshot.value)
             val wanted = { p: ProviderId -> (only == null || p in only) && cookies.hasSession(p) }
-            // Fetch order Cursor, OpenAI, Gemini, Claude, Gemini Web; merge order Cursor, OpenAI, Claude, Gemini, Gemini Web.
+            // Fetch order Cursor, OpenAI, Gemini, Claude, Gemini Web, Allmodels; merge order Cursor, OpenAI, Claude, Gemini, Gemini Web, Allmodels.
             val results = mutableMapOf<ProviderId, ProviderResult>()
             val expiredProviders = mutableListOf<ProviderId>()
-            for (p in listOf(ProviderId.CURSOR, ProviderId.OPENAI, ProviderId.GEMINI, ProviderId.CLAUDE, ProviderId.GEMINI_WEB)) {
+            for (p in listOf(ProviderId.CURSOR, ProviderId.OPENAI, ProviderId.GEMINI, ProviderId.CLAUDE, ProviderId.GEMINI_WEB, ProviderId.ALLMODELS)) {
                 if (!wanted(p)) continue
                 val fetched = fetchProvider(p, allowHtmlFallback && p != ProviderId.GEMINI, now)
                 if (fetched is ProviderResult.NeedsSignIn) {
@@ -116,7 +119,7 @@ class UsageRepository private constructor(private val context: Context) {
             var combined = if (results.isNotEmpty()) {
                 SnapshotMerger.merge(
                     previous = previous,
-                    rounds = listOf(ProviderId.CURSOR, ProviderId.OPENAI, ProviderId.CLAUDE, ProviderId.GEMINI, ProviderId.GEMINI_WEB)
+                    rounds = listOf(ProviderId.CURSOR, ProviderId.OPENAI, ProviderId.CLAUDE, ProviderId.GEMINI, ProviderId.GEMINI_WEB, ProviderId.ALLMODELS)
                         .mapNotNull { p -> results[p]?.let { SnapshotMerger.ProviderRound(p, it, cookies.hasSession(p)) } },
                     nowMs = now
                 )
@@ -189,6 +192,7 @@ class UsageRepository private constructor(private val context: Context) {
                 ProviderId.CLAUDE -> claude.fetch(now)
                 ProviderId.GEMINI -> com.usagewidget.providers.gemini.GeminiOAuth.fetch(cookies, now)
                 ProviderId.GEMINI_WEB -> geminiWeb.fetch(now)
+                ProviderId.ALLMODELS -> allmodels.fetch(now)
             }
         }
         if (provider == ProviderId.GEMINI) return fetched
@@ -250,6 +254,28 @@ class UsageRepository private constructor(private val context: Context) {
                         )
                     }
                 }
+                if (provider == ProviderId.ALLMODELS) {
+                    val payload = extractor.readAllmodelsBilling()
+                    cookies.captureFromCookieManager(ProviderId.ALLMODELS)
+                    return@runCatching if (payload == AllmodelsEndpoints.SIGNED_OUT_SENTINEL) {
+                        ProviderResult.NeedsSignIn(
+                            message = "Allmodels session expired. Sign in again.",
+                            attempts = result.attempts + FetchAttempt.of(
+                                atEpochMs = now,
+                                sectionId = SoftwareSectionId.ALLMODELS,
+                                outcome = FetchOutcome.AUTH_EXPIRED,
+                                message = "dash.allmodels.io requires sign-in",
+                                endpoint = AllmodelsEndpoints.BILLING_PAGE,
+                                source = "webview"
+                            )
+                        )
+                    } else {
+                        ProviderResult.Success(
+                            allmodels.snapshotFromWebView(payload),
+                            attempts = result.attempts + allmodels.webAttempt(now)
+                        )
+                    }
+                }
                 val text = extractor.extractPageText(provider)
                 when (provider) {
                     ProviderId.CURSOR -> {
@@ -266,7 +292,7 @@ class UsageRepository private constructor(private val context: Context) {
                             attempts = result.attempts + openai.htmlAttempt(now)
                         )
                     }
-                    ProviderId.CLAUDE, ProviderId.GEMINI, ProviderId.GEMINI_WEB -> error("unreachable")
+                    ProviderId.CLAUDE, ProviderId.GEMINI, ProviderId.GEMINI_WEB, ProviderId.ALLMODELS -> error("unreachable")
                 }
             }.getOrElse { htmlError ->
                 val htmlAttempts = htmlFallbackAttempts(provider, htmlError, now)
@@ -309,6 +335,11 @@ class UsageRepository private constructor(private val context: Context) {
             ProviderId.GEMINI_WEB -> listOf(
                 FetchErrorClassifier.attempt(
                     error, SoftwareSectionId.GEMINI_WEB, GeminiWebEndpoints.USAGE_PAGE, now, source = "webview"
+                )
+            )
+            ProviderId.ALLMODELS -> listOf(
+                FetchErrorClassifier.attempt(
+                    error, SoftwareSectionId.ALLMODELS, AllmodelsEndpoints.BILLING_PAGE, now, source = "webview"
                 )
             )
         }

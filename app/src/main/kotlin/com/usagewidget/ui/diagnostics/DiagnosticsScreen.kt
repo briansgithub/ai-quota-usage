@@ -245,6 +245,11 @@ fun DiagnosticsScreen(
                     checked = QuotaRuleId.GEMINI_WEB_FIVE_HOUR.wire in quota.enabledRules,
                     onCheckedChange = { viewModel.setQuotaGeminiWebEnabled(it) }
                 )
+                SettingSwitch(
+                    label = "Allmodels credit balance",
+                    checked = QuotaRuleId.ALLMODELS_CREDITS.wire in quota.enabledRules,
+                    onCheckedChange = { viewModel.setQuotaAllmodelsEnabled(it) }
+                )
                 var thresholdsCsv by rememberSaveable(quota.thresholdsCsv) { mutableStateOf(quota.thresholdsCsv) }
                 OutlinedTextField(
                     value = thresholdsCsv,

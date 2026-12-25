@@ -1,0 +1,338 @@
+package com.usagewidget.providers.allmodels
+
+import com.usagewidget.auth.SecureCookieStore
+import com.usagewidget.domain.FetchAttempt
+import com.usagewidget.domain.FetchOutcome
+import com.usagewidget.domain.MeterBarKind
+import com.usagewidget.domain.Percent
+import com.usagewidget.domain.ProviderId
+import com.usagewidget.domain.ProviderResult
+import com.usagewidget.domain.ProviderSnapshot
+import com.usagewidget.domain.ProviderStatus
+import com.usagewidget.domain.SoftwareSectionId
+import com.usagewidget.domain.UsageDump
+import com.usagewidget.domain.UsageMeter
+import com.usagewidget.net.AuthenticatedHttp
+import com.usagewidget.net.FetchErrorClassifier
+import com.usagewidget.net.SessionExpiredException
+import com.usagewidget.util.HttpBodies
+import com.usagewidget.util.JsonNav
+import com.usagewidget.util.num
+import com.usagewidget.util.obj
+import com.usagewidget.util.str
+import java.net.URLEncoder
+import java.util.Locale
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+
+/**
+ * Allmodels billing dashboard (`https://dash.allmodels.io/billing`).
+ * Cookie-authenticated via Better Auth v1.7 same-origin session cookies.
+ *
+ * - `GET /api/me/balance` -> `{ credits, balanceUsd, ... }` (1 credit = $0.000001)
+ * - `GET /api/me/billing/history?limit=100[&cursor=...]` -> `{ items: [{ amountCredits, ... }], nextCursor }`
+ *
+ * Spend-cap progress bar is derived from:
+ *   totalAdded = sum of all positive transaction amounts
+ *   spent      = max(0, totalAdded - balanceUsd)
+ *   used%      = clamp(spent / totalAdded * 100, 0, 100)
+ */
+object AllmodelsEndpoints {
+    const val ORIGIN = "https://dash.allmodels.io"
+    const val LOGIN_PAGE = "https://dash.allmodels.io/login"
+    const val BILLING_PAGE = "https://dash.allmodels.io/billing"
+    const val BALANCE = "https://dash.allmodels.io/api/me/balance"
+    const val PRIMARY_SESSION_COOKIE = "__Secure-better-auth.session_token"
+    const val SIGNED_OUT_SENTINEL = "__ALLMODELS_SIGNED_OUT__"
+    const val MAX_HISTORY_PAGES = 20
+    val cookieHosts = listOf("dash.allmodels.io")
+
+    fun history(cursor: String? = null, limit: Int = 100): String {
+        val base = "$ORIGIN/api/me/billing/history?limit=$limit"
+        if (cursor.isNullOrBlank()) return base
+        return "$base&cursor=${URLEncoder.encode(cursor, "UTF-8")}"
+    }
+
+    fun isSessionCookieName(name: String): Boolean {
+        val lower = name.trim().lowercase(Locale.US)
+        return lower == "__secure-better-auth.session_token" ||
+            lower == "better-auth.session_token" ||
+            lower == "__host-better-auth.session_token" ||
+            lower == "session_token" ||
+            lower.endsWith(".session_token")
+    }
+
+    fun isAuthRoute(url: String): Boolean {
+        val lower = url.lowercase(Locale.US)
+        return lower.contains("/login") ||
+            lower.contains("/signup") ||
+            lower.contains("/sign-up") ||
+            lower.contains("/register") ||
+            lower.contains("/auth") ||
+            lower.contains("/verify") ||
+            lower.contains("/forgot-password") ||
+            lower.contains("/reset-password")
+    }
+
+    fun isAuthenticatedDashboardUrl(url: String): Boolean {
+        val lower = url.lowercase(Locale.US)
+        return lower.contains("dash.allmodels.io") && !isAuthRoute(lower)
+    }
+}
+
+object AllmodelsMeterIds {
+    const val CREDITS = "allmodels.credits"
+    const val CREDITS_PER_USD = 1_000_000.0
+}
+
+data class AllmodelsBalance(
+    val balanceUsd: Double,
+    val credits: Double? = null
+)
+
+data class AllmodelsHistoryPage(
+    val positiveAddedUsd: Double,
+    val itemCount: Int,
+    val nextCursor: String?
+)
+
+object AllmodelsUsageParser {
+    private val balanceHeadingRegex = Regex(
+        """Credit\s+balance\s+\$([0-9,]+(?:\.[0-9]+)?)""",
+        RegexOption.IGNORE_CASE
+    )
+    private val positiveAmountRegex = Regex("""\+\$([0-9,]+(?:\.[0-9]+)?)""")
+
+    fun parseBalance(raw: String): AllmodelsBalance {
+        val root = JsonNav.parseObject(raw)
+        val credits = root.num("credits")
+        val balanceUsd = root.num("balanceUsd", "balance_usd")
+            ?: credits?.let { it / AllmodelsMeterIds.CREDITS_PER_USD }
+            ?: throw IllegalArgumentException("Allmodels balance response is missing balanceUsd and credits")
+        if (!balanceUsd.isFinite()) {
+            throw IllegalArgumentException("Allmodels balanceUsd is not finite")
+        }
+        return AllmodelsBalance(
+            balanceUsd = balanceUsd.coerceAtLeast(0.0),
+            credits = credits
+        )
+    }
+
+    fun parseHistoryPage(raw: String): AllmodelsHistoryPage {
+        val root = JsonNav.parseObject(raw)
+        val items = root["items"] as? JsonArray
+            ?: throw IllegalArgumentException("Allmodels billing history response is missing items")
+        var positiveUsd = 0.0
+        for (element in items) {
+            val item = element as? JsonObject ?: continue
+            val amountCredits = item.num("amountCredits", "amount_credits")
+            val usd = when {
+                amountCredits != null && amountCredits.isFinite() ->
+                    amountCredits / AllmodelsMeterIds.CREDITS_PER_USD
+                else -> item.obj("metadata")?.num("amountUsd", "amount_usd")
+            }
+            if (usd != null && usd.isFinite() && usd > 0.0) {
+                positiveUsd += usd
+            }
+        }
+        val nextCursor = root.str("nextCursor", "next_cursor")?.takeIf { it.isNotBlank() }
+        return AllmodelsHistoryPage(
+            positiveAddedUsd = positiveUsd,
+            itemCount = items.size,
+            nextCursor = nextCursor
+        )
+    }
+
+    fun parseApi(
+        balanceRaw: String,
+        historyPagesRaw: List<String>,
+        source: String = "json"
+    ): ProviderSnapshot {
+        val balance = parseBalance(balanceRaw)
+        val totalAddedUsd = historyPagesRaw.sumOf { parseHistoryPage(it).positiveAddedUsd }
+        val diagnostic = UsageDump.allmodelsPayload(balanceRaw, historyPagesRaw.firstOrNull())
+        return buildSnapshot(
+            balanceUsd = balance.balanceUsd,
+            totalAddedUsd = totalAddedUsd,
+            source = source,
+            diagnosticJson = diagnostic
+        )
+    }
+
+    /**
+     * Parses the hidden WebView fallback payload: either a combined JSON object
+     * `{"balance": {...}, "historyPages": [{...}, ...]}` produced by in-page `fetch()`,
+     * or rendered `document.body.innerText` from `/billing`.
+     */
+    fun parseWebViewPayload(payload: String, source: String = "webview"): ProviderSnapshot {
+        val trimmed = payload.trim()
+        if (HttpBodies.looksLikeJson(trimmed)) {
+            val root = runCatching { JsonNav.parseObject(trimmed) }.getOrNull()
+            if (root != null && root["balance"] is JsonObject) {
+                val balanceRaw = root["balance"].toString()
+                val pages = (root["historyPages"] as? JsonArray)?.map { it.toString() }.orEmpty()
+                return parseApi(balanceRaw, pages, source = source)
+            }
+        }
+        return parseBillingPageText(trimmed, source = source)
+    }
+
+    fun parseBillingPageText(text: String, source: String = "html"): ProviderSnapshot {
+        if (text.contains("Loading balance", ignoreCase = true) ||
+            text.contains("Loading transactions", ignoreCase = true)
+        ) {
+            throw IllegalArgumentException("Allmodels billing page is still loading")
+        }
+        val balanceMatch = balanceHeadingRegex.find(text)
+            ?: throw IllegalArgumentException("Allmodels billing page is missing Credit balance")
+        val balanceStr = balanceMatch.groupValues[1]
+        if (balanceStr == "00.00") {
+            throw IllegalArgumentException("Allmodels billing page is still showing skeleton balance")
+        }
+        val balanceUsd = parseUsdNumber(balanceStr)
+            ?: throw IllegalArgumentException("Could not parse Allmodels Credit balance")
+        val historyIdx = text.indexOf("Transaction history", ignoreCase = true)
+        val historySection = if (historyIdx >= 0) text.substring(historyIdx) else ""
+        val totalAddedUsd = positiveAmountRegex.findAll(historySection)
+            .mapNotNull { parseUsdNumber(it.groupValues[1]) }
+            .filter { it > 0.0 }
+            .sum()
+        return buildSnapshot(
+            balanceUsd = balanceUsd,
+            totalAddedUsd = totalAddedUsd,
+            source = source,
+            diagnosticJson = null
+        )
+    }
+
+    fun buildSnapshot(
+        balanceUsd: Double,
+        totalAddedUsd: Double,
+        source: String = "json",
+        diagnosticJson: String? = null
+    ): ProviderSnapshot {
+        val safeBalance = if (balanceUsd.isFinite()) balanceUsd.coerceAtLeast(0.0) else 0.0
+        val effectiveTotal = when {
+            totalAddedUsd.isFinite() && totalAddedUsd > 0.0 -> totalAddedUsd
+            safeBalance > 0.0 -> safeBalance
+            else -> 0.0
+        }
+        val usedPercent: Double
+        val remainingPercent: Double
+        if (effectiveTotal <= 0.0) {
+            usedPercent = 100.0
+            remainingPercent = 0.0
+        } else {
+            val spent = (effectiveTotal - safeBalance).coerceAtLeast(0.0)
+            usedPercent = (spent / effectiveTotal * 100.0).coerceIn(0.0, 100.0)
+            remainingPercent = Percent.remainingFromUsed(usedPercent) ?: (100.0 - usedPercent).coerceIn(0.0, 100.0)
+        }
+        val title = "${formatUsd(safeBalance)} / ${formatUsd(effectiveTotal)} left"
+        val meter = UsageMeter(
+            id = AllmodelsMeterIds.CREDITS,
+            title = title,
+            subtitle = "Credit balance",
+            usedPercent = usedPercent,
+            remainingPercent = remainingPercent,
+            barKind = MeterBarKind.CAP
+        )
+        return ProviderSnapshot(
+            id = ProviderId.ALLMODELS.wireName,
+            displayName = ProviderId.ALLMODELS.displayName,
+            status = ProviderStatus.OK.name,
+            source = source,
+            meters = listOf(meter),
+            diagnosticJson = diagnosticJson
+        )
+    }
+
+    fun formatUsd(dollars: Double): String {
+        val safe = if (dollars.isFinite()) dollars.coerceAtLeast(0.0) else 0.0
+        return String.format(Locale.US, "$%,.2f", safe)
+    }
+
+    private fun parseUsdNumber(raw: String): Double? =
+        raw.replace(",", "").trim().toDoubleOrNull()?.takeIf { it.isFinite() }
+}
+
+class AllmodelsUsageClient(
+    private val http: AuthenticatedHttp,
+    private val cookies: SecureCookieStore
+) {
+    fun fetch(nowMs: Long = System.currentTimeMillis()): ProviderResult {
+        if (!cookies.hasSession(ProviderId.ALLMODELS)) {
+            return ProviderResult.NeedsSignIn("Sign in to Allmodels to load credit balance.")
+        }
+        val host = AllmodelsEndpoints.cookieHosts.first()
+        val headers = mapOf(
+            "Origin" to AllmodelsEndpoints.ORIGIN,
+            "Referer" to AllmodelsEndpoints.BILLING_PAGE
+        )
+        return try {
+            val balanceRes = http.getJson(AllmodelsEndpoints.BALANCE, host, extraHeaders = headers)
+            val pages = mutableListOf<String>()
+            val seenCursors = mutableSetOf<String>()
+            var cursor: String? = null
+            for (page in 0 until AllmodelsEndpoints.MAX_HISTORY_PAGES) {
+                val url = AllmodelsEndpoints.history(cursor)
+                val historyRes = http.getJson(url, host, extraHeaders = headers)
+                pages += historyRes.body
+                val parsed = AllmodelsUsageParser.parseHistoryPage(historyRes.body)
+                val next = parsed.nextCursor
+                if (next.isNullOrBlank() || !seenCursors.add(next)) break
+                cursor = next
+            }
+            val snapshot = AllmodelsUsageParser.parseApi(balanceRes.body, pages, source = "json")
+            ProviderResult.Success(
+                snapshot = snapshot,
+                attempts = listOf(
+                    FetchAttempt.of(
+                        atEpochMs = nowMs,
+                        sectionId = SoftwareSectionId.ALLMODELS,
+                        outcome = FetchOutcome.SUCCESS,
+                        httpStatus = balanceRes.code,
+                        endpoint = AllmodelsEndpoints.BALANCE,
+                        source = "json"
+                    )
+                )
+            )
+        } catch (expired: SessionExpiredException) {
+            ProviderResult.NeedsSignIn(
+                message = "Allmodels session expired. Sign in again.",
+                attempts = listOf(
+                    FetchErrorClassifier.attempt(
+                        expired,
+                        SoftwareSectionId.ALLMODELS,
+                        AllmodelsEndpoints.BALANCE,
+                        nowMs,
+                        source = "json"
+                    )
+                )
+            )
+        } catch (error: Throwable) {
+            ProviderResult.Failure(
+                message = error.message ?: "Could not load Allmodels credit balance",
+                attempts = listOf(
+                    FetchErrorClassifier.attempt(
+                        error,
+                        SoftwareSectionId.ALLMODELS,
+                        AllmodelsEndpoints.BALANCE,
+                        nowMs,
+                        source = "json"
+                    )
+                )
+            )
+        }
+    }
+
+    fun snapshotFromWebView(payload: String): ProviderSnapshot =
+        AllmodelsUsageParser.parseWebViewPayload(payload, source = "webview")
+
+    fun webAttempt(nowMs: Long): FetchAttempt = FetchAttempt.of(
+        atEpochMs = nowMs,
+        sectionId = SoftwareSectionId.ALLMODELS,
+        outcome = FetchOutcome.SUCCESS,
+        endpoint = AllmodelsEndpoints.BILLING_PAGE,
+        source = "webview"
+    )
+}

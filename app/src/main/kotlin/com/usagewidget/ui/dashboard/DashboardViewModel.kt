@@ -141,6 +141,8 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun setQuotaGeminiWebEnabled(enabled: Boolean) { repo.settings().quotaGeminiWebEnabled = enabled }
 
+    fun setQuotaAllmodelsEnabled(enabled: Boolean) { repo.settings().quotaAllmodelsEnabled = enabled }
+
     fun setQuotaClaudeWeeklyEnabled(enabled: Boolean) {
         repo.settings().quotaClaudeWeeklyEnabled = enabled
     }

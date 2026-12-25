@@ -145,6 +145,7 @@ public static class UsageHistory
         ["gemini.argon-weekly"] = 0xA371F7,
         ["gemini_web.five_hour"] = 0x8B94FF,
         ["gemini_web.weekly"] = 0xB3B9FF,
+        ["allmodels.credits"] = 0x60A5FA,
         ["cursor.models"] = 0xE6B84C,
         ["cursor.other"] = 0xF0CE75,
         ["cursor.on_demand"] = 0xFF8A65,

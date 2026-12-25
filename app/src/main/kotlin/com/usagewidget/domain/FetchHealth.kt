@@ -215,6 +215,9 @@ object MeterIds {
     fun geminiWebMeters(meters: List<UsageMeter>): List<UsageMeter> =
         meters.filter { it.id.startsWith("gemini_web.") }
 
+    fun allmodelsMeters(meters: List<UsageMeter>): List<UsageMeter> =
+        meters.filter { it.id.startsWith("allmodels.") }
+
     fun forSection(sectionId: SoftwareSectionId, meters: List<UsageMeter>): List<UsageMeter> =
         when (sectionId) {
             SoftwareSectionId.CURSOR -> cursorMeters(meters)
@@ -223,6 +226,7 @@ object MeterIds {
             SoftwareSectionId.CLAUDE -> claudeMeters(meters)
             SoftwareSectionId.GEMINI -> meters.filter { it.id.startsWith("gemini.") }
             SoftwareSectionId.GEMINI_WEB -> geminiWebMeters(meters)
+            SoftwareSectionId.ALLMODELS -> allmodelsMeters(meters)
         }
 }
 
@@ -239,7 +243,8 @@ object HealthSynthesis {
             synthesized(SoftwareSectionId.CODEX, openai, MeterIds.codexMeters(openai?.meters.orEmpty()), at),
             synthesized(SoftwareSectionId.CLAUDE, claude, MeterIds.claudeMeters(claude?.meters.orEmpty()), at),
             synthesized(SoftwareSectionId.GEMINI, snapshot.provider(ProviderId.GEMINI), snapshot.provider(ProviderId.GEMINI)?.meters.orEmpty(), at),
-            synthesized(SoftwareSectionId.GEMINI_WEB, snapshot.provider(ProviderId.GEMINI_WEB), MeterIds.geminiWebMeters(snapshot.provider(ProviderId.GEMINI_WEB)?.meters.orEmpty()), at)
+            synthesized(SoftwareSectionId.GEMINI_WEB, snapshot.provider(ProviderId.GEMINI_WEB), MeterIds.geminiWebMeters(snapshot.provider(ProviderId.GEMINI_WEB)?.meters.orEmpty()), at),
+            synthesized(SoftwareSectionId.ALLMODELS, snapshot.provider(ProviderId.ALLMODELS), MeterIds.allmodelsMeters(snapshot.provider(ProviderId.ALLMODELS)?.meters.orEmpty()), at)
         )
         return snapshot.copy(sectionHealth = health)
     }
@@ -279,7 +284,7 @@ object DiagnosticSanitizer {
     private val jwt = Regex("""eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9._-]+""")
     private val bearer = Regex("""(?i)Bearer\s+[A-Za-z0-9._\-+=/]+""")
     private val cookiePair = Regex(
-        """(?i)(WorkosCursorSessionToken|__Secure-next-auth\.session-token(?:\.\d+)?|Cookie|Authorization)\s*[:=]\s*\S+"""
+        """(?i)(WorkosCursorSessionToken|__Secure-next-auth\.session-token(?:\.\d+)?|(?:__Secure-|__Host-)?(?:better-auth\.)?session_token|Cookie|Authorization)\s*[:=]\s*\S+"""
     )
     private val account = Regex("""acct_[A-Za-z0-9]+""")
 

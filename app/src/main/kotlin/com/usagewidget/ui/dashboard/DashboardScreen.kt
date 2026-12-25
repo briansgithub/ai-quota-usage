@@ -391,6 +391,7 @@ private fun accountName(provider: ProviderId): String = when (provider) {
     ProviderId.CLAUDE -> "Claude"
     ProviderId.GEMINI -> "Gemini (Antigravity)"
     ProviderId.GEMINI_WEB -> "Gemini (Web)"
+    ProviderId.ALLMODELS -> "Allmodels"
 }
 
 private fun accountStatus(section: SoftwareSection): String = when (section.status) {

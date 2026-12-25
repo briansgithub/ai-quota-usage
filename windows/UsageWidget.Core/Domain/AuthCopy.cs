@@ -31,6 +31,7 @@ public static class AuthCopy
         SoftwareSectionId.Claude => "Sign in to Claude",
         SoftwareSectionId.Gemini => "Connect Gemini (Antigravity)",
         SoftwareSectionId.GeminiWeb => "Sign in to Gemini (Web)",
+        SoftwareSectionId.Allmodels => "Sign in to Allmodels",
         _ => "Sign in to Cursor"
     };
 
@@ -44,6 +45,8 @@ public static class AuthCopy
             "Claude usage (session and weekly limits) comes from your claude.ai session. Sign in to claude.ai here.",
         SoftwareSectionId.GeminiWeb =>
             "Gemini Web usage (5-hour and weekly limits) comes from your gemini.google.com session. Sign in to Google here, or paste your gemini.google.com Cookie header.",
+        SoftwareSectionId.Allmodels =>
+            "Allmodels credit balance comes from your dash.allmodels.io session. Sign in here, or paste your dash.allmodels.io Cookie header.",
         _ => "Sign in to cursor.com here. This same session also loads Grok Bot."
     };
 

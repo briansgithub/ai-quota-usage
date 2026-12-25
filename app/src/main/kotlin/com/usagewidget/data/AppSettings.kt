@@ -277,6 +277,10 @@ class AppSettings private constructor(context: Context) {
         get() = prefs.getBoolean("quota_gemini_web_enabled", false)
         set(value) { prefs.edit().putBoolean("quota_gemini_web_enabled", value).apply(); publishQuota() }
 
+    var quotaAllmodelsEnabled: Boolean
+        get() = prefs.getBoolean("quota_allmodels_enabled", false)
+        set(value) { prefs.edit().putBoolean("quota_allmodels_enabled", value).apply(); publishQuota() }
+
     var quotaClaudeWeeklyEnabled: Boolean
         get() = prefs.getBoolean(KEY_QUOTA_CLAUDE_WEEKLY, QuotaRuleId.CLAUDE_WEEKLY.defaultEnabled)
         set(value) {
@@ -421,6 +425,7 @@ class AppSettings private constructor(context: Context) {
             if (quotaClaudeWeeklyEnabled) add(QuotaRuleId.CLAUDE_WEEKLY.wire)
             if (quotaGeminiEnabled) addAll(QuotaRuleId.entries.filter { it.section == com.usagewidget.domain.SoftwareSectionId.GEMINI }.map { it.wire })
             if (quotaGeminiWebEnabled) addAll(QuotaRuleId.entries.filter { it.section == com.usagewidget.domain.SoftwareSectionId.GEMINI_WEB }.map { it.wire })
+            if (quotaAllmodelsEnabled) add(QuotaRuleId.ALLMODELS_CREDITS.wire)
         }
         return QuotaThresholdPreferences(
             masterEnabled = quotaAlertsEnabled,

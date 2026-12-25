@@ -19,6 +19,7 @@ public sealed class UsageRepository
     private readonly ClaudeUsageClient _claude;
     private readonly GeminiUsageClient _gemini;
     private readonly GeminiWebUsageClient _geminiWeb;
+    private readonly AllmodelsUsageClient _allmodels;
     private readonly IHtmlExtractor _html;
     private readonly AppSettings? _settings;
     private readonly UsageHistoryFile? _history;
@@ -37,6 +38,7 @@ public sealed class UsageRepository
         _claude = new ClaudeUsageClient(_http, cookies);
         _gemini = new GeminiUsageClient(cookies);
         _geminiWeb = new GeminiWebUsageClient(_http, cookies);
+        _allmodels = new AllmodelsUsageClient(_http, cookies);
         _html = html ?? new NullHtmlExtractor();
         _snapshot = SanitizeSignedOut(LoadCached() ?? UsageSnapshot.Empty(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
         if (_history is { IsEmpty: true })
@@ -89,7 +91,7 @@ public sealed class UsageRepository
             }
             var rounds = new List<SnapshotMerger.ProviderRound>();
             var expiredProviders = new List<ProviderId>();
-            foreach (var p in new[] { ProviderId.Cursor, ProviderId.OpenAi, ProviderId.Gemini, ProviderId.Claude, ProviderId.GeminiWeb })
+            foreach (var p in new[] { ProviderId.Cursor, ProviderId.OpenAi, ProviderId.Gemini, ProviderId.Claude, ProviderId.GeminiWeb, ProviderId.Allmodels })
             {
                 if (!Wanted(p)) continue;
                 var fetched = p == ProviderId.Gemini
@@ -106,8 +108,8 @@ public sealed class UsageRepository
                     rounds.Add(new SnapshotMerger.ProviderRound(p, fetched, signedIn));
                 }
             }
-            // Same merge order as before: Cursor, OpenAI, Claude, Gemini, Gemini Web.
-            var order = new[] { ProviderId.Cursor, ProviderId.OpenAi, ProviderId.Claude, ProviderId.Gemini, ProviderId.GeminiWeb };
+            // Same merge order as before: Cursor, OpenAI, Claude, Gemini, Gemini Web, Allmodels.
+            var order = new[] { ProviderId.Cursor, ProviderId.OpenAi, ProviderId.Claude, ProviderId.Gemini, ProviderId.GeminiWeb, ProviderId.Allmodels };
             var combined = rounds.Count > 0
                 ? SnapshotMerger.Merge(previous, rounds.OrderBy(r => Array.IndexOf(order, r.Provider)).ToList(), now)
                 : previous;
@@ -153,7 +155,7 @@ public sealed class UsageRepository
     private UsageSnapshot SanitizeSignedOut(UsageSnapshot snapshot)
     {
         var current = snapshot;
-        foreach (var p in new[] { ProviderId.Cursor, ProviderId.OpenAi, ProviderId.Claude, ProviderId.Gemini, ProviderId.GeminiWeb })
+        foreach (var p in new[] { ProviderId.Cursor, ProviderId.OpenAi, ProviderId.Claude, ProviderId.Gemini, ProviderId.GeminiWeb, ProviderId.Allmodels })
         {
             if (HasActiveSession(p)) continue;
             var sections = SnapshotMerger.SectionsOf(p);
@@ -184,6 +186,7 @@ public sealed class UsageRepository
             ProviderId.Cursor => _cursor.Fetch(now, fetchPlan: fetchCursorPlan, fetchGrok: fetchCursorGrok),
             ProviderId.Claude => _claude.Fetch(now),
             ProviderId.GeminiWeb => _geminiWeb.Fetch(now),
+            ProviderId.Allmodels => _allmodels.Fetch(now),
             _ => _openai.Fetch(now)
         };
         if (provider == ProviderId.Cursor && result is ProviderResult.NeedsSignIn && _cookies.HasSession(ProviderId.Cursor))
@@ -221,6 +224,15 @@ public sealed class UsageRepository
                     var geminiWebSnap = _geminiWeb.SnapshotFromWebPreload(text, now);
                     return new ProviderResult.Success(geminiWebSnap, failure.AttemptList.Append(_geminiWeb.WebAttempt(now)).ToList());
                 }
+                if (provider == ProviderId.Allmodels)
+                {
+                    if (text == AllmodelsEndpoints.SignedOutSentinel)
+                        return new ProviderResult.NeedsSignIn("Allmodels session expired. Sign in again.",
+                            failure.AttemptList.Append(FetchAttempt.Of(now, SoftwareSectionId.Allmodels, FetchOutcome.AuthExpired,
+                                message: "dash.allmodels.io requires sign-in", endpoint: AllmodelsEndpoints.BillingPage, source: "webview")).ToList());
+                    var allmodelsSnap = _allmodels.SnapshotFromWebView(text);
+                    return new ProviderResult.Success(allmodelsSnap, failure.AttemptList.Append(_allmodels.WebAttempt(now)).ToList());
+                }
                 if (provider == ProviderId.Cursor)
                 {
                     var snapshot = _cursor.SnapshotFromHtml(text, now);
@@ -243,6 +255,8 @@ public sealed class UsageRepository
             ? new[] { FetchErrorClassifier.Attempt(error, SoftwareSectionId.Claude, ClaudeEndpoints.UsagePage, now, "webview") }
         : provider == ProviderId.GeminiWeb
             ? new[] { FetchErrorClassifier.Attempt(error, SoftwareSectionId.GeminiWeb, GeminiWebEndpoints.UsagePage, now, "webview") }
+        : provider == ProviderId.Allmodels
+            ? new[] { FetchErrorClassifier.Attempt(error, SoftwareSectionId.Allmodels, AllmodelsEndpoints.BillingPage, now, "webview") }
         : provider == ProviderId.Cursor
             ? new[]
             {

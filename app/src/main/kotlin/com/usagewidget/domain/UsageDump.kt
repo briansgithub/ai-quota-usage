@@ -20,7 +20,8 @@ object UsageDump {
     private val redactKeys = setOf(
         "email", "user_id", "userId", "account_id", "accountId", "accessToken",
         "access_token", "id_token", "idToken", "refresh_token", "refreshToken",
-        "name", "picture", "chatgpt_account_id"
+        "name", "picture", "chatgpt_account_id", "refId", "checkoutSessionId",
+        "paymentIntentId", "stripeCustomerId"
     )
 
     fun format(
@@ -68,6 +69,14 @@ object UsageDump {
     fun geminiWebPayload(usageRaw: String?): String {
         val obj = buildJsonObject {
             usageRaw?.let { put("geminiWebUsage", redactElement(it)) }
+        }
+        return obj.toString()
+    }
+
+    fun allmodelsPayload(balanceRaw: String?, historyRaw: String? = null): String {
+        val obj = buildJsonObject {
+            balanceRaw?.let { put("allmodelsBalance", redactElement(it)) }
+            historyRaw?.let { put("allmodelsHistory", redactElement(it)) }
         }
         return obj.toString()
     }
@@ -122,7 +131,7 @@ object UsageDump {
     private val jwt = Regex("""eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9._-]+""")
     private val bearer = Regex("""(?i)Bearer\s+[A-Za-z0-9._\-+=/]+""")
     private val cookiePair = Regex(
-        """(?i)(WorkosCursorSessionToken|__Secure-next-auth\.session-token(?:\.\d+)?|sessionKey|__Secure-[13]PSID(?:TS|CC|RTS)?|__Secure-OSID|SAPISID|OSID|SIDCC|Cookie|Authorization)\s*[:=]\s*\S+"""
+        """(?i)(WorkosCursorSessionToken|__Secure-next-auth\.session-token(?:\.\d+)?|(?:__Secure-|__Host-)?(?:better-auth\.)?session_token|sessionKey|__Secure-[13]PSID(?:TS|CC|RTS)?|__Secure-OSID|SAPISID|OSID|SIDCC|Cookie|Authorization)\s*[:=]\s*\S+"""
     )
     private val account = Regex("""acct_[A-Za-z0-9]+""")
 }

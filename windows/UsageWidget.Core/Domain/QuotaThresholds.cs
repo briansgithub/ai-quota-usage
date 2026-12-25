@@ -45,7 +45,8 @@ public enum QuotaRuleId
     GeminiThirdPartyWeekly,
     GeminiArgonWeekly,
     GeminiWebFiveHour,
-    GeminiWebWeekly
+    GeminiWebWeekly,
+    AllmodelsCredits
 }
 
 public static class QuotaRuleIds
@@ -65,6 +66,7 @@ public static class QuotaRuleIds
         QuotaRuleId.GeminiFiveHour => "gemini.gemini-5h",
         QuotaRuleId.GeminiWebFiveHour => GeminiWebMeterIds.FiveHour,
         QuotaRuleId.GeminiWebWeekly => GeminiWebMeterIds.Weekly,
+        QuotaRuleId.AllmodelsCredits => AllmodelsMeterIds.Credits,
         _ => throw new ArgumentOutOfRangeException(nameof(id))
     };
 
@@ -83,6 +85,7 @@ public static class QuotaRuleIds
         QuotaRuleId.GeminiFiveHour => "gemini.gemini-5h",
         QuotaRuleId.GeminiWebFiveHour => GeminiWebMeterIds.FiveHour,
         QuotaRuleId.GeminiWebWeekly => GeminiWebMeterIds.Weekly,
+        QuotaRuleId.AllmodelsCredits => AllmodelsMeterIds.Credits,
         _ => throw new ArgumentOutOfRangeException(nameof(id))
     };
 
@@ -101,6 +104,7 @@ public static class QuotaRuleIds
         QuotaRuleId.GeminiFiveHour => SoftwareSectionId.Gemini,
         QuotaRuleId.GeminiWebFiveHour => SoftwareSectionId.GeminiWeb,
         QuotaRuleId.GeminiWebWeekly => SoftwareSectionId.GeminiWeb,
+        QuotaRuleId.AllmodelsCredits => SoftwareSectionId.Allmodels,
         _ => throw new ArgumentOutOfRangeException(nameof(id))
     };
 
@@ -119,6 +123,7 @@ public static class QuotaRuleIds
         QuotaRuleId.GeminiFiveHour => "Gemini",
         QuotaRuleId.GeminiWebFiveHour => "Gemini Web",
         QuotaRuleId.GeminiWebWeekly => "Gemini Web",
+        QuotaRuleId.AllmodelsCredits => "Allmodels",
         _ => throw new ArgumentOutOfRangeException(nameof(id))
     };
 
@@ -137,6 +142,7 @@ public static class QuotaRuleIds
         QuotaRuleId.GeminiFiveHour => "5-hour",
         QuotaRuleId.GeminiWebFiveHour => "5-hour",
         QuotaRuleId.GeminiWebWeekly => "weekly",
+        QuotaRuleId.AllmodelsCredits => "credit",
         _ => throw new ArgumentOutOfRangeException(nameof(id))
     };
 
@@ -158,6 +164,7 @@ public static class QuotaRuleIds
         QuotaRuleId.GeminiFiveHour => 6407,
         QuotaRuleId.GeminiWebFiveHour => 6412,
         QuotaRuleId.GeminiWebWeekly => 6413,
+        QuotaRuleId.AllmodelsCredits => 6414,
         _ => 6400
     };
 
@@ -166,7 +173,7 @@ public static class QuotaRuleIds
         QuotaRuleId.GrokWeekly, QuotaRuleId.CursorModels, QuotaRuleId.CodexFiveHour, QuotaRuleId.CodexWeekly,
         QuotaRuleId.ClaudeFiveHour, QuotaRuleId.ClaudeWeekly,
         QuotaRuleId.GeminiFiveHour, QuotaRuleId.GeminiWeekly, QuotaRuleId.GeminiThirdPartyFiveHour, QuotaRuleId.GeminiThirdPartyWeekly, QuotaRuleId.GeminiArgonWeekly,
-        QuotaRuleId.GeminiWebFiveHour, QuotaRuleId.GeminiWebWeekly
+        QuotaRuleId.GeminiWebFiveHour, QuotaRuleId.GeminiWebWeekly, QuotaRuleId.AllmodelsCredits
     };
 
     /// <summary>

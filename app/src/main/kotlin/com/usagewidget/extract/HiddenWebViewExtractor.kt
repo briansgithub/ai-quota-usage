@@ -12,6 +12,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.usagewidget.auth.SecureCookieStore
 import com.usagewidget.domain.ProviderId
+import com.usagewidget.providers.allmodels.AllmodelsEndpoints
 import com.usagewidget.providers.cursor.CursorEndpoints
 import com.usagewidget.providers.claude.ClaudeEndpoints
 import com.usagewidget.providers.claude.ClaudeUsageParser
@@ -263,6 +264,7 @@ class HiddenWebViewExtractor(private val appContext: Context) {
         ProviderId.CLAUDE -> ClaudeEndpoints.USAGE_PAGE
         ProviderId.GEMINI -> error("Gemini uses Cloud Code")
         ProviderId.GEMINI_WEB -> GeminiWebEndpoints.USAGE_PAGE
+        ProviderId.ALLMODELS -> AllmodelsEndpoints.BILLING_PAGE
     }
 
     /**
@@ -334,6 +336,58 @@ class HiddenWebViewExtractor(private val appContext: Context) {
     }
 
     /**
+     * Loads `dash.allmodels.io/billing` in a hidden WebView (bypassing any Cloudflare
+     * interstitial on OkHttp) and fetches `/api/me/balance` + paginated `/api/me/billing/history`
+     * from the page's same-origin context, falling back to rendered `innerText` if needed.
+     */
+    suspend fun readAllmodelsBilling(timeoutMs: Long = 35_000L): String = withTimeout(timeoutMs) {
+        suspendCancellableCoroutine { cont ->
+            val main = Handler(Looper.getMainLooper())
+            main.post {
+                val webView = createWebView()
+                var done = false
+                var polls = 0
+                val finish = {
+                    main.post {
+                        webView.stopLoading()
+                        webView.destroy()
+                    }
+                }
+                cont.invokeOnCancellation { done = true; finish() }
+                lateinit var poll: Runnable
+                poll = Runnable {
+                    if (done) return@Runnable
+                    val url = webView.url.orEmpty()
+                    if (AllmodelsEndpoints.isAuthRoute(url)) {
+                        done = true
+                        finish()
+                        if (cont.isActive) cont.resume(AllmodelsEndpoints.SIGNED_OUT_SENTINEL)
+                        return@Runnable
+                    }
+                    webView.evaluateJavascript(ALLMODELS_EXTRACT_JS) { raw ->
+                        if (done) return@evaluateJavascript
+                        val value = decodeJsString(raw).trim()
+                        polls++
+                        if (value.isNotEmpty() || polls >= 44) {
+                            done = true
+                            finish()
+                            if (cont.isActive) {
+                                if (value.isNotEmpty()) cont.resume(value)
+                                else cont.resumeWithException(IllegalStateException("dash.allmodels.io/billing did not return billing data"))
+                            }
+                        } else {
+                            main.postDelayed(poll, 500)
+                        }
+                    }
+                }
+                webView.webViewClient = WebViewClient()
+                webView.loadUrl(AllmodelsEndpoints.BILLING_PAGE)
+                main.postDelayed(poll, 1200)
+            }
+        }
+    }
+
+    /**
      * Loads a JSON URL and polls the body text until it is JSON (a Cloudflare interstitial
      * reloads itself into the real document) or about 20 seconds pass.
      */
@@ -394,6 +448,33 @@ class HiddenWebViewExtractor(private val appContext: Context) {
                 "if(out){out=out.trim();if(out[0]==='['&&out[out.length-1]!==']')out+=']';return out;}" +
                 "var t=(document.body&&document.body.innerText||'').trim();" +
                 "if(/Current\\s+usage/i.test(t)&&/%\\s*used/i.test(t))return t;" +
+                "return '';" +
+            "}catch(e){return '';}})()"
+        private const val ALLMODELS_EXTRACT_JS =
+            "(function(){try{" +
+                "if(window.__uwAmResult)return window.__uwAmResult;" +
+                "if(!window.__uwAmStarted){window.__uwAmStarted=true;" +
+                "(async function(){try{" +
+                    "var bRes=await fetch('/api/me/balance',{credentials:'include',cache:'no-store'});" +
+                    "if(bRes.status===401||bRes.status===403){window.__uwAmResult='${AllmodelsEndpoints.SIGNED_OUT_SENTINEL}';return;}" +
+                    "if(!bRes.ok)throw new Error('balance '+bRes.status);" +
+                    "var b=await bRes.json();" +
+                    "var pages=[];var seen={};var cur=null;" +
+                    "for(var p=0;p<20;p++){" +
+                        "var u='/api/me/billing/history?limit=100'+(cur?'&cursor='+encodeURIComponent(cur):'');" +
+                        "var hRes=await fetch(u,{credentials:'include',cache:'no-store'});" +
+                        "if(hRes.status===401||hRes.status===403){window.__uwAmResult='${AllmodelsEndpoints.SIGNED_OUT_SENTINEL}';return;}" +
+                        "if(!hRes.ok)throw new Error('history '+hRes.status);" +
+                        "var h=await hRes.json();pages.push(h);" +
+                        "var nxt=h&&(h.nextCursor||h.next_cursor);" +
+                        "if(!nxt||seen[nxt])break;seen[nxt]=true;cur=nxt;" +
+                    "}" +
+                    "window.__uwAmResult=JSON.stringify({balance:b,historyPages:pages});" +
+                "}catch(e){window.__uwAmFetchErr=true;}})();}" +
+                "if(window.__uwAmFetchErr){" +
+                    "var t=(document.body&&document.body.innerText||'').trim();" +
+                    "if(/Credit\\s+balance/i.test(t)&&!/Loading\\s+balance/i.test(t)&&!/Loading\\s+transactions/i.test(t)&&!/Credit\\s+balance\\s+\\$00\\.00/i.test(t))return t;" +
+                "}" +
                 "return '';" +
             "}catch(e){return '';}})()"
 

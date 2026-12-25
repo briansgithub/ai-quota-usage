@@ -12,6 +12,7 @@ public static class SnapshotMerger
         ProviderId.Claude => new[] { SoftwareSectionId.Claude },
         ProviderId.Gemini => new[] { SoftwareSectionId.Gemini },
         ProviderId.GeminiWeb => new[] { SoftwareSectionId.GeminiWeb },
+        ProviderId.Allmodels => new[] { SoftwareSectionId.Allmodels },
         _ => Array.Empty<SoftwareSectionId>()
     };
 
@@ -21,6 +22,7 @@ public static class SnapshotMerger
         SoftwareSectionId.Claude => ProviderId.Claude,
         SoftwareSectionId.Gemini => ProviderId.Gemini,
         SoftwareSectionId.GeminiWeb => ProviderId.GeminiWeb,
+        SoftwareSectionId.Allmodels => ProviderId.Allmodels,
         _ => ProviderId.Cursor
     };
 
@@ -69,7 +71,7 @@ public static class SnapshotMerger
             MarkUnsignedOrExpired(round.SignedIn, SectionsOf(round.Provider).ToArray(), attempts, health, nowMs);
 
         var providers = new List<ProviderSnapshot>();
-        foreach (var id in new[] { ProviderId.Cursor, ProviderId.OpenAi, ProviderId.Claude, ProviderId.Gemini, ProviderId.GeminiWeb })
+        foreach (var id in new[] { ProviderId.Cursor, ProviderId.OpenAi, ProviderId.Claude, ProviderId.Gemini, ProviderId.GeminiWeb, ProviderId.Allmodels })
         {
             if (!byProvider.TryGetValue(id, out var round))
             {

@@ -80,6 +80,7 @@ internal sealed class SignInWindow : Window
             ProviderId.Cursor => CursorEndpoints.LoginPage,
             ProviderId.Claude => ClaudeEndpoints.LoginPage,
             ProviderId.GeminiWeb => "https://accounts.google.com/ServiceLogin?continue=" + Uri.EscapeDataString(GeminiWebEndpoints.UsagePage),
+            ProviderId.Allmodels => AllmodelsEndpoints.LoginPage,
             _ => OpenAiEndpoints.LoginPage
         };
         _web.CoreWebView2.Navigate(url);
@@ -121,6 +122,11 @@ internal sealed class SignInWindow : Window
         if (_provider == ProviderId.GeminiWeb)
         {
             if (!src.Contains("gemini.google.com", StringComparison.OrdinalIgnoreCase) || HttpBodies.LooksLikeLoginUrl(src))
+                return;
+        }
+        if (_provider == ProviderId.Allmodels)
+        {
+            if (!AllmodelsEndpoints.IsAuthenticatedDashboardUrl(src))
                 return;
         }
         if (!await WebViewCookieBridge.WebViewHasSessionAsync(_web, _provider)) return;

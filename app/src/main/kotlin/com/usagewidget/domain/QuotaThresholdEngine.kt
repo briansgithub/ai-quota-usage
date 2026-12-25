@@ -91,7 +91,8 @@ enum class QuotaRuleId(
     GEMINI_THIRD_PARTY_WEEKLY("gemini.3p-weekly", "gemini.3p-weekly", SoftwareSectionId.GEMINI, "Gemini", "third-party weekly", false, 6410),
     GEMINI_ARGON_WEEKLY("gemini.argon-weekly", "gemini.argon-weekly", SoftwareSectionId.GEMINI, "Gemini", "Argon weekly", false, 6411),
     GEMINI_WEB_FIVE_HOUR("gemini_web.five_hour", "gemini_web.five_hour", SoftwareSectionId.GEMINI_WEB, "Gemini Web", "5-hour", false, 6412),
-    GEMINI_WEB_WEEKLY("gemini_web.weekly", "gemini_web.weekly", SoftwareSectionId.GEMINI_WEB, "Gemini Web", "weekly", false, 6413);
+    GEMINI_WEB_WEEKLY("gemini_web.weekly", "gemini_web.weekly", SoftwareSectionId.GEMINI_WEB, "Gemini Web", "weekly", false, 6413),
+    ALLMODELS_CREDITS("allmodels.credits", "allmodels.credits", SoftwareSectionId.ALLMODELS, "Allmodels", "credit", false, 6414);
 
     companion object {
         val DEFAULT_ENABLED: Set<String> = entries.filter { it.defaultEnabled }.map { it.wire }.toSet()

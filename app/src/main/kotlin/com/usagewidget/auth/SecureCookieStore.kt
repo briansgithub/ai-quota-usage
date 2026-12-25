@@ -6,6 +6,7 @@ import android.webkit.CookieManager
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.usagewidget.domain.ProviderId
+import com.usagewidget.providers.allmodels.AllmodelsEndpoints
 import com.usagewidget.providers.cursor.CursorEndpoints
 import com.usagewidget.providers.claude.ClaudeEndpoints
 import com.usagewidget.providers.geminiweb.GeminiWebEndpoints
@@ -52,6 +53,12 @@ class SecureCookieStore private constructor(private val prefs: SharedPreferences
                 hostsFor(provider).any { header ->
                     cookieMap(header).any { (k, v) ->
                         GeminiWebEndpoints.sessionCookieNames.any { it.equals(k, ignoreCase = true) } && v.isNotBlank()
+                    }
+                }
+            ProviderId.ALLMODELS ->
+                hostsFor(provider).any { header ->
+                    cookieMap(header).any { (k, v) ->
+                        AllmodelsEndpoints.isSessionCookieName(k) && v.isNotBlank()
                     }
                 }
         }
@@ -155,6 +162,7 @@ class SecureCookieStore private constructor(private val prefs: SharedPreferences
         ProviderId.CLAUDE -> ClaudeEndpoints.cookieHosts
         ProviderId.GEMINI -> emptyList()
         ProviderId.GEMINI_WEB -> GeminiWebEndpoints.cookieHosts
+        ProviderId.ALLMODELS -> AllmodelsEndpoints.cookieHosts
     }
 
     private fun cookieKey(host: String) = "cookie.$host"

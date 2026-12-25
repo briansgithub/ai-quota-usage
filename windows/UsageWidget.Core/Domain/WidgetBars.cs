@@ -33,6 +33,7 @@ public static class WidgetBars
         new(SoftwareSectionId.Gemini, "gemini.argon-weekly", "Argon weekly"),
         new(SoftwareSectionId.GeminiWeb, GeminiWebMeterIds.FiveHour, "5-hour"),
         new(SoftwareSectionId.GeminiWeb, GeminiWebMeterIds.Weekly, "Weekly"),
+        new(SoftwareSectionId.Allmodels, AllmodelsMeterIds.Credits, "Credits"),
     };
 
     public static IReadOnlyList<SoftwareSectionId> NormalizeSectionOrder(IEnumerable<SoftwareSectionId>? order)
@@ -144,7 +145,7 @@ public static class WidgetBars
         IReadOnlySet<string>? hidden,
         bool showCursorOnDemand = true,
         bool showGrokOnDemand = true) =>
-        new[] { ProviderId.Cursor, ProviderId.OpenAi, ProviderId.Gemini, ProviderId.Claude, ProviderId.GeminiWeb }
+        new[] { ProviderId.Cursor, ProviderId.OpenAi, ProviderId.Gemini, ProviderId.Claude, ProviderId.GeminiWeb, ProviderId.Allmodels }
             .Where(p => !IsProviderHidden(p, hidden, showCursorOnDemand, showGrokOnDemand))
             .ToList();
 

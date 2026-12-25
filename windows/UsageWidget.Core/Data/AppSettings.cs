@@ -135,6 +135,7 @@ public sealed class AppSettings
     public bool QuotaClaudeFiveHourEnabled { get => _state.QuotaClaudeFiveHourEnabled; set => Set(s => s with { QuotaClaudeFiveHourEnabled = value }); }
     public bool QuotaGeminiEnabled { get => _state.QuotaGeminiEnabled; set => Set(s => s with { QuotaGeminiEnabled = value }); }
     public bool QuotaGeminiWebEnabled { get => _state.QuotaGeminiWebEnabled; set => Set(s => s with { QuotaGeminiWebEnabled = value }); }
+    public bool QuotaAllmodelsEnabled { get => _state.QuotaAllmodelsEnabled; set => Set(s => s with { QuotaAllmodelsEnabled = value }); }
     public bool QuotaClaudeWeeklyEnabled { get => _state.QuotaClaudeWeeklyEnabled; set => Set(s => s with { QuotaClaudeWeeklyEnabled = value }); }
     public bool ShowCursorOnDemand { get => _state.ShowCursorOnDemand; set => Set(s => s with { ShowCursorOnDemand = value }); }
     public bool ShowGrokOnDemand { get => _state.ShowGrokOnDemand; set => Set(s => s with { ShowGrokOnDemand = value }); }
@@ -238,6 +239,7 @@ public sealed class AppSettings
             foreach (var rule in QuotaRuleIds.All.Where(r => r.Section() == SoftwareSectionId.Gemini)) enabled.Add(rule.Wire());
         if (QuotaGeminiWebEnabled)
             foreach (var rule in QuotaRuleIds.All.Where(r => r.Section() == SoftwareSectionId.GeminiWeb)) enabled.Add(rule.Wire());
+        if (QuotaAllmodelsEnabled) enabled.Add(QuotaRuleId.AllmodelsCredits.Wire());
         return new QuotaThresholdPreferences(
             QuotaAlertsEnabled,
             QuotaThresholds.ParseCsv(QuotaThresholdsCsv),
@@ -332,7 +334,8 @@ public sealed record SettingsState(
     bool ShortLimitsFirst = false,
     bool ExcludeOvernightHours = false,
     bool QuotaGeminiWebEnabled = false,
-    List<string>? MutedAlertSections = null);
+    List<string>? MutedAlertSections = null,
+    bool QuotaAllmodelsEnabled = false);
 
 public interface ISettingsStore
 {

@@ -18,6 +18,7 @@ import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
 import com.usagewidget.auth.SecureCookieStore
 import com.usagewidget.domain.ProviderId
+import com.usagewidget.providers.allmodels.AllmodelsEndpoints
 import com.usagewidget.providers.cursor.CursorEndpoints
 import com.usagewidget.providers.claude.ClaudeEndpoints
 import com.usagewidget.providers.geminiweb.GeminiWebEndpoints
@@ -243,6 +244,7 @@ fun loginStartUrl(provider: ProviderId): String = when (provider) {
     ProviderId.CLAUDE -> ClaudeEndpoints.LOGIN_PAGE
     ProviderId.GEMINI -> error("Gemini uses external browser OAuth")
     ProviderId.GEMINI_WEB -> GeminiWebEndpoints.LOGIN_PAGE
+    ProviderId.ALLMODELS -> AllmodelsEndpoints.LOGIN_PAGE
 }
 
 fun loginFallbackUrl(provider: ProviderId): String = when (provider) {
@@ -251,6 +253,7 @@ fun loginFallbackUrl(provider: ProviderId): String = when (provider) {
     ProviderId.CLAUDE -> ClaudeEndpoints.LOGIN_PAGE
     ProviderId.GEMINI -> error("Gemini uses external browser OAuth")
     ProviderId.GEMINI_WEB -> GeminiWebEndpoints.USAGE_PAGE
+    ProviderId.ALLMODELS -> AllmodelsEndpoints.BILLING_PAGE
 }
 
 fun landedOnProviderHome(provider: ProviderId, url: String): Boolean {
@@ -272,6 +275,7 @@ fun landedOnProviderHome(provider: ProviderId, url: String): Boolean {
             lower.contains("gemini.google.com") &&
                 !lower.contains("accounts.google.com") &&
                 !lower.contains("/signin")
+        ProviderId.ALLMODELS -> AllmodelsEndpoints.isAuthenticatedDashboardUrl(url)
     }
 }
 

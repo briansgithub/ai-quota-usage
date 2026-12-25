@@ -16,13 +16,14 @@ public static class UsageDump
     {
         "email", "user_id", "userId", "account_id", "accountId", "accessToken",
         "access_token", "id_token", "idToken", "refresh_token", "refreshToken",
-        "name", "picture", "chatgpt_account_id"
+        "name", "picture", "chatgpt_account_id", "refId", "checkoutSessionId",
+        "paymentIntentId", "stripeCustomerId"
     };
 
     private static readonly Regex Jwt = new(@"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9._-]+", RegexOptions.Compiled);
     private static readonly Regex Bearer = new(@"(?i)Bearer\s+[A-Za-z0-9._\-+=/]+", RegexOptions.Compiled);
     private static readonly Regex CookiePair = new(
-        @"(?i)(WorkosCursorSessionToken|__Secure-next-auth\.session-token(?:\.\d+)?|sessionKey|__Secure-[13]PSID(?:TS|CC|RTS)?|__Secure-OSID|SAPISID|OSID|SIDCC|Cookie|Authorization)\s*[:=]\s*\S+",
+        @"(?i)(WorkosCursorSessionToken|__Secure-next-auth\.session-token(?:\.\d+)?|(?:__Secure-|__Host-)?(?:better-auth\.)?session_token|sessionKey|__Secure-[13]PSID(?:TS|CC|RTS)?|__Secure-OSID|SAPISID|OSID|SIDCC|Cookie|Authorization)\s*[:=]\s*\S+",
         RegexOptions.Compiled);
     private static readonly Regex Account = new(@"acct_[A-Za-z0-9]+", RegexOptions.Compiled);
 
@@ -71,6 +72,14 @@ public static class UsageDump
     {
         var obj = new JsonObject();
         if (usageRaw is not null) obj["geminiWebUsage"] = RedactElement(usageRaw);
+        return obj.ToJsonString();
+    }
+
+    public static string AllmodelsPayload(string? balanceRaw, string? historyRaw = null)
+    {
+        var obj = new JsonObject();
+        if (balanceRaw is not null) obj["allmodelsBalance"] = RedactElement(balanceRaw);
+        if (historyRaw is not null) obj["allmodelsHistory"] = RedactElement(historyRaw);
         return obj.ToJsonString();
     }
 

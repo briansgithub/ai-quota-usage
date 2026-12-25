@@ -60,8 +60,36 @@ public static class UsageSections
             CodexSection(openai, hydrated.Health(SoftwareSectionId.Codex), nowMs),
             ClaudeSection(claude, hydrated.Health(SoftwareSectionId.Claude), nowMs),
             GeminiSection(hydrated.Provider(ProviderId.Gemini), hydrated.Health(SoftwareSectionId.Gemini), nowMs),
-            GeminiWebSection(hydrated.Provider(ProviderId.GeminiWeb), hydrated.Health(SoftwareSectionId.GeminiWeb), nowMs)
+            GeminiWebSection(hydrated.Provider(ProviderId.GeminiWeb), hydrated.Health(SoftwareSectionId.GeminiWeb), nowMs),
+            AllmodelsSection(hydrated.Provider(ProviderId.Allmodels), hydrated.Health(SoftwareSectionId.Allmodels), nowMs)
         };
+    }
+
+    private static SoftwareSection AllmodelsSection(ProviderSnapshot? allmodels, SectionHealth health, long nowMs)
+    {
+        var status = allmodels?.ProviderStatus ?? ProviderStatus.Unsigned;
+        var sourceMeters = (allmodels?.MeterList.Count > 0
+            ? allmodels.MeterList
+            : health.OutcomeEnum == FetchOutcome.Success
+                ? Array.Empty<UsageMeter>()
+                : health.LastGoodMeterList).ToList();
+        var live = MeterIds.AllmodelsMeters(sourceMeters);
+        var meters = live.Count > 0
+            ? live
+            : new List<UsageMeter>
+            {
+                new(AllmodelsMeterIds.Credits, "Credit balance", ResetLabel: "Waiting for data")
+            };
+        var stale = health.StaleView(nowMs);
+        return new SoftwareSection(
+            SoftwareSectionId.Allmodels,
+            ProviderId.Allmodels,
+            status,
+            allmodels?.PlanLabel ?? health.LastGoodPlanLabel,
+            stale.ShortReason ?? allmodels?.Error,
+            meters,
+            health,
+            stale);
     }
 
     private static SoftwareSection GeminiWebSection(ProviderSnapshot? geminiWeb, SectionHealth health, long nowMs)

@@ -1,0 +1,31 @@
+{
+  "items": [
+    {
+      "id": "txn_REDACTED_1",
+      "type": "topup",
+      "amountCredits": 10000000,
+      "balanceAfter": 10250000,
+      "refId": "stripe_checkout:cs_live_REDACTED",
+      "metadata": {
+        "source": "stripe_checkout",
+        "checkoutSessionId": "cs_live_REDACTED",
+        "paymentIntentId": "pi_REDACTED"
+      },
+      "createdAt": 1798231511000
+    },
+    {
+      "id": "txn_REDACTED_2",
+      "type": "grant",
+      "amountCredits": 250000,
+      "balanceAfter": 250000,
+      "refId": "New account signup:grant_REDACTED",
+      "metadata": {
+        "source": "grant",
+        "reason": "signup",
+        "amountUsd": 0.25
+      },
+      "createdAt": 1798216330000
+    }
+  ],
+  "nextCursor": null
+}

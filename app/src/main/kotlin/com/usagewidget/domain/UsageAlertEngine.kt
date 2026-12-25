@@ -224,6 +224,7 @@ object UsageAlertEngine {
         providerId == "cursor" -> SoftwareSectionId.CURSOR
         providerId == "gemini" -> SoftwareSectionId.GEMINI
         providerId == "gemini_web" -> SoftwareSectionId.GEMINI_WEB
+        providerId == "allmodels" -> SoftwareSectionId.ALLMODELS
         else -> null
     }
 
@@ -397,6 +398,7 @@ object UsageAlertEngine {
         "codex" -> SoftwareSectionId.CODEX
         "claude" -> SoftwareSectionId.CLAUDE
         "gemini_web" -> SoftwareSectionId.GEMINI_WEB
+        "allmodels" -> SoftwareSectionId.ALLMODELS
         "grok" -> SoftwareSectionId.GROK_BOT
         "cursor" -> SoftwareSectionId.CURSOR
         else -> null

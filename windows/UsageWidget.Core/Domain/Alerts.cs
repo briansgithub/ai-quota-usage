@@ -474,6 +474,7 @@ public static class UsageAlertEngine
         : providerId.Equals("cursor", StringComparison.OrdinalIgnoreCase) ? SoftwareSectionId.Cursor
         : providerId.Equals("gemini", StringComparison.OrdinalIgnoreCase) ? SoftwareSectionId.Gemini
         : providerId.Equals("gemini_web", StringComparison.OrdinalIgnoreCase) ? SoftwareSectionId.GeminiWeb
+        : providerId.Equals("allmodels", StringComparison.OrdinalIgnoreCase) ? SoftwareSectionId.Allmodels
         : null;
 
     /// <summary>Service of a reset-notify group such as "claude.weekly"; null when unknown.</summary>
@@ -486,6 +487,7 @@ public static class UsageAlertEngine
             "cursor" => SoftwareSectionId.Cursor,
             "gemini" => SoftwareSectionId.Gemini,
             "gemini_web" => SoftwareSectionId.GeminiWeb,
+            "allmodels" => SoftwareSectionId.Allmodels,
             _ => null
         };
 

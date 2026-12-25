@@ -92,6 +92,7 @@ object UsageHistory {
         "gemini.argon-weekly" to 0xA371F7,
         "gemini_web.five_hour" to 0x8B94FF,
         "gemini_web.weekly" to 0xB3B9FF,
+        "allmodels.credits" to 0x60A5FA,
         "cursor.models" to 0xE6B84C,
         "cursor.other" to 0xF0CE75,
         "cursor.on_demand" to 0xFF8A65,

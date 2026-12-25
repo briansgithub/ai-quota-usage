@@ -59,7 +59,8 @@ class WidgetBarsTest {
                 SoftwareSectionId.CODEX,
                 SoftwareSectionId.CURSOR,
                 SoftwareSectionId.GROK_BOT,
-                SoftwareSectionId.GEMINI_WEB
+                SoftwareSectionId.GEMINI_WEB,
+                SoftwareSectionId.ALLMODELS
             ),
             shown.map { it.id }
         )
@@ -75,7 +76,8 @@ class WidgetBarsTest {
                 SoftwareSectionId.CURSOR,
                 SoftwareSectionId.GROK_BOT,
                 SoftwareSectionId.CODEX,
-                SoftwareSectionId.GEMINI_WEB
+                SoftwareSectionId.GEMINI_WEB,
+                SoftwareSectionId.ALLMODELS
             ),
             parsed
         )
@@ -85,7 +87,7 @@ class WidgetBarsTest {
     fun moveSectionMovesAndClampsAtBounds() {
         val initial = WidgetBars.defaultSectionOrder
         assertEquals(initial, WidgetBars.moveSection(initial, SoftwareSectionId.CURSOR, -1))
-        assertEquals(initial, WidgetBars.moveSection(initial, SoftwareSectionId.GEMINI_WEB, 1))
+        assertEquals(initial, WidgetBars.moveSection(initial, SoftwareSectionId.ALLMODELS, 1))
 
         val movedUp = WidgetBars.moveSection(initial, SoftwareSectionId.GEMINI, -1)
         assertEquals(
@@ -95,7 +97,8 @@ class WidgetBarsTest {
                 SoftwareSectionId.CODEX,
                 SoftwareSectionId.GEMINI,
                 SoftwareSectionId.CLAUDE,
-                SoftwareSectionId.GEMINI_WEB
+                SoftwareSectionId.GEMINI_WEB,
+                SoftwareSectionId.ALLMODELS
             ),
             movedUp
         )
@@ -108,7 +111,8 @@ class WidgetBarsTest {
                 SoftwareSectionId.CODEX,
                 SoftwareSectionId.CLAUDE,
                 SoftwareSectionId.GEMINI,
-                SoftwareSectionId.GEMINI_WEB
+                SoftwareSectionId.GEMINI_WEB,
+                SoftwareSectionId.ALLMODELS
             ),
             movedDown
         )
@@ -125,7 +129,8 @@ class WidgetBarsTest {
                 SoftwareSectionId.GEMINI,
                 SoftwareSectionId.CURSOR,
                 SoftwareSectionId.GROK_BOT,
-                SoftwareSectionId.GEMINI_WEB
+                SoftwareSectionId.GEMINI_WEB,
+                SoftwareSectionId.ALLMODELS
             ),
             shown.map { it.id }
         )
