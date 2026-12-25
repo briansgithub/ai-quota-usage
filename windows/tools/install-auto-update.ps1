@@ -4,10 +4,18 @@
 param([string]$PublishExe)
 
 $script = Join-Path $PSScriptRoot 'auto-update.ps1'
-$argLine = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$script`""
-if ($PublishExe) { $argLine += " -PublishExe `"$PublishExe`"" }
+$hiddenLauncher = Join-Path $env:LOCALAPPDATA 'system-scripts\startup\Start-Hidden.vbs'
 
-$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $argLine
+if (Test-Path -LiteralPath $hiddenLauncher) {
+    $argLine = "`"$hiddenLauncher`" `"$script`""
+    if ($PublishExe) { $argLine += " -PublishExe `"$PublishExe`"" }
+    $action = New-ScheduledTaskAction -Execute 'C:\Windows\System32\wscript.exe' -Argument $argLine
+} else {
+    $argLine = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$script`""
+    if ($PublishExe) { $argLine += " -PublishExe `"$PublishExe`"" }
+    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $argLine
+}
+
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
