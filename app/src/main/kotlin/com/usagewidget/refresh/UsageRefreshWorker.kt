@@ -64,6 +64,7 @@ class UsageRefreshWorker(
         // Keep the phone's full copy of every PC's prompts current (throttled inside). Runs even
         // when the quota refresh failed: the hub is a different server.
         runCatching { PromptHistorySync.sync(app) }
+        runCatching { NotificationDismissSync.applyRemote(app) }
         return result
     }
 

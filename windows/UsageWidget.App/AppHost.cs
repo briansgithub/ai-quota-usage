@@ -21,6 +21,7 @@ internal sealed class AppHost : IDisposable
     /// <summary>True while a scheduled per-provider check runs: no spinner for those.</summary>
     private bool _backgroundRound;
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly DispatcherTimer _dismissPoll = new() { Interval = TimeSpan.FromSeconds(15) };
     private readonly List<ScheduledWake> _wakes = new();
     private readonly HashSet<string> _firedWakes = new();
     private MiniPanelWindow? _mini;
@@ -85,6 +86,9 @@ internal sealed class AppHost : IDisposable
         CreateTray();
         _mini = new MiniPanelWindow(this);
         if (Settings.MiniPanelVisible) _mini.Show();
+        NotificationDismissSync.HubUrl = Settings.DispatchHubUrl;
+        _dismissPoll.Tick += (_, _) => Task.Run(NotificationDismissSync.ApplyRemote);
+        _dismissPoll.Start();
         _tick.Start();
         ConsumeTestNotificationFlag();
         Render();
@@ -298,6 +302,7 @@ internal sealed class AppHost : IDisposable
         IsExiting = true;
         _activity?.Dispose();
         _tick.Stop();
+        _dismissPoll.Stop();
         _glancePoll.Stop();
         HideGlance();
         TrayNotify.Detach();
@@ -477,7 +482,7 @@ internal sealed class AppHost : IDisposable
             if (WidgetBars.IsSectionHidden(section, hiddenBars, showCursorOnDemand, showGrokOnDemand)) continue;
             var view = health.StaleView(nowMs);
             if (!view.ShouldNotify) continue;
-            ToastService.Show($"{section.Title()} is stale", view.ShortReason ?? "Refresh overdue", section);
+            ToastService.Show($"{section.Title()} is stale", view.ShortReason ?? "Refresh overdue", section, StaleNotificationId(section).ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
     }
 
@@ -785,6 +790,9 @@ internal sealed class AppHost : IDisposable
     }
 
     private static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+    /// <summary>Same stale-alert slot Android uses, so a dismiss on either device clears both.</summary>
+    private static int StaleNotificationId(SoftwareSectionId section) => 4100 + (int)section;
 
     public void Dispose()
     {

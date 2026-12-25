@@ -84,6 +84,14 @@
             android:exported="false" />
 
         <receiver
+            android:name=".refresh.NotificationDismissReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".refresh.NotificationDismissPollReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".widget.PackageReplacedReceiver"
             android:exported="false">
             <intent-filter>

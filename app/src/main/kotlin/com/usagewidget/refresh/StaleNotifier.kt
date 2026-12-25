@@ -68,9 +68,11 @@ class StaleNotifier(
             .setContentText(text.ifBlank { "Latest refresh failed." })
             .setStyle(NotificationCompat.BigTextStyle().bigText(text.ifBlank { "Latest refresh failed." }))
             .setContentIntent(pending)
+            .setDeleteIntent(dismissIntent(notificationId(section)))
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
+        NotificationDismissSync.recordPosted(context, notificationId(section))
         NotificationManagerCompat.from(context).notify(notificationId(section), notification)
     }
 
@@ -79,6 +81,19 @@ class StaleNotifier(
     }
 
     private fun notificationId(section: SoftwareSectionId): Int = 4100 + section.ordinal
+
+    private fun dismissIntent(notificationId: Int): PendingIntent {
+        val intent = Intent(context, NotificationDismissReceiver::class.java).apply {
+            action = NotificationDismissReceiver.ACTION
+            putExtra(NotificationDismissReceiver.EXTRA_ID, notificationId)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            notificationId,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
 
     private fun hasPermission(): Boolean {
         if (Build.VERSION.SDK_INT < 33) return true

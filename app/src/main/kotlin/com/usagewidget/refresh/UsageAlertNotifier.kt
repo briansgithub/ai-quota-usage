@@ -61,6 +61,20 @@ class UsageAlertNotifier(
             settings.replaceSeenAlertKeys(plan.newSeenKeys)
         }
         TimedRefreshScheduler.scheduleAll(context, plan.wakes, nowMs)
+        NotificationDismissSync.applyRemote(context)
+    }
+
+    private fun dismissIntent(notificationId: Int): PendingIntent {
+        val intent = Intent(context, NotificationDismissReceiver::class.java).apply {
+            action = NotificationDismissReceiver.ACTION
+            putExtra(NotificationDismissReceiver.EXTRA_ID, notificationId)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            notificationId,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
     }
 
     fun postTest() {
@@ -95,6 +109,7 @@ class UsageAlertNotifier(
             .setContentText(alert.body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(alert.body))
             .setContentIntent(pending)
+            .setDeleteIntent(dismissIntent(alert.notificationId))
             .setAutoCancel(true)
             .setPriority(priority)
         val section = alert.section
@@ -105,6 +120,7 @@ class UsageAlertNotifier(
             builder.setGroup(NotificationIcons.groupKey(section))
         }
         val manager = NotificationManagerCompat.from(context)
+        NotificationDismissSync.recordPosted(context, alert.notificationId)
         manager.notify(alert.notificationId, builder.build())
         if (section != null) postGroupSummary(section, channelId, pending)
     }

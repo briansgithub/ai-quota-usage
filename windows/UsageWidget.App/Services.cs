@@ -224,11 +224,21 @@ internal static class ToastService
             if (tag is null)
                 builder.Show();
             else
+            {
+                if (int.TryParse(tag, out var notificationId))
+                    NotificationDismissSync.RecordPosted(notificationId);
                 builder.Show(toast =>
                 {
                     toast.Tag = tag;
                     toast.Group = AlertGroup;
+                    toast.Dismissed += (_, args) =>
+                    {
+                        if (args.Reason == Windows.UI.Notifications.ToastDismissalReason.UserCanceled &&
+                            int.TryParse(tag, out var dismissedId))
+                            NotificationDismissSync.ReportDismissed(dismissedId);
+                    };
                 });
+            }
         }
         catch
         {

@@ -6,6 +6,8 @@ import android.webkit.WebView
 import androidx.work.ExistingPeriodicWorkPolicy
 import com.usagewidget.auth.SecureCookieStore
 import com.usagewidget.data.DispatchPromptClient
+import com.usagewidget.refresh.NotificationDismissPollReceiver
+import com.usagewidget.refresh.NotificationDismissSync
 import com.usagewidget.refresh.UsageRefreshWorker
 import com.usagewidget.refresh.WakeRefreshReceiver
 import com.usagewidget.widget.ResetCountdown
@@ -13,6 +15,8 @@ import com.usagewidget.widget.WidgetPublisher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class UsageWidgetApp : Application() {
@@ -25,9 +29,16 @@ class UsageWidgetApp : Application() {
         UsageRefreshWorker.enqueuePeriodic(this, ExistingPeriodicWorkPolicy.KEEP)
         WakeRefreshReceiver.register(this)
         ResetCountdown.registerClockUpdates(this)
+        NotificationDismissPollReceiver.schedule(this)
         appScope.launch {
             runCatching { DispatchPromptClient.preload(this@UsageWidgetApp) }
             WidgetPublisher.push(this@UsageWidgetApp)
+        }
+        appScope.launch {
+            while (isActive) {
+                runCatching { NotificationDismissSync.applyRemote(this@UsageWidgetApp) }
+                delay(15_000)
+            }
         }
         runCatching { WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG) }
     }
