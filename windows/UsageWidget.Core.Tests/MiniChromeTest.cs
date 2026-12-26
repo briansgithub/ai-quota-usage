@@ -16,7 +16,9 @@ public class MiniChromeTest
         Assert.Equal(MiniHit.Caption, MiniChrome.Hit(200, 16, 280, 400, captionButtonsLive: false));
         Assert.Equal(MiniHit.Client, MiniChrome.Hit(200, 16, 280, 400, captionButtonsLive: true));
         Assert.Equal(MiniHit.Caption, MiniChrome.Hit(80, 16, 280, 400, captionButtonsLive: true));
-        // Refresh + Settings in the upper right are always clickable.
+        // Group-by-limit + Refresh + Settings in the upper right are always clickable.
+        Assert.Equal(MiniHit.Client, MiniChrome.Hit(112, 16, 280, 400, captionButtonsLive: false));
+        Assert.Equal(MiniHit.Client, MiniChrome.Hit(112, 16, 280, 400, captionButtonsLive: true));
         Assert.Equal(MiniHit.Client, MiniChrome.Hit(150, 16, 280, 400, captionButtonsLive: false));
         Assert.Equal(MiniHit.Client, MiniChrome.Hit(150, 16, 280, 400, captionButtonsLive: true));
         Assert.Equal(MiniHit.Client, MiniChrome.Hit(40, 80, 280, 400, captionButtonsLive: false));

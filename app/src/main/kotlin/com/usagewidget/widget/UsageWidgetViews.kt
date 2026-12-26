@@ -26,6 +26,7 @@ import com.usagewidget.refresh.NotificationIcons
  */
 object UsageWidgetViews {
     const val ACTION_REFRESH = "com.usagewidget.action.WIDGET_REFRESH"
+    const val ACTION_TOGGLE_GROUP_BY_LIMIT = "com.usagewidget.action.WIDGET_TOGGLE_GROUP_BY_LIMIT"
 
     private const val TEXT_ON = 0xFFE8E8E8.toInt()
     private const val MUTED = 0xFF9A9A9A.toInt()
@@ -67,12 +68,22 @@ object UsageWidgetViews {
         views.setViewPadding(R.id.usage_root, pad, pad, pad, pad)
         views.setViewLayoutMargin(R.id.usage_list, RemoteViews.MARGIN_TOP, if (compact) 4f else 6f, TypedValue.COMPLEX_UNIT_DIP)
         views.setTextViewText(R.id.usage_title, if (refreshing) "Refreshing…" else "Quota used")
+        val groupByLimit = settings.displayPreferences.value.groupByLimit
+        views.setImageViewResource(
+            R.id.usage_group_by_limit,
+            if (groupByLimit) R.drawable.ic_widget_group_by_limit_on else R.drawable.ic_widget_group_by_limit_off
+        )
+        views.setContentDescription(
+            R.id.usage_group_by_limit,
+            if (groupByLimit) "Group by limit length: on" else "Group by limit length: off"
+        )
         // Same view in both states, only the icon changes. A tap while refreshing is harmless:
         // the refresh work is KEEP.
         views.setImageViewResource(R.id.usage_refresh, if (refreshing) R.drawable.ic_widget_refreshing else R.drawable.ic_widget_refresh)
         views.setContentDescription(R.id.usage_refresh, if (refreshing) "Refreshing" else "Refresh")
 
         views.setOnClickPendingIntent(R.id.usage_root, openApp(context))
+        views.setOnClickPendingIntent(R.id.usage_group_by_limit, toggleGroupByLimit(context))
         views.setOnClickPendingIntent(R.id.usage_refresh, refresh(context))
         views.setOnClickPendingIntent(R.id.usage_settings, openSettings(context))
         views.setPendingIntentTemplate(R.id.usage_list, rowTemplate(context))
@@ -247,6 +258,14 @@ object UsageWidgetViews {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
+    private fun toggleGroupByLimit(context: Context): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            REQUEST_TOGGLE_GROUP_BY_LIMIT,
+            Intent(context, UsageWidgetReceiver::class.java).setAction(ACTION_TOGGLE_GROUP_BY_LIMIT),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
     private fun refresh(context: Context): PendingIntent =
         PendingIntent.getBroadcast(
             context,
@@ -268,4 +287,5 @@ object UsageWidgetViews {
     private const val REQUEST_OPEN_SETTINGS = 7_101
     private const val REQUEST_REFRESH = 7_102
     private const val REQUEST_ROW = 7_103
+    private const val REQUEST_TOGGLE_GROUP_BY_LIMIT = 7_104
 }

@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
+import com.usagewidget.data.AppSettings
 import com.usagewidget.refresh.UsageRefreshWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +19,12 @@ class UsageWidgetReceiver : AppWidgetProvider() {
             UsageRefreshWorker.enqueueExpedited(context)
             // Spinner at once, before the worker starts; quick (a state write and a redraw).
             runAsync { WidgetPublisher.showRefreshing(context) }
+            return
+        }
+        if (intent.action == UsageWidgetViews.ACTION_TOGGLE_GROUP_BY_LIMIT) {
+            val settings = AppSettings.get(context)
+            settings.groupByLimit = !settings.groupByLimit
+            runAsync { WidgetPublisher.rebindCountdowns(context) }
             return
         }
         super.onReceive(context, intent)

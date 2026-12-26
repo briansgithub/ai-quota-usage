@@ -298,9 +298,17 @@ internal sealed class CaptionBar : StackPanel
 
 internal sealed class MiniPanelWindow : Window
 {
+    private static readonly Brush GroupOnBgBrush = CreateFrozenBrush(Color.FromRgb(0x1E, 0x3A, 0x52));
+    private static readonly Brush GroupOnBorderBrush = CreateFrozenBrush(Color.FromArgb(0x4D, 0x6E, 0xA8, 0xD8));
+    private static readonly Geometry GroupByLimitGeometry = CreateFrozenGeometry(
+        "M 5,5.5 H 12.5 V 7.5 H 5 Z M 5,8.5 H 12.5 V 10.5 H 5 Z M 5,13.5 H 19 V 15.5 H 5 Z M 5,16.5 H 19 V 18.5 H 5 Z");
+
     private readonly AppHost _host;
     private readonly StackPanel _body;
     private readonly TextBlock _title;
+    private readonly Button _groupByLimit;
+    private readonly Border _groupByLimitBadge;
+    private readonly System.Windows.Shapes.Path _groupByLimitPath;
     private readonly Button _refresh;
     private readonly FrameworkElement _spinner;
     private readonly CaptionBar _caption = new();
@@ -361,7 +369,8 @@ internal sealed class MiniPanelWindow : Window
         _pinButton.HorizontalAlignment = HorizontalAlignment.Left;
         _pinButton.VerticalAlignment = VerticalAlignment.Center;
         // "Quota used", or "Refreshing…" while a refresh runs (Android 1.7.16 widget header).
-        var titleLabel = _title = Ui.T("Quota used", Theme.TextBrush, 13, FontWeights.SemiBold);
+        var titleLabel = _title = Ui.T("Quota used", Theme.TextBrush, 13, FontWeights.SemiBold, wrap: TextWrapping.NoWrap);
+        titleLabel.TextTrimming = TextTrimming.CharacterEllipsis;
         titleLabel.VerticalAlignment = VerticalAlignment.Center;
         titleLabel.Margin = new Thickness(MiniChrome.PinWidth, 0, MiniChrome.CaptionButtonsWidth + MiniChrome.HeaderActionsWidth, 0);
         titleLabel.IsHitTestVisible = false;
@@ -370,6 +379,33 @@ internal sealed class MiniPanelWindow : Window
         _feedback.VerticalAlignment = VerticalAlignment.Center;
         _feedback.IsHitTestVisible = false;
         _feedback.Opacity = 0;
+
+        _groupByLimitPath = new System.Windows.Shapes.Path
+        {
+            Data = GroupByLimitGeometry,
+            Fill = Theme.MutedBrush
+        };
+        var groupCanvas = new Canvas { Width = 24, Height = 24 };
+        groupCanvas.Children.Add(_groupByLimitPath);
+        _groupByLimitBadge = new Border
+        {
+            Width = 22,
+            Height = 22,
+            CornerRadius = new CornerRadius(5),
+            BorderThickness = new Thickness(1),
+            Background = Brushes.Transparent,
+            BorderBrush = Brushes.Transparent,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new Viewbox
+            {
+                Width = 20,
+                Height = 20,
+                Stretch = Stretch.Uniform,
+                Child = groupCanvas
+            }
+        };
+        _groupByLimit = CreateHeaderIconButton(_groupByLimitBadge, "Group by limit length: Off", ToggleGroupByLimit, MiniChrome.HeaderActionWidth);
 
         _refresh = Ui.GlyphButton("\uE72C", "Refresh now", () => _ = _host.RefreshNow(), MiniChrome.HeaderActionWidth);
         var spinner = new Spinner(13);
@@ -394,6 +430,7 @@ internal sealed class MiniPanelWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, MiniChrome.CaptionButtonsWidth, 0)
         };
+        actions.Children.Add(_groupByLimit);
         actions.Children.Add(_refresh);
         actions.Children.Add(_spinner);
         actions.Children.Add(gear);
@@ -440,6 +477,7 @@ internal sealed class MiniPanelWindow : Window
             _titleStrip.Background = Theme.SurfaceBrush;
         };
         SyncKeepOnTop(host.Settings.AlwaysOnTop);
+        SyncGroupByLimit(host.Settings.GroupByLimit);
 
         SourceInitialized += (_, _) =>
         {
@@ -714,10 +752,74 @@ internal sealed class MiniPanelWindow : Window
         WidgetLog.Write($"feedback shown alwaysOnTop={on} window.Topmost={Topmost}");
     }
 
+    private void ToggleGroupByLimit()
+    {
+        var next = !_host.Settings.GroupByLimit;
+        WidgetLog.Write($"toggle group-by-limit {_host.Settings.GroupByLimit} -> {next}");
+        _host.Settings.GroupByLimit = next;
+    }
+
+    private void SyncGroupByLimit(bool on)
+    {
+        _groupByLimitBadge.Background = on ? GroupOnBgBrush : Brushes.Transparent;
+        _groupByLimitBadge.BorderBrush = on ? GroupOnBorderBrush : Brushes.Transparent;
+        _groupByLimitPath.Fill = on ? Theme.BarBrush : Theme.MutedBrush;
+        var tip = on ? "Group by limit length: On" : "Group by limit length: Off";
+        _groupByLimit.ToolTip = tip;
+        System.Windows.Automation.AutomationProperties.SetName(_groupByLimit, tip);
+    }
+
+    private static Button CreateHeaderIconButton(UIElement content, string tip, Action click, double width)
+    {
+        var button = new Button
+        {
+            Width = width,
+            Height = MiniChrome.CaptionHeight,
+            Padding = new Thickness(0),
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            BorderBrush = Brushes.Transparent,
+            Cursor = Cursors.Hand,
+            ToolTip = tip,
+            Content = content,
+            Focusable = false
+        };
+        var border = new FrameworkElementFactory(typeof(Border));
+        border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Button.BackgroundProperty));
+        var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
+        presenter.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        presenter.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+        border.AppendChild(presenter);
+        button.Template = new ControlTemplate(typeof(Button)) { VisualTree = border };
+        button.MouseEnter += (_, _) => button.Background = Theme.CaptionHoverBrush;
+        button.MouseLeave += (_, _) => button.Background = Brushes.Transparent;
+        button.Click += (_, e) =>
+        {
+            e.Handled = true;
+            click();
+        };
+        return button;
+    }
+
+    private static SolidColorBrush CreateFrozenBrush(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
+    private static Geometry CreateFrozenGeometry(string pathData)
+    {
+        var geometry = Geometry.Parse(pathData);
+        geometry.Freeze();
+        return geometry;
+    }
+
     public void Bind(UsageSnapshot snapshot, long nowMs, bool refreshing)
     {
         if (Topmost != _host.Settings.AlwaysOnTop)
             Topmost = _host.Settings.AlwaysOnTop;
+        SyncGroupByLimit(_host.Settings.GroupByLimit);
         _title.Text = refreshing ? "Refreshing…" : "Quota used";
         _refresh.Visibility = refreshing ? Visibility.Collapsed : Visibility.Visible;
         _spinner.Visibility = refreshing ? Visibility.Visible : Visibility.Collapsed;

@@ -27,8 +27,9 @@ public static class MiniChrome
     public const double CaptionButtonWidth = 34;
     public const int CaptionButtonCount = 3;
     public const double CaptionButtonsWidth = CaptionButtonWidth * CaptionButtonCount;
-    public const double HeaderActionWidth = 26;
-    public const double HeaderActionsWidth = HeaderActionWidth * 2;
+    public const double HeaderActionWidth = 24;
+    public const int HeaderActionCount = 3;
+    public const double HeaderActionsWidth = HeaderActionWidth * HeaderActionCount;
     public const double PinWidth = 32;
     public const double GearWidth = 32;
     public const double LeftChromeWidth = PinWidth + GearWidth;
@@ -117,7 +118,7 @@ public static class MiniChrome
         var capH = CaptionHeight * scale;
         if (y >= 0 && y < capH)
         {
-            // The title strip holds pin on the left, Refresh + Settings + hover-only
+            // The title strip holds pin on the left, Group-by-limit + Refresh + Settings + hover-only
             // minimize / maximize / exit on the right. The outer grip stays a resize edge.
             var captionLeft = Math.Max(0, width - CaptionButtonsWidth * scale);
             var actionsLeft = Math.Max(PinWidth * scale, width - (CaptionButtonsWidth + HeaderActionsWidth) * scale);
