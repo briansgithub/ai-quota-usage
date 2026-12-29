@@ -186,10 +186,12 @@ public static class WidgetBars
     public static IReadOnlyList<SoftwareSection> Apply(
         IReadOnlyList<SoftwareSection> sections,
         IReadOnlySet<string>? hidden,
-        IReadOnlyList<SoftwareSectionId>? sectionOrder = null)
+        IReadOnlyList<SoftwareSectionId>? sectionOrder = null,
+        bool showCursorOnDemand = true,
+        bool showGrokOnDemand = true)
     {
         IReadOnlyList<SoftwareSection> filtered;
-        if (hidden is null || hidden.Count == 0)
+        if ((hidden is null || hidden.Count == 0) && showCursorOnDemand && showGrokOnDemand)
         {
             filtered = sections;
         }
@@ -198,13 +200,18 @@ public static class WidgetBars
             var result = new List<SoftwareSection>();
             foreach (var section in sections)
             {
-                var kept = section.MeterList.Where(m => !hidden.Contains(m.Id)).ToList();
+                var kept = section.MeterList
+                    .Where(m => !IsBarHidden(m.Id, hidden, showCursorOnDemand, showGrokOnDemand))
+                    .ToList();
+                var allHidden = IsSectionHidden(section.Id, hidden, showCursorOnDemand, showGrokOnDemand);
                 if (kept.Count == section.MeterList.Count)
                 {
+                    if (allHidden && section.MeterList.Count > 0 && !kept.Any(m => m.HasUsageBar))
+                        continue;
                     result.Add(section);
                     continue;
                 }
-                if (!kept.Any(m => m.HasUsageBar) && Catalog.Where(o => o.Section == section.Id).All(o => hidden.Contains(o.MeterId)))
+                if (!kept.Any(m => m.HasUsageBar) && allHidden)
                     continue;
                 result.Add(section with { Meters = kept });
             }

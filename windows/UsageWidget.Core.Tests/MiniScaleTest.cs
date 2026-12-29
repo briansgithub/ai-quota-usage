@@ -110,6 +110,16 @@ public class MiniScaleTest
     }
 
     [Fact]
+    public void IconsStillGrowWhenWideWindowIsSlightlyShorterThanDefaultHeight()
+    {
+        // E.g. 1080p at 125% DPI where max work-area height is 816 DIP (< DefaultHeight 840).
+        var layout = MiniChrome.IconLayoutSize(MiniChrome.DefaultWidth * 1.5, MiniChrome.DefaultHeight - 24);
+        Assert.Equal(MiniChrome.DesignIconSize * 1.5, layout, 6);
+        var scale = MiniChrome.UniformScale(MiniChrome.DefaultWidth * 1.5, MiniChrome.DefaultHeight - 24);
+        Assert.True(layout * scale > MiniChrome.DesignIconSize);
+    }
+
+    [Fact]
     public void DefaultHeightCoversThreeCompactCards()
     {
         // 460 clipped Codex at 1:1. New default must be tall enough that a typical

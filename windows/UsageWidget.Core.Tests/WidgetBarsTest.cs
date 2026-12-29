@@ -45,6 +45,30 @@ public class WidgetBarsTest
     }
 
     [Fact]
+    public void HidingCursorBarsWithGlobalOnDemandOffDropsPlanResetCard()
+    {
+        var snap = new UsageSnapshot(1L, Providers: new[]
+        {
+            new ProviderSnapshot("cursor", "Cursor", "OK", Meters: new[]
+            {
+                new UsageMeter("cursor.models", "Models", UsedPercent: 50, RemainingPercent: 50, ResetsAtEpochMs: 5000),
+                new UsageMeter("cursor.other", "Other models", UsedPercent: 10, RemainingPercent: 90, ResetsAtEpochMs: 5000),
+                new UsageMeter("cursor.on_demand", "On-demand", UsedPercent: 0, RemainingPercent: 100),
+                new UsageMeter("cursor.plan_reset", "Plan reset", ResetsAtEpochMs: 9000),
+                new UsageMeter(MeterIds.Grok, "Weekly", UsedPercent: 40, RemainingPercent: 60, ResetsAtEpochMs: 6000)
+            })
+        });
+        var display = new WidgetDisplay(
+            ShowCursorOnDemand: false,
+            ShowGrokOnDemand: false,
+            HiddenWidgetBars: new HashSet<string> { "cursor.models", "cursor.other" });
+        var rows = WidgetRows.For(snap, display, new PaceRates(), 1L);
+        Assert.DoesNotContain(rows, r => r is WidgetRow.Heading { Section: SoftwareSectionId.Cursor });
+        Assert.DoesNotContain(rows, r => r is WidgetRow.Reset { Label: "Plan" });
+        Assert.Contains(rows, r => r is WidgetRow.Heading { Section: SoftwareSectionId.GrokBot });
+    }
+
+    [Fact]
     public void IsSectionHidden_TrueOnlyWhenAllCatalogBarsHidden()
     {
         var allCodex = WidgetBars.Catalog.Where(o => o.Section == SoftwareSectionId.Codex).Select(o => o.MeterId).ToHashSet();

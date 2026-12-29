@@ -67,11 +67,12 @@ public static class MiniChrome
 
     /// <summary>
     /// Layout size of a model logo before the mini panel's uniform transform.
-    /// A window smaller than the default box keeps the design icon size; the panel's uniform
-    /// scale shrinks those icons with the rest of the layout. A window that grows on only one
-    /// side keeps uniform scale near 1, so the layout icon grows with the larger side. When both
-    /// sides grow together, uniform scale already enlarges the design-size icons.
-    /// Depends only on the window and the default box, so icon size cannot feed back into scale.
+    /// A window no larger than the default box on either side keeps the design icon size; the
+    /// panel's uniform scale shrinks those icons with the rest of the layout. Whenever either side
+    /// grows beyond the default box, the layout icon grows with that larger side (divided by any
+    /// uniform scale above 1, since uniform scale already enlarges design-size icons when both
+    /// sides exceed default). Depends only on the window and the default box, so icon size cannot
+    /// feed back into scale.
     /// </summary>
     public static double IconLayoutSize(
         double windowWidth,
@@ -83,10 +84,10 @@ public static class MiniChrome
         if (windowWidth <= 0 || windowHeight <= 0 || designWidth <= 0 || designHeight <= 0) return designIconSize;
         var widthRatio = windowWidth / designWidth;
         var heightRatio = windowHeight / designHeight;
-        var fit = Math.Min(widthRatio, heightRatio);
-        if (fit < 1) return designIconSize;
         var grow = Math.Max(widthRatio, heightRatio);
-        return designIconSize * grow / fit;
+        if (grow <= 1) return designIconSize;
+        var fit = Math.Min(widthRatio, heightRatio);
+        return designIconSize * grow / Math.Max(1, fit);
     }
 
     public static MiniRect LayoutSize(double windowWidth, double windowHeight, double scale)

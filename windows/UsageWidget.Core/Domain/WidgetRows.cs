@@ -72,7 +72,9 @@ public static class WidgetRows
             WidgetBars.Apply(
                 OnDemandDisplay.Apply(usage, display.ShowCursorOnDemand, display.ShowGrokOnDemand),
                 display.HiddenWidgetBars,
-                display.WidgetSectionOrder),
+                display.WidgetSectionOrder,
+                display.ShowCursorOnDemand,
+                display.ShowGrokOnDemand),
             enabled: display.OnlyUsageRemaining,
             dropSpentCards: true,
             keepResetTimes: display.KeepResetTimes);
