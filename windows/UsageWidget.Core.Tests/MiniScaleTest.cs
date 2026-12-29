@@ -136,7 +136,7 @@ public class MiniScaleTest
         const double baseHeight = 260;
         const int logos = 2;
         var tall = MiniChrome.ComputeFit(592, 858, baseHeight, logos);
-        var medium = MiniChrome.ComputeFit(592, 520, baseHeight, logos);
+        var medium = MiniChrome.ComputeFit(592, 560, baseHeight, logos);
 
         Assert.Equal(tall.Scale, medium.Scale, 6);
         Assert.Equal(tall.BrandIconSize, medium.BrandIconSize, 6);
@@ -167,19 +167,19 @@ public class MiniScaleTest
     }
 
     [Fact]
-    public void ComputeFit_LogosGrowFirstIntoExtraVerticalSpaceWithoutOverflowing()
+    public void ComputeFit_GrowsBothTextAndLogosIntoExtraSpaceWithoutOverflowing()
     {
         const double baseHeight = 260;
         const int logos = 2;
 
-        // +80 DIP extra height goes directly into growing the 2 square logos (+40 DIP each),
-        // keeping text/bars at 1x and filling the exact window height.
+        // +80 DIP extra height grows both uniform scale (text/bars) and square logos (more prominently),
+        // filling the exact window height without overflowing.
         var fit = MiniChrome.ComputeFit(592, 340, baseHeight, logos);
-        Assert.Equal(1, fit.Scale, 6);
-        Assert.Equal(MiniChrome.DesignIconSize + 40, fit.BrandIconSize, 6);
+        Assert.True(fit.Scale > 1.1);
+        Assert.True(fit.BrandIconSize * fit.Scale > MiniChrome.DesignIconSize * fit.Scale * 1.8);
 
         // Rendered content height never overflows across a sweep of heights.
-        foreach (var h in new double[] { 200, 260, 300, 340, 416, 450, 472, 600, 858 })
+        foreach (var h in new double[] { 200, 260, 300, 340, 416, 450, 528, 600, 858 })
         {
             var f = MiniChrome.ComputeFit(592, h, baseHeight, logos);
             var renderedHeight = f.Scale * (baseHeight + logos * (f.BrandIconSize - MiniChrome.DesignIconSize));

@@ -52,7 +52,9 @@ public static class MiniChrome
     public const double DefaultHeight = 840;
     public const double ContentSlack = 4;
     /// <summary>Upper bound on uniform text/bar growth when the window has abundant extra space.</summary>
-    public const double MaxUniformScale = 1.25;
+    public const double MaxUniformScale = 1.5;
+    /// <summary>Share of extra vertical space allocated to uniform text/bar scaling before logos cap out (logos get the rest).</summary>
+    public const double UniformGrowthShare = 0.4;
     /// <summary>Upper bound on rendered square logo size (matches native 96x96 PNG assets).</summary>
     public const double MaxLogoRenderedSize = 96;
     /// <summary>Maximum fraction of window width a square brand logo may occupy, preserving bar width.</summary>
@@ -67,9 +69,11 @@ public static class MiniChrome
     /// <list type="bullet">
     /// <item>Only shrinks below 1× when <paramref name="windowWidth"/> &lt; <paramref name="designWidth"/>
     /// or <paramref name="windowHeight"/> &lt; <paramref name="baseContentHeight"/> (would overflow).</item>
-    /// <item>When extra vertical space is available, grows the square brand logos first (up to
-    /// <see cref="MaxLogoRenderedSize"/> and <see cref="MaxLogoWidthFraction"/> of window width).</item>
-    /// <item>Once logos reach their cap, grows uniform scale gently up to <see cref="MaxUniformScale"/>
+    /// <item>When extra space is available, shares vertical growth between uniform text/bar scaling
+    /// (<see cref="UniformGrowthShare"/>, up to <see cref="MaxUniformScale"/>) and the square brand
+    /// logos (the primary share, up to <see cref="MaxLogoRenderedSize"/> and
+    /// <see cref="MaxLogoWidthFraction"/> of window width).</item>
+    /// <item>Once logos reach their cap, uniform scale continues up to <see cref="MaxUniformScale"/>
     /// into any remaining room on both axes; shrinking through empty whitespace below the capped
     /// content does not shrink any element until the window edge meets the content.</item>
     /// </list>
@@ -91,20 +95,23 @@ public static class MiniChrome
         if (fit < 1)
             return new MiniFit(fit, designIconSize);
 
+        var maxScale = Math.Min(widthRatio, MaxUniformScale);
         if (logoCount > 0)
         {
             var maxLogoRendered = Math.Max(designIconSize, Math.Min(MaxLogoRenderedSize, windowWidth * MaxLogoWidthFraction));
             var extraHeight = windowHeight - baseContentHeight;
-            var maxLogoGrowth = logoCount * (maxLogoRendered - designIconSize);
-            if (extraHeight <= maxLogoGrowth)
+            var desiredScale = Math.Clamp(1 + (UniformGrowthShare * extraHeight) / baseContentHeight, 1, maxScale);
+            var remainingHeight = Math.Max(0, windowHeight - desiredScale * baseContentHeight);
+            var candidateRenderedLogo = desiredScale * designIconSize + remainingHeight / logoCount;
+
+            if (candidateRenderedLogo <= maxLogoRendered)
             {
-                var iconSize = designIconSize + extraHeight / logoCount;
-                return new MiniFit(1, iconSize);
+                return new MiniFit(desiredScale, Math.Max(designIconSize, candidateRenderedLogo / desiredScale));
             }
 
             var nonLogoBaseHeight = Math.Max(1, baseContentHeight - logoCount * designIconSize);
             var scaleVert = (windowHeight - logoCount * maxLogoRendered) / nonLogoBaseHeight;
-            var scale = Math.Clamp(Math.Min(widthRatio, scaleVert), 1, MaxUniformScale);
+            var scale = Math.Clamp(Math.Min(maxScale, scaleVert), 1, MaxUniformScale);
             var layoutIcon = Math.Max(designIconSize, maxLogoRendered / scale);
             return new MiniFit(scale, layoutIcon);
         }
