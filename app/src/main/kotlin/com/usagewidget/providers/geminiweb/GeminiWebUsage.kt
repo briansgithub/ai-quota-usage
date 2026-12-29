@@ -50,6 +50,8 @@ object GeminiWebEndpoints {
     const val ORIGIN = "https://gemini.google.com"
     const val USAGE_PAGE = "https://gemini.google.com/usage"
     const val LOGIN_PAGE = "https://gemini.google.com/usage"
+    const val SIGN_IN_PAGE =
+        "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fgemini.google.com%2Fusage"
     const val EXECUTE_QUERY =
         "https://gemini.google.com/_/BardChatUi/graphql/schemas/GEMINI_WEB_GRAPHQL/executeQuery"
     const val DEFAULT_QUERY_SIGNATURE = "2/5lDNmBrHIZkSoin7wYb4bP/STTnKMgWgTsrorauoKeg="

@@ -70,6 +70,20 @@ class LoginActivity : ComponentActivity() {
                     provider = provider,
                     host = host,
                     onClose = { finish() },
+                    onDone = {
+                        lifecycleScope.launch {
+                            runCatching {
+                                android.webkit.CookieManager.getInstance().flush()
+                                SecureCookieStore.get(this@LoginActivity).captureFromCookieManager(
+                                    provider,
+                                    replace = provider == ProviderId.GEMINI_WEB
+                                )
+                            }
+                            UsageRepository.get(this@LoginActivity).refresh(allowHtmlFallback = true)
+                            setResult(RESULT_OK)
+                            finish()
+                        }
+                    },
                     onCaptured = {
                         lifecycleScope.launch {
                             UsageRepository.get(this@LoginActivity).refresh(allowHtmlFallback = true)
@@ -101,6 +115,7 @@ private fun LoginScreen(
     provider: ProviderId,
     host: LoginWebViewHost,
     onClose: () -> Unit,
+    onDone: () -> Unit,
     onCaptured: () -> Unit
 ) {
     var page by remember { mutableStateOf(LoginPageState()) }
@@ -126,7 +141,7 @@ private fun LoginScreen(
                             Icon(Icons.Outlined.Refresh, contentDescription = "Reload")
                         }
                     }
-                    TextButton(onClick = onCaptured) {
+                    TextButton(onClick = onDone) {
                         Icon(Icons.Filled.Check, contentDescription = null)
                         Text("Done", modifier = Modifier.padding(start = 4.dp))
                     }
@@ -159,6 +174,14 @@ private fun LoginScreen(
             if (page.googleBlocked) {
                 Banner("Google blocked this embedded browser. Use Continue with email on the page, or paste a session cookie.")
             }
+            if (page.cookieMismatch) {
+                Banner(
+                    "Google reported a cookie settings mismatch. Tap Clear cookies & reload, or use Paste session.",
+                    warn = true
+                )
+            } else if (page.cookieResetNotice) {
+                Banner("Cleared stale Google cookies and reloaded sign-in.")
+            }
             if (page.likelyBlank) {
                 Banner("This page looks empty (Cloudflare/ChatGPT sometimes hide the form in a WebView). Try the OpenAI login page, Reload, or paste a session cookie from desktop Chrome.")
             }
@@ -168,6 +191,15 @@ private fun LoginScreen(
                         onClick = { host.load(loginFallbackUrl(provider)) },
                         modifier = Modifier.padding(end = 8.dp)
                     ) { Text("OpenAI login page") }
+                }
+                if (provider == ProviderId.GEMINI_WEB) {
+                    OutlinedButton(
+                        onClick = {
+                            page = page.copy(cookieMismatch = false, cookieResetNotice = true, error = null)
+                            host.clearGoogleCookiesAndReload(context, startUrl)
+                        },
+                        modifier = Modifier.padding(end = 8.dp)
+                    ) { Text("Clear cookies & reload") }
                 }
                 OutlinedButton(onClick = { showPaste = true; pasteError = null }) {
                     Text("Paste session")

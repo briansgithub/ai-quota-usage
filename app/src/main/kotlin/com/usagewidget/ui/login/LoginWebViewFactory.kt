@@ -30,7 +30,9 @@ data class LoginPageState(
     val progress: Int = 0,
     val error: String? = null,
     val likelyBlank: Boolean = false,
-    val googleBlocked: Boolean = false
+    val googleBlocked: Boolean = false,
+    val cookieMismatch: Boolean = false,
+    val cookieResetNotice: Boolean = false
 )
 
 /**
@@ -52,6 +54,17 @@ class LoginWebViewHost {
 
     fun load(url: String) {
         webView?.loadUrl(url)
+    }
+
+    fun clearGoogleCookiesAndReload(context: Context, startUrl: String) {
+        SecureCookieStore.get(context).clear(ProviderId.GEMINI_WEB)
+        webView?.let { view ->
+            view.stopLoading()
+            view.clearCache(true)
+            view.clearFormData()
+            view.clearHistory()
+            view.loadUrl(startUrl)
+        }
     }
 
     fun destroy() {
@@ -87,7 +100,15 @@ fun createLoginWebView(
     applyLoginSettings(webView)
     CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
 
+    if (provider == ProviderId.GEMINI_WEB) {
+        // Start Gemini Web sign-in with a clean Google WebView cookie jar so stale or
+        // host-only duplicate cookies cannot trigger accounts.google.com/CookieMismatch.
+        store.clearWebViewCookies(ProviderId.GEMINI_WEB)
+        webView.clearCache(true)
+    }
+
     var state = LoginPageState()
+    var cookieMismatchRetried = false
     fun emit(update: LoginPageState.() -> LoginPageState) {
         state = state.update()
         onState(state)
@@ -149,7 +170,16 @@ fun createLoginWebView(
         }
 
         override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
-            emit { copy(url = url, error = null, likelyBlank = false, progress = 0) }
+            val isMismatch = looksLikeGoogleCookieMismatch(url)
+            emit {
+                copy(
+                    url = url,
+                    error = null,
+                    likelyBlank = false,
+                    progress = 0,
+                    cookieMismatch = if (isMismatch) cookieMismatch else false
+                )
+            }
         }
 
         override fun onReceivedError(
@@ -184,15 +214,30 @@ fun createLoginWebView(
         override fun onPageFinished(view: WebView, url: String) {
             emit { copy(url = url, title = view.title.orEmpty(), progress = 100) }
             if (looksLikeGoogleBlock(url, view.title)) emit { copy(googleBlocked = true) }
+            if (provider == ProviderId.GEMINI_WEB && looksLikeGoogleCookieMismatch(url)) {
+                if (!cookieMismatchRetried) {
+                    cookieMismatchRetried = true
+                    emit { copy(cookieMismatch = false, cookieResetNotice = true) }
+                    store.clearWebViewCookies(ProviderId.GEMINI_WEB)
+                    view.clearCache(true)
+                    view.post { view.loadUrl(startUrl) }
+                } else {
+                    emit { copy(cookieMismatch = true, cookieResetNotice = false) }
+                }
+                return
+            }
             if (provider == ProviderId.CURSOR && CursorEndpoints.isConsentUrl(url)) {
                 view.postDelayed({ tryAutoConfirmCursorConsent(view) }, 350)
             }
             CookieManager.getInstance().flush()
-            store.captureFromCookieManager(provider)
-            if (store.hasSession(provider) && landedOnProviderHome(provider, url)) {
+            val onHome = landedOnProviderHome(provider, url)
+            if (provider != ProviderId.GEMINI_WEB || onHome) {
+                store.captureFromCookieManager(provider, replace = provider == ProviderId.GEMINI_WEB)
+            }
+            if (store.hasSession(provider) && onHome) {
                 view.postDelayed({
                     CookieManager.getInstance().flush()
-                    store.captureFromCookieManager(provider)
+                    store.captureFromCookieManager(provider, replace = provider == ProviderId.GEMINI_WEB)
                     if (store.hasSession(provider)) onMaybeSignedIn()
                 }, 600)
             }
@@ -243,7 +288,7 @@ fun loginStartUrl(provider: ProviderId): String = when (provider) {
     ProviderId.OPENAI -> OpenAiEndpoints.LOGIN_PAGE
     ProviderId.CLAUDE -> ClaudeEndpoints.LOGIN_PAGE
     ProviderId.GEMINI -> error("Gemini uses external browser OAuth")
-    ProviderId.GEMINI_WEB -> GeminiWebEndpoints.LOGIN_PAGE
+    ProviderId.GEMINI_WEB -> GeminiWebEndpoints.SIGN_IN_PAGE
     ProviderId.ALLMODELS -> AllmodelsEndpoints.LOGIN_PAGE
 }
 
@@ -271,12 +316,19 @@ fun landedOnProviderHome(provider: ProviderId, url: String): Boolean {
                 !lower.contains("/login") &&
                 !lower.contains("/magic-link") &&
                 !lower.contains("/oauth")
-        ProviderId.GEMINI_WEB ->
-            lower.contains("gemini.google.com") &&
-                !lower.contains("accounts.google.com") &&
-                !lower.contains("/signin")
+        ProviderId.GEMINI_WEB -> {
+            val host = runCatching { java.net.URI(url).host }.getOrNull()
+            host.equals("gemini.google.com", ignoreCase = true) &&
+                !lower.contains("/signin") &&
+                !lower.contains("login")
+        }
         ProviderId.ALLMODELS -> AllmodelsEndpoints.isAuthenticatedDashboardUrl(url)
     }
+}
+
+fun looksLikeGoogleCookieMismatch(url: String): Boolean {
+    val lower = url.lowercase()
+    return lower.contains("accounts.google.com") && lower.contains("cookiemismatch")
 }
 
 private fun looksLikeGoogleBlock(url: String, title: String?): Boolean {
