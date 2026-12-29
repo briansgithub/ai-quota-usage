@@ -82,11 +82,24 @@ public class UsableHoursTest
     }
 
     [Fact]
-    public void WindowWhollyInsideBlockedHoursFallsBackToWallClock()
+    public void ShortWindowsAlwaysUseWallClockEvenWhenStraddlingBlockedHours()
     {
-        var five = new UsageMeter(Id: ClaudeMeterIds.FiveHour, Title: "5-hour", UsedPercent: 10, RemainingPercent: 90,
+        // Wholly inside 1-10 AM (3-8 AM) -> wall clock.
+        var inside = new UsageMeter(Id: ClaudeMeterIds.FiveHour, Title: "5-hour", UsedPercent: 10, RemainingPercent: 90,
             ResetsAtEpochMs: At(12, 7, 8), WindowStartEpochMs: At(12, 7, 3));
-        Assert.Equal(50.0, PaceWindows.ExpectedUsedPercent(five, At(12, 7, 5, 30), Overnight)!.Value, 6);
+        Assert.Equal(50.0, PaceWindows.ExpectedUsedPercent(inside, At(12, 7, 5, 30), Overnight)!.Value, 6);
+
+        // Starting inside 1-10 AM and ending after (9 AM-2 PM) -> still wall clock, not frozen at 0% until 10 AM.
+        var morning = new UsageMeter(Id: "gemini.gemini-5h", Title: "Gemini 5-hour", UsedPercent: 30, RemainingPercent: 70,
+            ResetsAtEpochMs: At(12, 29, 14), WindowStartEpochMs: At(12, 29, 9));
+        Assert.Equal(10.0, PaceWindows.ExpectedUsedPercent(morning, At(12, 29, 9, 30), Overnight)!.Value, 6);
+        Assert.Equal(20.0, PaceWindows.ExpectedUsedPercent(morning, At(12, 29, 10, 0), Overnight)!.Value, 6);
+        Assert.Equal(25.0, PaceWindows.ExpectedUsedPercent(morning, At(12, 29, 10, 15), Overnight)!.Value, 6);
+
+        // Starting before 1 AM and ending after (11 PM-4 AM) -> still wall clock, not frozen at 100% after 1 AM.
+        var lateNight = new UsageMeter(Id: "gemini.gemini-5h", Title: "Gemini 5-hour", UsedPercent: 30, RemainingPercent: 70,
+            ResetsAtEpochMs: At(12, 29, 4), WindowStartEpochMs: At(12, 28, 23));
+        Assert.Equal(60.0, PaceWindows.ExpectedUsedPercent(lateNight, At(12, 29, 2, 0), Overnight)!.Value, 6);
     }
 
     [Fact]

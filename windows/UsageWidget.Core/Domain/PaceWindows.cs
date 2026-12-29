@@ -38,6 +38,7 @@ public static class PaceWindows
     /// <summary>
     /// On-pace used percent at <paramref name="nowMs"/>, or null when the window
     /// cannot be determined (bar color then stays neutral white).
+    /// Short (≤ 24h) windows always use wall clock; longer windows honor <paramref name="hours"/>.
     /// </summary>
     public static double? ExpectedUsedPercent(UsageMeter meter, long nowMs, UsableHours? hours = null)
     {
@@ -45,8 +46,10 @@ public static class PaceWindows
         if (bounds is null) return null;
         var (start, end) = bounds.Value;
         if (end <= start) return null;
-        // With usable hours on, only those hours count; a window wholly inside blocked hours falls back to wall clock.
-        var clock = hours ?? UsableHours.Always;
+        // Short (<= 24h) windows always use wall clock: a 5-hour session runs in real time once started.
+        // Longer windows skip blocked hours unless the whole window lies inside them.
+        var isShort = end - start <= LimitGrouping.ShortWindowMaxMs;
+        var clock = isShort || hours is null ? UsableHours.Always : hours;
         if (clock.UsableMs(start, end) <= 0) clock = UsableHours.Always;
         var total = clock.UsableMs(start, end);
         var elapsed = clock.UsableMs(start, Math.Clamp(nowMs, start, end));

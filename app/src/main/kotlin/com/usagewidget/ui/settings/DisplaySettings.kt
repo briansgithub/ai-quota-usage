@@ -115,7 +115,7 @@ fun DisplaySettings(
         }
         SettingsGroup(
             title = "Pacing",
-            hint = "Treat 1 AM to 10 AM as unusable. Even-pace markers and slack count only the hours you can use, so slack is shorter and the pace marker holds still overnight."
+            hint = "Treat 1 AM to 10 AM as unusable. Long-limit even-pace markers and slack count only the hours you can use, so slack is shorter and their pace markers hold still overnight; 5-hour windows stay on wall clock."
         ) {
             ChipRow {
                 ToggleChip("Skip 1–10 AM", excludeOvernightHours, onExcludeOvernightHours)

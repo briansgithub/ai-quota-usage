@@ -74,12 +74,29 @@ class UsableHoursTest {
     }
 
     @Test
-    fun windowWhollyInsideBlockedHoursFallsBackToWallClock() {
-        val five = UsageMeter(
+    fun shortWindowsAlwaysUseWallClockEvenWhenStraddlingBlockedHours() {
+        // Wholly inside 1-10 AM (3-8 AM) -> wall clock.
+        val inside = UsageMeter(
             "claude.five_hour", "5-hour", usedPercent = 10.0, remainingPercent = 90.0,
             windowStartEpochMs = ny(12, 7, 3), resetsAtEpochMs = ny(12, 7, 8)
         )
-        assertEquals(50.0, PaceWindows.expectedUsedPercent(five, ny(12, 7, 5, 30), overnight)!!, 1e-6)
+        assertEquals(50.0, PaceWindows.expectedUsedPercent(inside, ny(12, 7, 5, 30), overnight)!!, 1e-6)
+
+        // Starting inside 1-10 AM and ending after (9 AM-2 PM) -> still wall clock, not frozen at 0% until 10 AM.
+        val morning = UsageMeter(
+            "gemini.gemini-5h", "Gemini 5-hour", usedPercent = 30.0, remainingPercent = 70.0,
+            windowStartEpochMs = ny(12, 29, 9), resetsAtEpochMs = ny(12, 29, 14)
+        )
+        assertEquals(10.0, PaceWindows.expectedUsedPercent(morning, ny(12, 29, 9, 30), overnight)!!, 1e-6)
+        assertEquals(20.0, PaceWindows.expectedUsedPercent(morning, ny(12, 29, 10, 0), overnight)!!, 1e-6)
+        assertEquals(25.0, PaceWindows.expectedUsedPercent(morning, ny(12, 29, 10, 15), overnight)!!, 1e-6)
+
+        // Starting before 1 AM and ending after (11 PM-4 AM) -> still wall clock, not frozen at 100% after 1 AM.
+        val lateNight = UsageMeter(
+            "gemini.gemini-5h", "Gemini 5-hour", usedPercent = 30.0, remainingPercent = 70.0,
+            windowStartEpochMs = ny(12, 28, 23), resetsAtEpochMs = ny(12, 29, 4)
+        )
+        assertEquals(60.0, PaceWindows.expectedUsedPercent(lateNight, ny(12, 29, 2, 0), overnight)!!, 1e-6)
     }
 
     @Test

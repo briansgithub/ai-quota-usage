@@ -6,8 +6,9 @@ import com.usagewidget.providers.geminiweb.GeminiWebMeterIds
 
 /**
  * Even-pace expected used-% for a quota window: elapsedFraction × 100. With [UsableHours]
- * enabled, only usable hours count toward both the elapsed and the total time.
- * Window bounds come from the meter’s start+reset when known, otherwise reset
+ * enabled, long (> 24h) windows count only usable hours toward both elapsed and total time,
+ * while short (≤ 24h, e.g. 5-hour) windows always use wall clock since an active session runs
+ * in real time. Window bounds come from the meter’s start+reset when known, otherwise reset
  * minus a known length (5-hour, 7-day weekly, ~30-day Cursor billing cycle).
  * Matches Windows [PaceWindows].
  */
@@ -41,9 +42,10 @@ object PaceWindows {
     fun expectedUsedPercent(meter: UsageMeter, nowMs: Long, hours: UsableHours = UsableHours.ALWAYS): Double? {
         val (start, end) = bounds(meter) ?: return null
         if (end <= start) return null
-        val usableTotal = hours.usableMs(start, end)
-        // A window lying wholly inside blocked hours has no usable time: fall back to wall clock.
-        val clock = if (usableTotal > 0L) hours else UsableHours.ALWAYS
+        // Short (<= 24h) windows always use wall clock: a 5-hour session runs in real time once started.
+        // Longer windows skip blocked hours unless the whole window lies inside them.
+        val isShort = end - start <= LimitGrouping.SHORT_WINDOW_MAX_MS
+        val clock = if (isShort || hours.usableMs(start, end) <= 0L) UsableHours.ALWAYS else hours
         val total = clock.usableMs(start, end)
         val elapsed = clock.usableMs(start, nowMs.coerceIn(start, end))
         return (elapsed.toDouble() / total).coerceIn(0.0, 1.0) * 100.0
