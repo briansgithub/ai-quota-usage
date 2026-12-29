@@ -128,4 +128,71 @@ public class MiniScaleTest
         var typical = MiniChrome.ContentHeight(500);
         Assert.True(MiniChrome.DesignHeight(typical) >= typical);
     }
+
+    [Fact]
+    public void ComputeFit_ClosingWhitespaceVerticallyDoesNotShrinkElements()
+    {
+        // Two visible services (~260 DIP base height) in a tall wide window like BigBoy (592x858).
+        const double baseHeight = 260;
+        const int logos = 2;
+        var tall = MiniChrome.ComputeFit(592, 858, baseHeight, logos);
+        var medium = MiniChrome.ComputeFit(592, 520, baseHeight, logos);
+
+        Assert.Equal(tall.Scale, medium.Scale, 6);
+        Assert.Equal(tall.BrandIconSize, medium.BrandIconSize, 6);
+        Assert.Equal(MiniChrome.MaxUniformScale, tall.Scale, 6);
+        Assert.Equal(MiniChrome.MaxLogoRenderedSize, tall.BrandIconSize * tall.Scale, 6);
+    }
+
+    [Fact]
+    public void ComputeFit_OnlyShrinksBelowOneWhenContentWouldOverflow()
+    {
+        const double baseHeight = 260;
+        const int logos = 2;
+
+        // Above base height: scale never drops below 1 even when height < DefaultHeight (840).
+        var snug = MiniChrome.ComputeFit(592, 260, baseHeight, logos);
+        Assert.Equal(1, snug.Scale, 6);
+        Assert.Equal(MiniChrome.DesignIconSize, snug.BrandIconSize, 6);
+
+        // Below base height: would overflow vertically, so shrinks just enough to fit.
+        var shortWin = MiniChrome.ComputeFit(592, 200, baseHeight, logos);
+        Assert.Equal(200.0 / baseHeight, shortWin.Scale, 6);
+        Assert.Equal(MiniChrome.DesignIconSize, shortWin.BrandIconSize, 6);
+
+        // Narrower than DefaultWidth: would overflow horizontally, so shrinks uniformly.
+        var narrowWin = MiniChrome.ComputeFit(240, 400, baseHeight, logos);
+        Assert.Equal(240.0 / MiniChrome.DefaultWidth, narrowWin.Scale, 6);
+        Assert.Equal(MiniChrome.DesignIconSize, narrowWin.BrandIconSize, 6);
+    }
+
+    [Fact]
+    public void ComputeFit_LogosGrowFirstIntoExtraVerticalSpaceWithoutOverflowing()
+    {
+        const double baseHeight = 260;
+        const int logos = 2;
+
+        // +80 DIP extra height goes directly into growing the 2 square logos (+40 DIP each),
+        // keeping text/bars at 1x and filling the exact window height.
+        var fit = MiniChrome.ComputeFit(592, 340, baseHeight, logos);
+        Assert.Equal(1, fit.Scale, 6);
+        Assert.Equal(MiniChrome.DesignIconSize + 40, fit.BrandIconSize, 6);
+
+        // Rendered content height never overflows across a sweep of heights.
+        foreach (var h in new double[] { 200, 260, 300, 340, 416, 450, 472, 600, 858 })
+        {
+            var f = MiniChrome.ComputeFit(592, h, baseHeight, logos);
+            var renderedHeight = f.Scale * (baseHeight + logos * (f.BrandIconSize - MiniChrome.DesignIconSize));
+            Assert.True(renderedHeight <= h + 1e-6, $"Overflow at height {h}: rendered {renderedHeight}");
+        }
+    }
+
+    [Fact]
+    public void ComputeFit_CapsLogoWidthOnNarrowWindow()
+    {
+        const double baseHeight = 260;
+        var fit = MiniChrome.ComputeFit(MiniChrome.DefaultWidth, 800, baseHeight, logoCount: 2);
+        Assert.Equal(1, fit.Scale, 6);
+        Assert.Equal(MiniChrome.DefaultWidth * MiniChrome.MaxLogoWidthFraction, fit.BrandIconSize, 6);
+    }
 }

@@ -324,7 +324,9 @@ internal sealed class MiniPanelWindow : Window
     private bool _captionLive;
     private bool _relayouting;
     private double _currentScale = 1;
-    private UsageSnapshot? _boundSnapshot;
+    private IReadOnlyList<WidgetRow>? _boundRows;
+    private double _baseContentHeight;
+    private int _logoCount;
     private long _boundNowMs;
 
     public MiniPanelWindow(AppHost host)
@@ -485,7 +487,7 @@ internal sealed class MiniPanelWindow : Window
             NativeWindow.EnableThickFrame(hwnd);
             HwndSource.FromHwnd(hwnd)?.AddHook(WndProc);
             ApplyClampedPlacement();
-            ApplyScale();
+            Relayout();
         };
         LocationChanged += (_, _) => PersistPlacement();
         SizeChanged += (_, _) =>
@@ -602,23 +604,9 @@ internal sealed class MiniPanelWindow : Window
         _host.Settings.SaveMiniPlacement(new MiniRect(Left, Top, Width, Height));
     }
 
-    private void ApplyScale()
-    {
-        if (ActualWidth <= 0 || ActualHeight <= 0) return;
-        var designWidth = MiniChrome.DefaultWidth;
-        var measured = MiniChrome.ContentHeight(MeasureBodyAndFooter(designWidth));
-        var designHeight = MiniChrome.DesignHeight(measured);
-        _currentScale = MiniChrome.UniformScale(ActualWidth, ActualHeight, designWidth, designHeight);
-        var layout = MiniChrome.LayoutSize(ActualWidth, ActualHeight, _currentScale);
-        _scaleTx.ScaleX = _currentScale;
-        _scaleTx.ScaleY = _currentScale;
-        _inner.Width = layout.Width;
-        _inner.Height = layout.Height;
-    }
-
     /// <summary>
-    /// Re-draw the quota rows so model logos match the current window,
-    /// then fit the stack with the panel's uniform scale.
+    /// Re-draw the quota rows so elements only shrink to prevent overflow, and grow (primarily
+    /// square brand logos) to fill available whitespace.
     /// </summary>
     private void Relayout()
     {
@@ -626,25 +614,41 @@ internal sealed class MiniPanelWindow : Window
         _relayouting = true;
         try
         {
-            if (_boundSnapshot is null)
+            var width = ActualWidth > 0 ? ActualWidth : Width;
+            var height = ActualHeight > 0 ? ActualHeight : Height;
+            if (width <= 0 || height <= 0) return;
+
+            if (_boundRows is null || _baseContentHeight <= 0)
             {
-                ApplyScale();
+                _currentScale = 1;
+                var emptyLayout = MiniChrome.LayoutSize(width, height, _currentScale);
+                _scaleTx.ScaleX = 1;
+                _scaleTx.ScaleY = 1;
+                _inner.Width = emptyLayout.Width;
+                _inner.Height = emptyLayout.Height;
                 return;
             }
-            RenderBody();
-            ApplyScale();
+
+            var fit = MiniChrome.ComputeFit(width, height, _baseContentHeight, _logoCount);
+            RenderBody(_boundRows, fit.BrandIconSize);
+            var targetLayoutWidth = width / Math.Max(fit.Scale, 1e-6);
+            var actualContentHeight = MiniChrome.ContentHeight(MeasureBodyAndFooter(targetLayoutWidth));
+            var scale = fit.Scale;
+            if (actualContentHeight > 0 && actualContentHeight * scale > height)
+                scale = height / actualContentHeight;
+            _currentScale = scale;
+            var layout = MiniChrome.LayoutSize(width, height, _currentScale);
+            _scaleTx.ScaleX = _currentScale;
+            _scaleTx.ScaleY = _currentScale;
+            _inner.Width = layout.Width;
+            _inner.Height = layout.Height;
         }
         finally { _relayouting = false; }
     }
 
-    private void RenderBody()
+    private void RenderBody(IReadOnlyList<WidgetRow> rows, double brandIconSize)
     {
-        if (_boundSnapshot is null) return;
         _body.Children.Clear();
-        var rows = WidgetRows.For(_boundSnapshot, _host.Settings.WidgetDisplayValue(), _host.Settings.PaceRatesValue(), _boundNowMs);
-        var width = ActualWidth > 0 ? ActualWidth : Width;
-        var height = ActualHeight > 0 ? ActualHeight : Height;
-        var brandIconSize = MiniChrome.IconLayoutSize(width, height);
         WidgetView.Render(_body, rows, _boundNowMs, inlineSlack: Width >= 250, _host.OpenSignIn, brandIconSize);
     }
 
@@ -825,8 +829,11 @@ internal sealed class MiniPanelWindow : Window
         _spinner.Visibility = refreshing ? Visibility.Visible : Visibility.Collapsed;
         // Same rows as the Android widget: quota bars, compact resets with credits, weekly slack. Stale
         // sections show "~NN%" in amber instead of a banner.
-        _boundSnapshot = snapshot;
         _boundNowMs = nowMs;
+        _boundRows = WidgetRows.For(snapshot, _host.Settings.WidgetDisplayValue(), _host.Settings.PaceRatesValue(), nowMs);
+        _logoCount = _boundRows.Count(r => r is WidgetRow.Heading { Section: not null });
+        RenderBody(_boundRows, MiniChrome.DesignIconSize);
+        _baseContentHeight = MiniChrome.ContentHeight(MeasureBodyAndFooter(MiniChrome.DefaultWidth));
         Relayout();
     }
 }

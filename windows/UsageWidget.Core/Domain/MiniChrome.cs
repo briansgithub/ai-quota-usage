@@ -20,6 +20,9 @@ public readonly record struct MiniRect(double Left, double Top, double Width, do
     public double Bottom => Top + Height;
 }
 
+/// <summary>Result of fitting the mini panel's content into its window without premature shrinking.</summary>
+public readonly record struct MiniFit(double Scale, double BrandIconSize);
+
 public static class MiniChrome
 {
     public const double Grip = 6;
@@ -48,9 +51,67 @@ public static class MiniChrome
     /// </summary>
     public const double DefaultHeight = 840;
     public const double ContentSlack = 4;
+    /// <summary>Upper bound on uniform text/bar growth when the window has abundant extra space.</summary>
+    public const double MaxUniformScale = 1.25;
+    /// <summary>Upper bound on rendered square logo size (matches native 96x96 PNG assets).</summary>
+    public const double MaxLogoRenderedSize = 96;
+    /// <summary>Maximum fraction of window width a square brand logo may occupy, preserving bar width.</summary>
+    public const double MaxLogoWidthFraction = 0.22;
 
     public static double ContentHeight(double bodyAndFooterHeight) =>
         CaptionHeight + Math.Max(0, bodyAndFooterHeight) + ContentSlack;
+
+    /// <summary>
+    /// Computes uniform scale and layout brand-icon size from the window size and the content's
+    /// actual base height (measured at <see cref="DefaultWidth"/> and <see cref="DesignIconSize"/>):
+    /// <list type="bullet">
+    /// <item>Only shrinks below 1× when <paramref name="windowWidth"/> &lt; <paramref name="designWidth"/>
+    /// or <paramref name="windowHeight"/> &lt; <paramref name="baseContentHeight"/> (would overflow).</item>
+    /// <item>When extra vertical space is available, grows the square brand logos first (up to
+    /// <see cref="MaxLogoRenderedSize"/> and <see cref="MaxLogoWidthFraction"/> of window width).</item>
+    /// <item>Once logos reach their cap, grows uniform scale gently up to <see cref="MaxUniformScale"/>
+    /// into any remaining room on both axes; shrinking through empty whitespace below the capped
+    /// content does not shrink any element until the window edge meets the content.</item>
+    /// </list>
+    /// </summary>
+    public static MiniFit ComputeFit(
+        double windowWidth,
+        double windowHeight,
+        double baseContentHeight,
+        int logoCount,
+        double designWidth = DefaultWidth,
+        double designIconSize = DesignIconSize)
+    {
+        if (windowWidth <= 0 || windowHeight <= 0 || designWidth <= 0 || baseContentHeight <= 0)
+            return new MiniFit(1, designIconSize);
+
+        var widthRatio = windowWidth / designWidth;
+        var heightRatio = windowHeight / baseContentHeight;
+        var fit = Math.Min(widthRatio, heightRatio);
+        if (fit < 1)
+            return new MiniFit(fit, designIconSize);
+
+        if (logoCount > 0)
+        {
+            var maxLogoRendered = Math.Max(designIconSize, Math.Min(MaxLogoRenderedSize, windowWidth * MaxLogoWidthFraction));
+            var extraHeight = windowHeight - baseContentHeight;
+            var maxLogoGrowth = logoCount * (maxLogoRendered - designIconSize);
+            if (extraHeight <= maxLogoGrowth)
+            {
+                var iconSize = designIconSize + extraHeight / logoCount;
+                return new MiniFit(1, iconSize);
+            }
+
+            var nonLogoBaseHeight = Math.Max(1, baseContentHeight - logoCount * designIconSize);
+            var scaleVert = (windowHeight - logoCount * maxLogoRendered) / nonLogoBaseHeight;
+            var scale = Math.Clamp(Math.Min(widthRatio, scaleVert), 1, MaxUniformScale);
+            var layoutIcon = Math.Max(designIconSize, maxLogoRendered / scale);
+            return new MiniFit(scale, layoutIcon);
+        }
+
+        var textOnlyScale = Math.Clamp(fit, 1, MaxUniformScale);
+        return new MiniFit(textOnlyScale, designIconSize);
+    }
 
     /// <summary>
     /// Design box for uniform scale: at least the default window, and never shorter than the
