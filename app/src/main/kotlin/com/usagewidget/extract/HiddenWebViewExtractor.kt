@@ -23,15 +23,18 @@ import com.usagewidget.ui.login.applyLoginSettings
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 
 class HiddenWebViewExtractor(private val appContext: Context) {
+    private val webViewMutex = Mutex()
 
-    suspend fun extractPageText(provider: ProviderId, timeoutMs: Long = 25_000L): String {
+    suspend fun extractPageText(provider: ProviderId, timeoutMs: Long = 25_000L): String = webViewMutex.withLock {
         if (provider == ProviderId.CURSOR) {
-            return extractCursorPageText(timeoutMs)
+            return@withLock extractCursorPageText(timeoutMs)
         }
-        return withTimeout(timeoutMs) {
+        return@withLock withTimeout(timeoutMs) {
             suspendCancellableCoroutine { cont ->
                 Handler(Looper.getMainLooper()).post {
                     val webView = createWebView()
@@ -73,7 +76,8 @@ class HiddenWebViewExtractor(private val appContext: Context) {
     suspend fun renewCursorSession(
         cookies: SecureCookieStore,
         timeoutMs: Long = 25_000L
-    ): Boolean = runCatching {
+    ): Boolean = webViewMutex.withLock {
+        runCatching {
         withTimeout(timeoutMs) {
             suspendCancellableCoroutine { cont ->
                 val main = Handler(Looper.getMainLooper())
@@ -143,6 +147,7 @@ class HiddenWebViewExtractor(private val appContext: Context) {
             }
         }
     }.getOrDefault(false)
+    }
 
     private suspend fun extractCursorPageText(timeoutMs: Long): String = withTimeout(timeoutMs) {
         suspendCancellableCoroutine { cont ->
@@ -270,25 +275,40 @@ class HiddenWebViewExtractor(private val appContext: Context) {
     /**
      * claude.ai's JSON API sits behind Cloudflare, which can challenge OkHttp. A WebView
      * with the signed-in cookie jar is a real browser, so read the same JSON documents
-     * there: organizations first (for the org uuid), then that org's usage.
+     * there: try `lastActiveOrg` directly first, falling back to `/api/organizations`.
      */
-    suspend fun readClaudeUsageJson(timeoutMs: Long = 40_000L): String = withTimeout(timeoutMs) {
-        val orgs = readJsonDocument(ClaudeEndpoints.ORGANIZATIONS)
-        if (ClaudeUsageParser.isAuthErrorBody(orgs)) return@withTimeout orgs
-        val lastActive = CookieManager.getInstance().getCookie(ClaudeEndpoints.ORIGIN)
-            ?.split(';')
-            ?.map { it.trim() }
-            ?.firstOrNull { it.startsWith(ClaudeEndpoints.LAST_ACTIVE_ORG_COOKIE + "=") }
-            ?.substringAfter('=')
-        val orgId = ClaudeUsageParser.parseOrgId(orgs, lastActive)
-        readJsonDocument(ClaudeEndpoints.usage(orgId))
+    suspend fun readClaudeUsageJson(timeoutMs: Long = 40_000L): String = webViewMutex.withLock {
+        withTimeout(timeoutMs) {
+            val lastActive = CookieManager.getInstance().getCookie(ClaudeEndpoints.ORIGIN)
+                ?.split(';')
+                ?.map { it.trim() }
+                ?.firstOrNull { it.startsWith(ClaudeEndpoints.LAST_ACTIVE_ORG_COOKIE + "=") }
+                ?.substringAfter('=')
+                ?.trim()?.trim('"')
+                ?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) }
+                ?.takeIf { it.isNotBlank() }
+            if (lastActive != null) {
+                val direct = runCatching { readJsonDocument(ClaudeEndpoints.usage(lastActive)) }.getOrNull()
+                if (direct != null) {
+                    if (ClaudeUsageParser.isAuthErrorBody(direct)) return@withTimeout direct
+                    if (direct.contains("five_hour", ignoreCase = true) || direct.contains("seven_day", ignoreCase = true)) {
+                        return@withTimeout direct
+                    }
+                }
+            }
+            val orgs = readJsonDocument(ClaudeEndpoints.ORGANIZATIONS)
+            if (ClaudeUsageParser.isAuthErrorBody(orgs)) return@withTimeout orgs
+            val orgId = ClaudeUsageParser.parseOrgId(orgs, lastActive)
+            readJsonDocument(ClaudeEndpoints.usage(orgId))
+        }
     }
 
     /**
      * Loads `gemini.google.com/usage` in a hidden WebView so Google's rotating cookies refresh,
      * then extracts the `usage:0` Relay preload JSON (or rendered page text as fallback).
      */
-    suspend fun readGeminiWebUsage(timeoutMs: Long = 30_000L): String = withTimeout(timeoutMs) {
+    suspend fun readGeminiWebUsage(timeoutMs: Long = 30_000L): String = webViewMutex.withLock {
+        withTimeout(timeoutMs) {
         suspendCancellableCoroutine { cont ->
             val main = Handler(Looper.getMainLooper())
             main.post {
@@ -334,13 +354,15 @@ class HiddenWebViewExtractor(private val appContext: Context) {
             }
         }
     }
+    }
 
     /**
      * Loads `dash.allmodels.io/billing` in a hidden WebView (bypassing any Cloudflare
      * interstitial on OkHttp) and fetches `/api/me/balance` + paginated `/api/me/billing/history`
      * from the page's same-origin context, falling back to rendered `innerText` if needed.
      */
-    suspend fun readAllmodelsBilling(timeoutMs: Long = 35_000L): String = withTimeout(timeoutMs) {
+    suspend fun readAllmodelsBilling(timeoutMs: Long = 35_000L): String = webViewMutex.withLock {
+        withTimeout(timeoutMs) {
         suspendCancellableCoroutine { cont ->
             val main = Handler(Looper.getMainLooper())
             main.post {
@@ -385,6 +407,7 @@ class HiddenWebViewExtractor(private val appContext: Context) {
                 main.postDelayed(poll, 1200)
             }
         }
+    }
     }
 
     /**

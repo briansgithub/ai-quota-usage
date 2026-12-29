@@ -24,18 +24,21 @@ Same layout and wording as the Android 1.7.17 home-screen widget and app (`ANDRO
 
 ## Prompt history (1.7.7)
 
-### Adaptive refresh (1.7.8)
+### Adaptive refresh (1.7.38)
 
-Each service (Cursor, Codex, Claude, Gemini) is checked on its own schedule instead of all of them every 15 minutes:
+Each service (Codex, Gemini/Antigravity, Allmodels, Cursor/Grok Bot, Gemini Web, Claude) uses a per-provider adaptive schedule calibrated to how its own usage webpage refreshes, with concurrent provider fetches and in-memory metadata caching (OpenAI session JWT + 60 s reset credits, Claude org ID, Allmodels recent top-up, Gemini `loadCodeAssist`) to minimize HTTP requests per check:
 
-| Situation | Check that service every |
-|---|---|
-| One of its bars went up in the last 15 minutes | about once per 1% step of its fastest bar, 1.5–5 minutes |
-| A coding agent for it is working, bars not moved yet | 3 minutes (the first check within a minute of the agent starting) |
-| Nothing for under 30 min / 30–60 min / longer | 5 / 10 / 15 minutes |
-| The last check failed | 5, 10, 20, 30 minutes (HTTP 429: 15, 30) |
+| Provider | Active (bars moving) | Warm (agent active) | Idle (`<30m` / `30–60m` / `>60m`) |
+|---|---|---|---|
+| **Codex** (`chatgpt.com` polls 5–30 s in background) | 30 s – 2 min | 45 s (onset 10–20 s) | 2 / 4 / 5 min |
+| **Gemini (Antigravity)** (first-party OAuth RPC) | 30 s – 2 min | 45 s (onset 10–20 s) | 2 / 4 / 6 min |
+| **Allmodels** (30 s frontend `staleTime`, cached top-up) | 30 s – 2 min | 60 s (onset 10–20 s) | 2 / 4 / 5 min |
+| **Cursor / Grok Bot** (60 s `/api/usage-summary` `staleTime`) | 60 s – 2.5 min | 90 s (onset 15–30 s) | 3 / 5 / 6 min |
+| **Gemini Web** (no site auto-poll, 3.8 KB GraphQL GET) | 60 s – 3 min | 2 min (onset 15–30 s) | 3 / 5 / 6 min |
+| **Claude** (5 min foreground site poll, Cloudflare) | 60 s – 3 min | 90 s (onset 15–30 s) | 5 / 8 / 10 min |
+| **Failures (all providers)** | — | — | 5, 10, 20, 30 min (HTTP 429: 15, 30 min) |
 
-Every interval gets ±20% random jitter plus up to 15 seconds, and no check is ever less than a minute after the last, so requests look like a person glancing at the usage page, not a fixed timer. "Agent working" comes from file-change notifications on `~/.claude/projects` (Claude Code), `~/.codex/sessions` (Codex) and Antigravity's transcripts under `~/.gemini/antigravity`, plus the same folders mirrored from other PCs under `~/AgentLogs/<pc>/` (`claude-projects`, `codex-sessions`, `antigravity`). The widget never reads those files. These background checks fetch only the services that are due and do not show the spinner; the refresh button, sign-in and reset instants still fetch everything. The dashboard's faint line shows `Next refresh · 1m · Checking often: Claude ~1.5m` while a service is on a fast schedule. With **Debug logging** on, `log.txt` records each check and every service's mode and next check.
+Every interval gets ±20% random jitter plus a small random offset (clamped to the provider's min gap, 25–50 s), so requests never land on a fixed beat, and new agent activity never overrides failure/429 backoff. "Agent working" comes from file-change notifications on `~/.claude/projects` (Claude Code), `~/.codex/sessions` (Codex), `~/.gemini/antigravity` (Antigravity), and `~/.cursor/ai-tracking` + `~/.cursor/chats` (Cursor), plus mirrored folders from other PCs under `~/AgentLogs/<pc>/`. The widget never reads those files. These background checks fetch only the services that are due and do not show the spinner; the refresh button, sign-in and reset instants still fetch everything concurrently. The dashboard's faint line shows `Next refresh · 30s · Checking often: Codex ~30s, Claude ~1.5m` while a service is on a fast schedule. With **Debug logging** on, `log.txt` records each check and every service's mode and next check.
 
 The dashboard's **Prompt history** card keeps a copy of every prompt the agent-dispatch hub has recorded, from every PC (Claude Code, Codex, Antigravity and dispatched tasks), like the Android app's prompt history. After each usage refresh it fetches new and recently changed prompts from the hub's `/api/analytics/ledger` (at most every 10 minutes, the whole ledger once a day; **Sync now** fetches everything). The card shows the count per PC, the last sync, the latest prompts (time, PC, tool, model, 5-hour %), **Export…** (JSON Lines) and **Open folder**. The hub address defaults to BigBoy's Tailscale address `http://100.99.98.52:8780` and can be changed in the card.
 

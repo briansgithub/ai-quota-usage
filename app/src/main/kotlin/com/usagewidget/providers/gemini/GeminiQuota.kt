@@ -174,6 +174,8 @@ class GeminiQuotaClient(
     private val now: () -> Long = System::currentTimeMillis,
     /** Antigravity's own quota RPC. Null when not wired (tests of the Cloud Code path). */
     private val aicode: (() -> GeminiResponse)? = null,
+    private val cachedLoadCodeAssistJson: String? = null,
+    private val onLoadCodeAssist: ((String) -> Unit)? = null,
     private val post: (String, String, String, Int) -> GeminiResponse
 ) {
     /** True when the token works but predates the aicode scope: signing in again adds the 5-hour pool. */
@@ -189,8 +191,15 @@ class GeminiQuotaClient(
         val own = aicode?.let { call -> runCatching { call() }.getOrDefault(GeminiResponse(0, "")) }
         needsAicodeScope = own?.status == 403
         val ownSummary = own?.takeIf { it.status in 200..299 }?.let { GeminiUsageParser.aicodeSummary(it.body) }
-        val load = request(PRODUCTION, "loadCodeAssist", "{}", 5)
-        val metadata = GeminiUsageParser.obj(load.body.takeIf { load.status in 200..299 })
+        var metadataRaw = cachedLoadCodeAssistJson
+        if (metadataRaw == null) {
+            val load = request(PRODUCTION, "loadCodeAssist", "{}", 5)
+            if (load.status in 200..299) {
+                metadataRaw = load.body
+                onLoadCodeAssist?.invoke(load.body)
+            }
+        }
+        val metadata = GeminiUsageParser.obj(metadataRaw)
         val project = GeminiUsageParser.text(metadata, "cloudaicompanionProject")
         val body = if (project == null) "{}" else buildJsonObject { put("project", project) }.toString()
         val hosts = listOf(DAILY, PRODUCTION)

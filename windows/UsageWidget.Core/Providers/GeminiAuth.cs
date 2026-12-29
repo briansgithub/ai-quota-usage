@@ -597,8 +597,13 @@ public sealed class GeminiUsageClient(ICookieStore store, string? credentialRoot
     Func<HttpClient, string?>? publicCredential = null, Func<string?>? credentialManagerReader = null,
     IReadOnlyList<string>? vscdbPaths = null)
 {
+    public const long MetadataCacheTtlMs = 60 * 60_000L;
+    private sealed record CachedMetadata(string Key, string Body, long CachedAtMs);
+
     private static readonly HttpClient DefaultHttp = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(10) };
     private readonly HttpClient _http = http ?? DefaultHttp;
+    private readonly object _metaGate = new();
+    private CachedMetadata? _metadataCache;
 
     private enum RefreshStatus { Ok, AuthRejected, TransientFailure }
     private readonly record struct RefreshResult(string? AccessToken, RefreshStatus Status, FetchOutcome Outcome = FetchOutcome.Unknown);
@@ -724,17 +729,19 @@ public sealed class GeminiUsageClient(ICookieStore store, string? credentialRoot
                     }
                 }
 
-                var client = Client(access);
+                var metaKey = sourceRefresh ?? access;
+                var client = Client(access, metaKey, now);
                 var snapshot = client.Fetch();
                 sawNeedsAicodeScope |= client.NeedsAicodeScope;
                 if (snapshot is null && client.AuthRejected)
                 {
+                    ClearMetadataCache();
                     if (!refreshed)
                     {
                         var retry = Refresh(credentials, sourceRefresh, now);
                         if (retry.Status == RefreshStatus.Ok && retry.AccessToken is not null)
                         {
-                            var retryClient = Client(retry.AccessToken);
+                            var retryClient = Client(retry.AccessToken, sourceRefresh ?? retry.AccessToken, now);
                             snapshot = retryClient.Fetch();
                             sawNeedsAicodeScope |= retryClient.NeedsAicodeScope;
                             if (snapshot is not null)
@@ -783,7 +790,30 @@ public sealed class GeminiUsageClient(ICookieStore store, string? credentialRoot
     private static ProviderResult.Success Success(ProviderSnapshot snapshot, long now) =>
         new(snapshot, new[] { FetchAttempt.Of(now, SoftwareSectionId.Gemini, FetchOutcome.Success, source: "cloud-code") });
 
-    private GeminiQuotaClient Client(string access) => new((host, method, body, seconds) =>
+    private string? GetCachedMetadata(string key, long nowMs)
+    {
+        lock (_metaGate)
+        {
+            if (_metadataCache is { } c
+                && string.Equals(c.Key, key, StringComparison.Ordinal)
+                && nowMs >= c.CachedAtMs
+                && nowMs - c.CachedAtMs < MetadataCacheTtlMs)
+                return c.Body;
+            return null;
+        }
+    }
+
+    private void SetCachedMetadata(string key, string body, long nowMs)
+    {
+        lock (_metaGate) _metadataCache = new CachedMetadata(key, body, nowMs);
+    }
+
+    private void ClearMetadataCache()
+    {
+        lock (_metaGate) _metadataCache = null;
+    }
+
+    private GeminiQuotaClient Client(string access, string metaKey, long nowMs) => new((host, method, body, seconds) =>
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, host + "/v1internal:" + method);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", access);
@@ -803,7 +833,9 @@ public sealed class GeminiUsageClient(ICookieStore store, string? credentialRoot
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var response = _http.SendAsync(request, timeout.Token).GetAwaiter().GetResult();
         return new((int)response.StatusCode, response.Content.ReadAsStringAsync(timeout.Token).GetAwaiter().GetResult());
-    });
+    },
+    cachedLoadCodeAssistJson: GetCachedMetadata(metaKey, nowMs),
+    onLoadCodeAssist: body => SetCachedMetadata(metaKey, body, nowMs));
 
     private RefreshResult Refresh(JsonObject credentials, string? sourceRefresh, long now)
     {

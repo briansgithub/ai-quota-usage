@@ -14,6 +14,7 @@ import com.usagewidget.domain.UsageDump
 import com.usagewidget.domain.UsageMeter
 import com.usagewidget.net.AuthenticatedHttp
 import com.usagewidget.net.FetchErrorClassifier
+import com.usagewidget.net.ProviderHttpException
 import com.usagewidget.net.SessionExpiredException
 import com.usagewidget.util.HttpBodies
 import com.usagewidget.util.JsonNav
@@ -168,6 +169,16 @@ class ClaudeUsageClient(
     private val http: AuthenticatedHttp,
     private val cookies: SecureCookieStore
 ) {
+    private data class CachedOrg(
+        val sessionKey: String,
+        val lastActiveOrg: String?,
+        val orgId: String,
+        val cachedAtMs: Long
+    )
+
+    private val cacheLock = Any()
+    private var orgCache: CachedOrg? = null
+
     fun fetch(fetchedAtMs: Long = System.currentTimeMillis()): ProviderResult {
         if (!cookies.hasSession(ProviderId.CLAUDE)) {
             return ProviderResult.NeedsSignIn("Sign in to claude.ai to load Claude usage.")
@@ -178,11 +189,35 @@ class ClaudeUsageClient(
             "Origin" to ClaudeEndpoints.ORIGIN,
             "anthropic-client-platform" to "web_claude_ai"
         )
+        val sessionKey = sessionKey().orEmpty()
+        val lastActive = lastActiveOrg()
+        val cachedOrgId = getCachedOrg(sessionKey, lastActive, fetchedAtMs)
+        val usedCachedOrg = cachedOrgId != null
         return try {
-            val orgs = http.getJson(ClaudeEndpoints.ORGANIZATIONS, "claude.ai", headers)
-            val orgId = ClaudeUsageParser.parseOrgId(orgs.body, lastActiveOrg())
+            var orgId = if (cachedOrgId != null) {
+                cachedOrgId
+            } else {
+                val orgs = http.getJson(ClaudeEndpoints.ORGANIZATIONS, "claude.ai", headers)
+                ClaudeUsageParser.parseOrgId(orgs.body, lastActive).also {
+                    setCachedOrg(sessionKey, lastActive, it, fetchedAtMs)
+                }
+            }
             endpoint = ClaudeEndpoints.usage(orgId)
-            val usage = http.getJson(endpoint, "claude.ai", headers)
+            val usage = try {
+                http.getJson(endpoint, "claude.ai", headers)
+            } catch (ex: ProviderHttpException) {
+                if (usedCachedOrg && (ex.code == 403 || ex.code == 404)) {
+                    clearOrgCache()
+                    endpoint = ClaudeEndpoints.ORGANIZATIONS
+                    val orgs = http.getJson(ClaudeEndpoints.ORGANIZATIONS, "claude.ai", headers)
+                    orgId = ClaudeUsageParser.parseOrgId(orgs.body, lastActive)
+                    setCachedOrg(sessionKey, lastActive, orgId, fetchedAtMs)
+                    endpoint = ClaudeEndpoints.usage(orgId)
+                    http.getJson(endpoint, "claude.ai", headers)
+                } else {
+                    throw ex
+                }
+            }
             ProviderResult.Success(
                 ClaudeUsageParser.parseUsage(usage.body, fetchedAtMs),
                 attempts = listOf(
@@ -196,6 +231,7 @@ class ClaudeUsageClient(
                 )
             )
         } catch (expired: SessionExpiredException) {
+            if (expired.code == 401) clearOrgCache()
             val attempt = FetchErrorClassifier.attempt(expired, SoftwareSectionId.CLAUDE, endpoint, fetchedAtMs)
             if (expired.code == 401) {
                 ProviderResult.NeedsSignIn("Claude session expired. Sign in again.", attempts = listOf(attempt))
@@ -212,6 +248,33 @@ class ClaudeUsageClient(
                 attempts = listOf(attempt)
             )
         }
+    }
+
+    private fun getCachedOrg(sessionKey: String, lastActive: String?, nowMs: Long): String? =
+        synchronized(cacheLock) {
+            val c = orgCache ?: return null
+            if (c.sessionKey == sessionKey &&
+                c.lastActiveOrg.equals(lastActive, ignoreCase = true) &&
+                nowMs >= c.cachedAtMs &&
+                nowMs - c.cachedAtMs < ORG_CACHE_TTL_MS
+            ) c.orgId else null
+        }
+
+    private fun setCachedOrg(sessionKey: String, lastActive: String?, orgId: String, nowMs: Long) {
+        synchronized(cacheLock) { orgCache = CachedOrg(sessionKey, lastActive, orgId, nowMs) }
+    }
+
+    private fun clearOrgCache() {
+        synchronized(cacheLock) { orgCache = null }
+    }
+
+    private fun sessionKey(): String? {
+        val header = cookies.cookieHeader("claude.ai") ?: return null
+        return SecureCookieStore.cookieMap(header)[ClaudeEndpoints.SESSION_COOKIE]?.trim()?.takeIf { it.isNotBlank() }
+    }
+
+    companion object {
+        const val ORG_CACHE_TTL_MS = 60 * 60_000L
     }
 
     /** Usage JSON read through the signed-in WebView (Cloudflare-safe fallback). */

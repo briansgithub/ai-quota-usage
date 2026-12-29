@@ -421,7 +421,7 @@ internal sealed class AppHost : IDisposable
             {
                 var at = _activity.LastActivityMs(p);
                 if (at > 0 && _cadence.TryGetValue(p, out var c) && at > c.LastActivityMs)
-                    _cadence[p] = AdaptiveRefresh.OnActivity(c, at, now, _jitter);
+                    _cadence[p] = AdaptiveRefresh.OnActivity(p, c, at, now, _jitter);
             }
         }
         _nextRefreshAt = NextDue();

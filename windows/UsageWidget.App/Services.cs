@@ -251,6 +251,7 @@ internal sealed class WebViewHtmlExtractor : IHtmlExtractor
 {
     private readonly Dispatcher _dispatcher;
     private readonly ICookieStore? _cookies;
+    private readonly SemaphoreSlim _webViewGate = new(1, 1);
 
     public WebViewHtmlExtractor(Dispatcher dispatcher, ICookieStore? cookies = null)
     {
@@ -258,21 +259,39 @@ internal sealed class WebViewHtmlExtractor : IHtmlExtractor
         _cookies = cookies;
     }
 
-    public Task<string> ExtractPageTextAsync(ProviderId provider, CancellationToken cancellationToken = default)
+    public async Task<string> ExtractPageTextAsync(ProviderId provider, CancellationToken cancellationToken = default)
     {
-        if (provider == ProviderId.Claude)
-            return _dispatcher.InvokeAsync(() => ReadClaudeUsageJsonOnUi(cancellationToken)).Task.Unwrap();
-        if (provider == ProviderId.GeminiWeb)
-            return _dispatcher.InvokeAsync(() => ReadGeminiWebUsageOnUi(_cookies, cancellationToken)).Task.Unwrap();
-        if (provider == ProviderId.Allmodels)
-            return _dispatcher.InvokeAsync(() => ReadAllmodelsBillingOnUi(_cookies, cancellationToken)).Task.Unwrap();
-        if (provider == ProviderId.Cursor)
-            return _dispatcher.InvokeAsync(() => ExtractCursorPageOnUi(_cookies, cancellationToken)).Task.Unwrap();
-        return _dispatcher.InvokeAsync(() => ExtractOnUi(OpenAiEndpoints.UsagePage, cancellationToken)).Task.Unwrap();
+        await _webViewGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (provider == ProviderId.Claude)
+                return await _dispatcher.InvokeAsync(() => ReadClaudeUsageJsonOnUi(cancellationToken)).Task.Unwrap().ConfigureAwait(false);
+            if (provider == ProviderId.GeminiWeb)
+                return await _dispatcher.InvokeAsync(() => ReadGeminiWebUsageOnUi(_cookies, cancellationToken)).Task.Unwrap().ConfigureAwait(false);
+            if (provider == ProviderId.Allmodels)
+                return await _dispatcher.InvokeAsync(() => ReadAllmodelsBillingOnUi(_cookies, cancellationToken)).Task.Unwrap().ConfigureAwait(false);
+            if (provider == ProviderId.Cursor)
+                return await _dispatcher.InvokeAsync(() => ExtractCursorPageOnUi(_cookies, cancellationToken)).Task.Unwrap().ConfigureAwait(false);
+            return await _dispatcher.InvokeAsync(() => ExtractOnUi(OpenAiEndpoints.UsagePage, cancellationToken)).Task.Unwrap().ConfigureAwait(false);
+        }
+        finally
+        {
+            _webViewGate.Release();
+        }
     }
 
-    public Task<bool> RenewCursorSessionAsync(CancellationToken cancellationToken = default) =>
-        _dispatcher.InvokeAsync(() => RenewCursorSessionOnUi(_cookies, cancellationToken)).Task.Unwrap();
+    public async Task<bool> RenewCursorSessionAsync(CancellationToken cancellationToken = default)
+    {
+        await _webViewGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await _dispatcher.InvokeAsync(() => RenewCursorSessionOnUi(_cookies, cancellationToken)).Task.Unwrap().ConfigureAwait(false);
+        }
+        finally
+        {
+            _webViewGate.Release();
+        }
+    }
 
     private static async Task<bool> RenewCursorSessionOnUi(ICookieStore? cookies, CancellationToken cancellationToken)
     {
@@ -499,15 +518,27 @@ internal sealed class WebViewHtmlExtractor : IHtmlExtractor
         {
             var env = await CoreWebView2Environment.CreateAsync(userDataFolder: Paths.WebViewUserData);
             await web.EnsureCoreWebView2Async(env);
-            var orgs = await ReadJsonDocumentAsync(web, ClaudeEndpoints.Organizations, cancellationToken);
-            if (ClaudeUsageClient.IsAuthErrorBody(orgs)) return orgs;
             string? lastActive = null;
             try
             {
                 var cookies = await web.CoreWebView2.CookieManager.GetCookiesAsync(ClaudeEndpoints.Origin);
-                lastActive = cookies.FirstOrDefault(c => c.Name == ClaudeEndpoints.LastActiveOrgCookie)?.Value;
+                lastActive = cookies.FirstOrDefault(c => c.Name == ClaudeEndpoints.LastActiveOrgCookie)?.Value?.Trim().Trim('"');
+                if (!string.IsNullOrWhiteSpace(lastActive)) lastActive = Uri.UnescapeDataString(lastActive);
             }
             catch { /* optional */ }
+            if (!string.IsNullOrWhiteSpace(lastActive))
+            {
+                try
+                {
+                    var direct = await ReadJsonDocumentAsync(web, ClaudeEndpoints.Usage(lastActive), cancellationToken);
+                    if (ClaudeUsageClient.IsAuthErrorBody(direct)) return direct;
+                    if (direct.Contains("five_hour", StringComparison.OrdinalIgnoreCase) || direct.Contains("seven_day", StringComparison.OrdinalIgnoreCase))
+                        return direct;
+                }
+                catch { /* fall back to /api/organizations */ }
+            }
+            var orgs = await ReadJsonDocumentAsync(web, ClaudeEndpoints.Organizations, cancellationToken);
+            if (ClaudeUsageClient.IsAuthErrorBody(orgs)) return orgs;
             var orgId = ClaudeUsageParser.ParseOrgId(orgs, lastActive);
             return await ReadJsonDocumentAsync(web, ClaudeEndpoints.Usage(orgId), cancellationToken);
         }

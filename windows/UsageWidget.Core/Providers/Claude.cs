@@ -103,8 +103,14 @@ public static class ClaudeUsageParser
 
 public sealed class ClaudeUsageClient
 {
+    public const long OrgCacheTtlMs = 60 * 60_000L;
+
+    private sealed record CachedOrg(string SessionKey, string? LastActiveOrg, string OrgId, long CachedAtMs);
+
     private readonly AuthenticatedHttp _http;
     private readonly ICookieStore _cookies;
+    private readonly object _cacheGate = new();
+    private CachedOrg? _orgCache;
 
     public ClaudeUsageClient(AuthenticatedHttp http, ICookieStore cookies)
     {
@@ -123,18 +129,46 @@ public sealed class ClaudeUsageClient
             ["Origin"] = ClaudeEndpoints.Origin,
             ["anthropic-client-platform"] = "web_claude_ai"
         };
+        var sessionKey = SessionKey() ?? "";
+        var lastActive = LastActiveOrg();
+        var cachedOrgId = GetCachedOrg(sessionKey, lastActive, fetchedAtMs);
+        var usedCachedOrg = cachedOrgId is not null;
         try
         {
-            var orgs = _http.GetJson(ClaudeEndpoints.Organizations, "claude.ai", headers);
-            var orgId = ClaudeUsageParser.ParseOrgId(orgs.Body, LastActiveOrg());
+            string orgId;
+            if (cachedOrgId is not null)
+            {
+                orgId = cachedOrgId;
+            }
+            else
+            {
+                var orgs = _http.GetJson(ClaudeEndpoints.Organizations, "claude.ai", headers);
+                orgId = ClaudeUsageParser.ParseOrgId(orgs.Body, lastActive);
+                SetCachedOrg(sessionKey, lastActive, orgId, fetchedAtMs);
+            }
             endpoint = ClaudeEndpoints.Usage(orgId);
-            var usage = _http.GetJson(endpoint, "claude.ai", headers);
+            HttpJsonResult usage;
+            try
+            {
+                usage = _http.GetJson(endpoint, "claude.ai", headers);
+            }
+            catch (ProviderHttpException ex) when (usedCachedOrg && ex.Code is 403 or 404)
+            {
+                ClearOrgCache();
+                endpoint = ClaudeEndpoints.Organizations;
+                var orgs = _http.GetJson(ClaudeEndpoints.Organizations, "claude.ai", headers);
+                orgId = ClaudeUsageParser.ParseOrgId(orgs.Body, lastActive);
+                SetCachedOrg(sessionKey, lastActive, orgId, fetchedAtMs);
+                endpoint = ClaudeEndpoints.Usage(orgId);
+                usage = _http.GetJson(endpoint, "claude.ai", headers);
+            }
             return new ProviderResult.Success(
                 ClaudeUsageParser.ParseUsage(usage.Body, fetchedAtMs),
                 new[] { FetchAttempt.Of(fetchedAtMs, SoftwareSectionId.Claude, FetchOutcome.Success, endpoint: endpoint, source: "json") });
         }
         catch (SessionExpiredException ex) when (ex.Code == 401)
         {
+            ClearOrgCache();
             return new ProviderResult.NeedsSignIn("Claude session expired. Sign in again.",
                 new[] { FetchErrorClassifier.Attempt(ex, SoftwareSectionId.Claude, endpoint, fetchedAtMs) });
         }
@@ -146,6 +180,36 @@ public sealed class ClaudeUsageClient
             // browser with the same cookies) gets a turn; it decides whether sign-in is needed.
             return new ProviderResult.Failure(string.IsNullOrWhiteSpace(attempt.ShortReason) ? ex.Message : attempt.ShortReason, "json", new[] { attempt });
         }
+    }
+
+    private string? GetCachedOrg(string sessionKey, string? lastActive, long nowMs)
+    {
+        lock (_cacheGate)
+        {
+            if (_orgCache is { } c
+                && string.Equals(c.SessionKey, sessionKey, StringComparison.Ordinal)
+                && string.Equals(c.LastActiveOrg, lastActive, StringComparison.OrdinalIgnoreCase)
+                && nowMs - c.CachedAtMs < OrgCacheTtlMs
+                && nowMs >= c.CachedAtMs)
+                return c.OrgId;
+            return null;
+        }
+    }
+
+    private void SetCachedOrg(string sessionKey, string? lastActive, string orgId, long nowMs)
+    {
+        lock (_cacheGate) _orgCache = new CachedOrg(sessionKey, lastActive, orgId, nowMs);
+    }
+
+    private void ClearOrgCache()
+    {
+        lock (_cacheGate) _orgCache = null;
+    }
+
+    private string? SessionKey()
+    {
+        var value = CookieUtil.CookieMap(_cookies.GetHeader("claude.ai")).GetValueOrDefault(ClaudeEndpoints.SessionCookie);
+        return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
 
     /// <summary>Usage JSON read through the signed-in WebView (Cloudflare-safe fallback).</summary>

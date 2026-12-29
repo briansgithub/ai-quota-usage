@@ -52,7 +52,7 @@ class RefreshScheduleTest {
     fun wakeRequestsAreThrottled() {
         val now = 10_000_000L
         val old = now - 3_600_000L
-        assertEquals(false, RefreshSchedule.shouldRefreshOnWake(old, now - 30_000L, now))
+        assertEquals(false, RefreshSchedule.shouldRefreshOnWake(old, now - 15_000L, now))
         assertEquals(true, RefreshSchedule.shouldRefreshOnWake(old, now - RefreshSchedule.WAKE_MIN_GAP_MS, now))
     }
 
@@ -70,9 +70,9 @@ class RefreshScheduleTest {
     }
 
     @Test
-    fun wakeRefreshesAfterPassedResetOrStaleSectionEvenWithinFiveMinutes() {
+    fun wakeRefreshesAfterPassedResetOrStaleSectionEvenWithinWakeWindow() {
         val now = 10_000_000L
-        val recent = now - 60_000L
+        val recent = now - 30_000L
         val fresh = UsageSnapshot(
             fetchedAtEpochMs = recent,
             sectionHealth = listOf(

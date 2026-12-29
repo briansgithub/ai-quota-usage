@@ -32,10 +32,16 @@ class UsageRefreshWorker(
             runCatching { WidgetPublisher.push(applicationContext) }
         }
         val app = applicationContext
-        // Started by the adaptive alarm: fetch only the providers that are due, without the spinner.
+        // Started by the adaptive alarm or screen wake: fetch only the providers that are due, without the spinner.
         val adaptive = AdaptiveRefreshScheduler.WORK_TAG in tags
+        val wake = WAKE_TAG in tags
+        val quiet = adaptive || wake
         val started = System.currentTimeMillis()
-        val only = if (adaptive) AdaptiveRefreshScheduler.dueProviders(app, started) else null
+        val only = when {
+            adaptive -> AdaptiveRefreshScheduler.dueProviders(app, started)
+            wake -> AdaptiveRefreshScheduler.wakeDueProviders(app, started)
+            else -> null
+        }
         val repo = UsageRepository.get(app)
         val before = repo.snapshot.value
         val fetches = only == null || only.isNotEmpty()
@@ -43,13 +49,13 @@ class UsageRefreshWorker(
             repo.refresh(
                 allowHtmlFallback = inputData.getBoolean(KEY_HTML_FALLBACK, true),
                 only = only,
-                quiet = adaptive
+                quiet = quiet
             )
             runCatching { DispatchPromptWidgetPublisher.refreshAndPush(app) }
             Result.success()
         } catch (_: Exception) {
             // The adaptive schedule backs off by itself; only full refreshes use WorkManager's retry.
-            if (adaptive) Result.success() else Result.retry()
+            if (quiet) Result.success() else Result.retry()
         }
         if (fetches) {
             runCatching {
@@ -73,6 +79,8 @@ class UsageRefreshWorker(
         const val PERIODIC_TAG = "usage-widget-periodic-tag"
         const val ONCE_NAME = "usage-widget-once"
         const val EXPEDITED_NAME = "usage-widget-expedited"
+        const val WAKE_NAME = "usage-widget-wake"
+        const val WAKE_TAG = "usage-widget-wake-tag"
         private const val KEY_HTML_FALLBACK = "html_fallback"
 
         fun enqueuePeriodic(
@@ -118,7 +126,7 @@ class UsageRefreshWorker(
         }
 
         /**
-         * Immediate refresh for the widget's refresh button and screen-on/unlock.
+         * Immediate refresh for the widget's refresh button.
          * Runs as expedited work (no network in a broadcast receiver, so no ANR; not
          * held back by Doze/standby job deferral) and does not use the hidden WebView,
          * like the in-app refresh. KEEP: a tap while one is running does not restart it.
@@ -130,6 +138,24 @@ class UsageRefreshWorker(
                 .build()
             WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
                 EXPEDITED_NAME,
+                ExistingWorkPolicy.KEEP,
+                request
+            )
+        }
+
+        /**
+         * Quiet expedited refresh when the screen wakes / unlocks: checks only providers that are
+         * stale or due (respecting failure/429 backoff), without flashing the widget spinner.
+         */
+        fun enqueueWake(context: Context) {
+            val request = OneTimeWorkRequestBuilder<UsageRefreshWorker>()
+                .addTag(WAKE_TAG)
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setInputData(workDataOf(KEY_HTML_FALLBACK to false))
+                .build()
+            WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+                WAKE_NAME,
                 ExistingWorkPolicy.KEEP,
                 request
             )

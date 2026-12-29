@@ -142,6 +142,15 @@ object OpenAiUsageParser {
         return auth?.str("chatgpt_account_id", "account_id", "chatgptAccountId")
     }
 
+    fun jwtExpiryMs(token: String): Long? {
+        val parts = token.split('.')
+        if (parts.size < 2) return null
+        val payload = decodeBase64Url(parts[1]) ?: return null
+        val obj = runCatching { JsonNav.parseObject(payload) }.getOrNull() ?: return null
+        val exp = obj.long("exp") ?: obj.num("exp")?.takeIf { it.isFinite() }?.toLong()
+        return exp?.takeIf { it > 0L }?.times(1000L)
+    }
+
     private fun windowFrom(
         obj: JsonObject?,
         fetchedAtMs: Long,

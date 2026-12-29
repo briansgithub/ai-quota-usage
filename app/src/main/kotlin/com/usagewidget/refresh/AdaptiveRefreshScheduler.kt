@@ -15,9 +15,14 @@ import androidx.work.WorkManager
 import com.usagewidget.data.AppSettings
 import com.usagewidget.data.UsageRepository
 import com.usagewidget.domain.AdaptiveRefresh
+import com.usagewidget.domain.CadenceMode
+import com.usagewidget.domain.HealthSynthesis
 import com.usagewidget.domain.ProviderCadence
 import com.usagewidget.domain.ProviderId
+import com.usagewidget.domain.RefreshSchedule
+import com.usagewidget.domain.SnapshotMerger
 import com.usagewidget.domain.UsageSnapshot
+import kotlin.math.max
 import kotlin.random.Random
 
 /**
@@ -49,6 +54,33 @@ object AdaptiveRefreshScheduler {
         return cadence(context).filter { it.key in active && it.value.nextDueMs <= nowMs + BATCH_MS }.keys.toList()
     }
 
+    /**
+     * Signed-in providers that should refresh on screen-on/unlock: any provider not fetched within
+     * `WAKE_STALE_AFTER_MS` (or due/stale/reset-passed), while respecting failure/429 backoff.
+     */
+    fun wakeDueProviders(context: Context, nowMs: Long): List<ProviderId> {
+        val app = context.applicationContext
+        val active = signedInProviders(app)
+        if (active.isEmpty()) return emptyList()
+        val cadences = cadence(app)
+        val hydrated = HealthSynthesis.hydrate(UsageRepository.get(app).snapshot.value)
+        return active.filter { p ->
+            val c = cadences[p] ?: ProviderCadence()
+            if (AdaptiveRefresh.modeOf(c, nowMs) == CadenceMode.FAILING && c.nextDueMs > nowMs) {
+                return@filter false
+            }
+            val minAge = max(RefreshSchedule.WAKE_STALE_AFTER_MS, AdaptiveRefresh.profileFor(p).minGapMs)
+            val staleSection = SnapshotMerger.sectionsOf(p).any { sec ->
+                val h = hydrated.health(sec)
+                h.signedIn && h.staleView(nowMs).isStale
+            }
+            c.lastFetchMs <= 0L ||
+                nowMs - c.lastFetchMs >= minAge ||
+                c.nextDueMs <= nowMs + BATCH_MS ||
+                staleSection
+        }
+    }
+
     fun afterRound(
         context: Context,
         before: UsageSnapshot,
@@ -64,13 +96,13 @@ object AdaptiveRefreshScheduler {
         AppSettings.get(context).saveRefreshCadence(updated)
     }
 
-    /** Agents seen working at the hub: idle signed-in providers move up to within a minute. */
+    /** Agents seen working at the hub: idle signed-in providers move up quickly. */
     fun onActivity(context: Context, activity: Map<ProviderId, Long>, nowMs: Long = System.currentTimeMillis()) {
         if (activity.isEmpty()) return
         val active = signedInProviders(context).toSet()
         val current = cadence(context)
         val updated = current.mapValues { (p, c) ->
-            if (p in active) activity[p]?.let { AdaptiveRefresh.onActivity(c, it, nowMs, Random.Default) } ?: c else c
+            if (p in active) activity[p]?.let { AdaptiveRefresh.onActivity(p, c, it, nowMs, Random.Default) } ?: c else c
         }
         if (updated != current) AppSettings.get(context).saveRefreshCadence(updated)
     }

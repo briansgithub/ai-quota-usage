@@ -132,6 +132,21 @@ public static class OpenAiUsageParser
         catch { return null; }
     }
 
+    public static long? JwtExpiryMs(string token)
+    {
+        var parts = token.Split('.');
+        if (parts.Length < 2) return null;
+        var payload = DecodeBase64Url(parts[1]);
+        if (payload is null) return null;
+        try
+        {
+            var obj = JsonNav.ParseObject(payload);
+            var exp = obj.Long("exp") ?? (obj.Num("exp") is { } n && double.IsFinite(n) ? (long)n : null);
+            return exp is > 0 ? exp.Value * 1000L : null;
+        }
+        catch { return null; }
+    }
+
     public static WindowKind ClassifyWindow(long? seconds, string? slot)
     {
         if (seconds is { } s)
@@ -299,8 +314,19 @@ public static class OpenAiHtmlExtractor
 
 public sealed class OpenAiUsageClient
 {
+    public const long SessionCacheTtlMs = 15 * 60_000L;
+    public const long SessionExpiryMarginMs = 5 * 60_000L;
+    /// <summary>chatgpt.com itself polls rate-limit-reset-credits every 60s.</summary>
+    public const long ResetDetailsCacheTtlMs = 60_000L;
+
+    private sealed record CachedSession(string CookieKey, OpenAiSession Session, long FetchedAtMs, long? JwtExpiryMs);
+    private sealed record CachedResetDetails(string CookieKey, int UsageAvailableCount, string? DetailsBody, long FetchedAtMs);
+
     private readonly AuthenticatedHttp _http;
     private readonly ICookieStore _cookies;
+    private readonly object _cacheGate = new();
+    private CachedSession? _sessionCache;
+    private CachedResetDetails? _detailsCache;
 
     public OpenAiUsageClient(AuthenticatedHttp http, ICookieStore cookies)
     {
@@ -313,25 +339,28 @@ public sealed class OpenAiUsageClient
         if (!_cookies.HasSession(ProviderId.OpenAi))
             return new ProviderResult.NeedsSignIn("Sign in to ChatGPT to load Codex usage.");
         var endpoint = OpenAiEndpoints.Session;
+        var cookieKey = SessionCookieKey();
         try
         {
-            var sessionResponse = _http.GetJson(OpenAiEndpoints.Session, "chatgpt.com", new Dictionary<string, string> { ["Referer"] = OpenAiEndpoints.UsagePage });
-            var session = OpenAiUsageParser.ParseSession(sessionResponse.Body);
-            var headers = new Dictionary<string, string>
-            {
-                ["Authorization"] = $"Bearer {session.AccessToken}",
-                ["Referer"] = OpenAiEndpoints.UsagePage,
-                ["Origin"] = OpenAiEndpoints.Origin
-            };
-            var accountId = session.AccountId ?? AccountIdFromCookie();
-            if (!string.IsNullOrWhiteSpace(accountId))
-                headers["ChatGPT-Account-Id"] = accountId;
+            var (session, usedCachedSession) = ResolveSession(cookieKey, fetchedAtMs, out endpoint);
+            var headers = BuildUsageHeaders(session);
             endpoint = OpenAiEndpoints.WhamUsage;
-            var usageResponse = _http.GetJson(OpenAiEndpoints.WhamUsage, "chatgpt.com", headers);
+            HttpJsonResult usageResponse;
+            try
+            {
+                usageResponse = _http.GetJson(OpenAiEndpoints.WhamUsage, "chatgpt.com", headers);
+            }
+            catch (SessionExpiredException) when (usedCachedSession)
+            {
+                ClearSessionCache();
+                endpoint = OpenAiEndpoints.Session;
+                session = FetchAndCacheSession(SessionCookieKey(), fetchedAtMs);
+                headers = BuildUsageHeaders(session);
+                endpoint = OpenAiEndpoints.WhamUsage;
+                usageResponse = _http.GetJson(OpenAiEndpoints.WhamUsage, "chatgpt.com", headers);
+            }
             var usage = OpenAiUsageParser.ParseWhamUsage(usageResponse.Body, fetchedAtMs);
-            string? detailsBody = null;
-            try { detailsBody = _http.GetJson(OpenAiEndpoints.WhamResetCredits, "chatgpt.com", headers).Body; }
-            catch { /* optional */ }
+            var detailsBody = ResolveResetDetails(SessionCookieKey(), usage, headers, fetchedAtMs);
             var merged = OpenAiUsageParser.MergeResetDetails(usage, detailsBody, fetchedAtMs);
             return new ProviderResult.Success(
                 OpenAiUsageParser.ToSnapshot(merged) with { DiagnosticJson = UsageDump.OpenAiPayload(usageResponse.Body, detailsBody) },
@@ -339,6 +368,7 @@ public sealed class OpenAiUsageClient
         }
         catch (SessionExpiredException ex)
         {
+            ClearCaches();
             return new ProviderResult.NeedsSignIn("ChatGPT session expired. Sign in again.",
                 new[] { FetchErrorClassifier.Attempt(ex, SoftwareSectionId.Codex, endpoint, fetchedAtMs) });
         }
@@ -346,8 +376,98 @@ public sealed class OpenAiUsageClient
         {
             var attempt = FetchErrorClassifier.Attempt(ex, SoftwareSectionId.Codex, endpoint, fetchedAtMs);
             if (attempt.OutcomeEnum == FetchOutcome.AuthExpired)
+            {
+                ClearCaches();
                 return new ProviderResult.NeedsSignIn("ChatGPT session expired. Sign in again.", new[] { attempt });
+            }
             return new ProviderResult.Failure(string.IsNullOrWhiteSpace(attempt.ShortReason) ? ex.Message : attempt.ShortReason, "json", new[] { attempt });
+        }
+    }
+
+    private (OpenAiSession Session, bool FromCache) ResolveSession(string cookieKey, long nowMs, out string endpoint)
+    {
+        lock (_cacheGate)
+        {
+            if (_sessionCache is { } c
+                && string.Equals(c.CookieKey, cookieKey, StringComparison.Ordinal)
+                && nowMs >= c.FetchedAtMs
+                && nowMs - c.FetchedAtMs < SessionCacheTtlMs
+                && (c.JwtExpiryMs is null || nowMs < c.JwtExpiryMs.Value - SessionExpiryMarginMs))
+            {
+                endpoint = OpenAiEndpoints.WhamUsage;
+                return (c.Session, true);
+            }
+        }
+        endpoint = OpenAiEndpoints.Session;
+        return (FetchAndCacheSession(cookieKey, nowMs), false);
+    }
+
+    private OpenAiSession FetchAndCacheSession(string cookieKey, long nowMs)
+    {
+        var sessionResponse = _http.GetJson(OpenAiEndpoints.Session, "chatgpt.com", new Dictionary<string, string> { ["Referer"] = OpenAiEndpoints.UsagePage });
+        var session = OpenAiUsageParser.ParseSession(sessionResponse.Body);
+        var expMs = OpenAiUsageParser.JwtExpiryMs(session.AccessToken);
+        lock (_cacheGate)
+            _sessionCache = new CachedSession(SessionCookieKey(), session, nowMs, expMs);
+        return session;
+    }
+
+    private string? ResolveResetDetails(string cookieKey, OpenAiUsage usage, Dictionary<string, string> headers, long nowMs)
+    {
+        var usageCount = usage.ManualResets?.AvailableCount ?? 0;
+        lock (_cacheGate)
+        {
+            if (_detailsCache is { } c
+                && string.Equals(c.CookieKey, cookieKey, StringComparison.Ordinal)
+                && c.UsageAvailableCount == usageCount
+                && nowMs >= c.FetchedAtMs
+                && nowMs - c.FetchedAtMs < ResetDetailsCacheTtlMs)
+                return c.DetailsBody;
+        }
+        string? detailsBody = null;
+        try
+        {
+            detailsBody = _http.GetJson(OpenAiEndpoints.WhamResetCredits, "chatgpt.com", headers).Body;
+            lock (_cacheGate)
+                _detailsCache = new CachedResetDetails(cookieKey, usageCount, detailsBody, nowMs);
+        }
+        catch
+        {
+            // Optional endpoint: fall back to any previous cached body for the same count if present.
+            lock (_cacheGate)
+                if (_detailsCache is { } prev && string.Equals(prev.CookieKey, cookieKey, StringComparison.Ordinal) && prev.UsageAvailableCount == usageCount)
+                    detailsBody = prev.DetailsBody;
+        }
+        return detailsBody;
+    }
+
+    private Dictionary<string, string> BuildUsageHeaders(OpenAiSession session)
+    {
+        var headers = new Dictionary<string, string>
+        {
+            ["Authorization"] = $"Bearer {session.AccessToken}",
+            ["Referer"] = OpenAiEndpoints.UsagePage,
+            ["Origin"] = OpenAiEndpoints.Origin
+        };
+        var accountId = session.AccountId ?? AccountIdFromCookie();
+        if (!string.IsNullOrWhiteSpace(accountId))
+            headers["ChatGPT-Account-Id"] = accountId;
+        return headers;
+    }
+
+    private string SessionCookieKey() => _cookies.GetHeader("chatgpt.com") ?? "";
+
+    private void ClearSessionCache()
+    {
+        lock (_cacheGate) _sessionCache = null;
+    }
+
+    private void ClearCaches()
+    {
+        lock (_cacheGate)
+        {
+            _sessionCache = null;
+            _detailsCache = null;
         }
     }
 

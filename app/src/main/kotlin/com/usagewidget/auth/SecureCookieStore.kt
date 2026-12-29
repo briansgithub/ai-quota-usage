@@ -20,6 +20,7 @@ import java.util.concurrent.ConcurrentHashMap
 class SecureCookieStore private constructor(private val prefs: SharedPreferences) {
 
     private val memory = ConcurrentHashMap<String, String>()
+    private val writeLock = Any()
 
     fun cookieHeader(host: String): String? {
         memory[host]?.let { return it }
@@ -83,9 +84,11 @@ class SecureCookieStore private constructor(private val prefs: SharedPreferences
     fun saveCookies(host: String, cookieHeader: String) {
         val cleaned = cookieHeader.trim()
         if (cleaned.isEmpty()) return
-        val merged = mergeCookieHeaders(cookieHeader(host), cleaned)
-        memory[host] = merged
-        prefs.edit().putString(cookieKey(host), merged).apply()
+        synchronized(writeLock) {
+            val merged = mergeCookieHeaders(cookieHeader(host), cleaned)
+            memory[host] = merged
+            prefs.edit().putString(cookieKey(host), merged).apply()
+        }
     }
 
     fun captureFromCookieManager(provider: ProviderId) {
@@ -114,16 +117,20 @@ class SecureCookieStore private constructor(private val prefs: SharedPreferences
 
     fun applySetCookieHeaders(host: String, setCookieHeaders: List<String>) {
         if (setCookieHeaders.isEmpty()) return
-        val current = cookieMap(cookieHeader(host))
-        for (line in setCookieHeaders) {
-            val pair = line.substringBefore(';')
-            val name = pair.substringBefore('=').trim()
-            val value = pair.substringAfter('=', "").trim()
-            if (name.isNotEmpty()) {
-                current[name] = value
+        synchronized(writeLock) {
+            val current = cookieMap(cookieHeader(host))
+            for (line in setCookieHeaders) {
+                val pair = line.substringBefore(';')
+                val name = pair.substringBefore('=').trim()
+                val value = pair.substringAfter('=', "").trim()
+                if (name.isNotEmpty()) {
+                    current[name] = value
+                }
             }
+            val merged = current.entries.joinToString("; ") { "${it.key}=${it.value}" }
+            memory[host] = merged
+            prefs.edit().putString(cookieKey(host), merged).apply()
         }
-        saveCookies(host, current.entries.joinToString("; ") { "${it.key}=${it.value}" })
     }
 
     fun geminiTokens(): String? = prefs.getString("gemini.oauth", null)
@@ -131,11 +138,13 @@ class SecureCookieStore private constructor(private val prefs: SharedPreferences
     fun saveGeminiTokens(json: String) { prefs.edit().putString("gemini.oauth", json).apply() }
 
     fun clear(provider: ProviderId) {
-        if (provider == ProviderId.GEMINI) prefs.edit().remove("gemini.oauth").apply()
-        for (host in providerHosts(provider)) {
-            val key = host.removePrefix("www.")
-            memory.remove(key)
-            prefs.edit().remove(cookieKey(key)).apply()
+        synchronized(writeLock) {
+            if (provider == ProviderId.GEMINI) prefs.edit().remove("gemini.oauth").apply()
+            for (host in providerHosts(provider)) {
+                val key = host.removePrefix("www.")
+                memory.remove(key)
+                prefs.edit().remove(cookieKey(key)).apply()
+            }
         }
         val manager = CookieManager.getInstance()
         for (host in providerHosts(provider)) {

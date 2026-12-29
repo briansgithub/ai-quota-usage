@@ -178,7 +178,8 @@ public sealed record GeminiResponse(int Status, string Body);
 
 // Injectable transport keeps host retries and degraded responses covered without network tests.
 public sealed class GeminiQuotaClient(Func<string, string, string, int, GeminiResponse> post,
-    Func<GeminiResponse>? aicode = null, Func<long>? now = null)
+    Func<GeminiResponse>? aicode = null, Func<long>? now = null,
+    string? cachedLoadCodeAssistJson = null, Action<string>? onLoadCodeAssist = null)
 {
     public const string Daily = "https://daily-cloudcode-pa.googleapis.com";
     public const string Production = "https://cloudcode-pa.googleapis.com";
@@ -204,8 +205,17 @@ public sealed class GeminiQuotaClient(Func<string, string, string, int, GeminiRe
         }
         NeedsAicodeScope = own?.Status == 403;
         var ownSummary = own is { Status: >= 200 and < 300 } ? GeminiUsageParser.AicodeSummary(own.Body) : null;
-        var load = Request(Production, "loadCodeAssist", "{}", 5);
-        var metadata = GeminiUsageParser.Object(load.Status is >= 200 and < 300 ? load.Body : null);
+        string? metadataRaw = cachedLoadCodeAssistJson;
+        if (metadataRaw is null)
+        {
+            var load = Request(Production, "loadCodeAssist", "{}", 5);
+            if (load.Status is >= 200 and < 300)
+            {
+                metadataRaw = load.Body;
+                onLoadCodeAssist?.Invoke(load.Body);
+            }
+        }
+        var metadata = GeminiUsageParser.Object(metadataRaw);
         var project = metadata.Str("cloudaicompanionProject");
         var body = project is null ? "{}" : new JsonObject { ["project"] = project }.ToJsonString();
         var hosts = new[] { Daily, Production };

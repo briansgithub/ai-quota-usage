@@ -10,10 +10,10 @@ object RefreshSchedule {
     const val INTERVAL_MS = 15L * 60_000
 
     /** Data older than this is refreshed when the screen turns on / unlocks. */
-    const val WAKE_STALE_AFTER_MS = 5L * 60_000
+    const val WAKE_STALE_AFTER_MS = 60_000L
 
     /** Floor between two wake-triggered refresh requests (screen flicker, unlock + on). */
-    const val WAKE_MIN_GAP_MS = 60_000L
+    const val WAKE_MIN_GAP_MS = 30_000L
 
     fun lastSuccessEpochMs(snapshot: UsageSnapshot): Long =
         snapshot.sectionHealth.maxOfOrNull { it.lastSuccessEpochMs } ?: 0L

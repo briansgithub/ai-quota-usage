@@ -143,6 +143,13 @@ public static class AllmodelsUsageParser
     public static ProviderSnapshot ParseApi(string balanceRaw, IReadOnlyList<string> historyPagesRaw, string source = "json")
     {
         var balance = ParseBalance(balanceRaw);
+        var recentTopupUsd = ExtractRecentTopupUsd(historyPagesRaw);
+        var diagnostic = UsageDump.AllmodelsPayload(balanceRaw, historyPagesRaw.Count > 0 ? historyPagesRaw[0] : null);
+        return BuildSnapshot(balance.BalanceUsd, recentTopupUsd, source, diagnostic);
+    }
+
+    public static double ExtractRecentTopupUsd(IReadOnlyList<string> historyPagesRaw)
+    {
         AllmodelsTxnAmount? latestTopup = null;
         AllmodelsTxnAmount? latestPositive = null;
         foreach (var rawPage in historyPagesRaw)
@@ -151,9 +158,7 @@ public static class AllmodelsUsageParser
             if (page.LatestTopup is not null) latestTopup = PickNewer(latestTopup, page.LatestTopup);
             if (page.LatestPositive is not null) latestPositive = PickNewer(latestPositive, page.LatestPositive);
         }
-        var recentTopupUsd = latestTopup?.Usd ?? latestPositive?.Usd ?? 0.0;
-        var diagnostic = UsageDump.AllmodelsPayload(balanceRaw, historyPagesRaw.Count > 0 ? historyPagesRaw[0] : null);
-        return BuildSnapshot(balance.BalanceUsd, recentTopupUsd, source, diagnostic);
+        return latestTopup?.Usd ?? latestPositive?.Usd ?? 0.0;
     }
 
     /// <summary>
@@ -292,8 +297,15 @@ public static class AllmodelsUsageParser
 
 public sealed class AllmodelsUsageClient
 {
+    public const long TopupCacheTtlMs = 30 * 60_000L;
+    private const double BalanceIncreaseToleranceUsd = 0.005;
+
+    private sealed record CachedTopup(string CookieKey, double RecentTopupUsd, double LastBalanceUsd, string? FirstHistoryPage, long CachedAtMs);
+
     private readonly AuthenticatedHttp _http;
     private readonly ICookieStore _cookies;
+    private readonly object _cacheGate = new();
+    private CachedTopup? _topupCache;
 
     public AllmodelsUsageClient(AuthenticatedHttp http, ICookieStore cookies)
     {
@@ -307,6 +319,7 @@ public sealed class AllmodelsUsageClient
             return new ProviderResult.NeedsSignIn("Sign in to Allmodels to load credit balance.");
 
         var host = AllmodelsEndpoints.CookieHosts[0];
+        var cookieKey = _cookies.GetHeader(host) ?? "";
         var headers = new Dictionary<string, string>
         {
             ["Origin"] = AllmodelsEndpoints.Origin,
@@ -315,20 +328,38 @@ public sealed class AllmodelsUsageClient
         try
         {
             var balanceRes = _http.GetJson(AllmodelsEndpoints.Balance, host, headers);
-            var pages = new List<string>();
-            var seenCursors = new HashSet<string>(StringComparer.Ordinal);
-            string? cursor = null;
-            for (var page = 0; page < AllmodelsEndpoints.MaxHistoryPages; page++)
+            var balance = AllmodelsUsageParser.ParseBalance(balanceRes.Body);
+
+            ProviderSnapshot snapshot;
+            if (TryGetCachedTopup(cookieKey, balance.BalanceUsd, nowMs, out var cached))
             {
-                var historyRes = _http.GetJson(AllmodelsEndpoints.History(cursor, limit: 25), host, headers);
-                pages.Add(historyRes.Body);
-                var parsed = AllmodelsUsageParser.ParseHistoryPage(historyRes.Body);
-                if (parsed.LatestTopup is not null || string.IsNullOrWhiteSpace(parsed.NextCursor) || !seenCursors.Add(parsed.NextCursor))
-                    break;
-                cursor = parsed.NextCursor;
+                UpdateCachedBalance(cookieKey, balance.BalanceUsd);
+                var diagnostic = UsageDump.AllmodelsPayload(balanceRes.Body, cached.FirstHistoryPage);
+                snapshot = AllmodelsUsageParser.BuildSnapshot(balance.BalanceUsd, cached.RecentTopupUsd, source: "json", diagnosticJson: diagnostic);
+            }
+            else
+            {
+                var pages = new List<string>();
+                var seenCursors = new HashSet<string>(StringComparer.Ordinal);
+                string? cursor = null;
+                for (var page = 0; page < AllmodelsEndpoints.MaxHistoryPages; page++)
+                {
+                    var historyRes = _http.GetJson(AllmodelsEndpoints.History(cursor, limit: 25), host, headers);
+                    pages.Add(historyRes.Body);
+                    var parsed = AllmodelsUsageParser.ParseHistoryPage(historyRes.Body);
+                    if (parsed.LatestTopup is not null || string.IsNullOrWhiteSpace(parsed.NextCursor) || !seenCursors.Add(parsed.NextCursor))
+                        break;
+                    cursor = parsed.NextCursor;
+                }
+                var recentTopupUsd = AllmodelsUsageParser.ExtractRecentTopupUsd(pages);
+                if (recentTopupUsd > 0.0)
+                {
+                    lock (_cacheGate)
+                        _topupCache = new CachedTopup(cookieKey, recentTopupUsd, balance.BalanceUsd, pages.Count > 0 ? pages[0] : null, nowMs);
+                }
+                snapshot = AllmodelsUsageParser.ParseApi(balanceRes.Body, pages, source: "json");
             }
 
-            var snapshot = AllmodelsUsageParser.ParseApi(balanceRes.Body, pages, source: "json");
             return new ProviderResult.Success(
                 snapshot,
                 new[]
@@ -339,6 +370,7 @@ public sealed class AllmodelsUsageClient
         }
         catch (SessionExpiredException expired)
         {
+            lock (_cacheGate) _topupCache = null;
             return new ProviderResult.NeedsSignIn(
                 "Allmodels session expired. Sign in again.",
                 new[] { FetchErrorClassifier.Attempt(expired, SoftwareSectionId.Allmodels, AllmodelsEndpoints.Balance, nowMs, "json") });
@@ -348,6 +380,35 @@ public sealed class AllmodelsUsageClient
             return new ProviderResult.Failure(
                 ex.Message ?? "Could not load Allmodels credit balance",
                 Attempts: new[] { FetchErrorClassifier.Attempt(ex, SoftwareSectionId.Allmodels, AllmodelsEndpoints.Balance, nowMs, "json") });
+        }
+    }
+
+    private bool TryGetCachedTopup(string cookieKey, double balanceUsd, long nowMs, out CachedTopup cached)
+    {
+        lock (_cacheGate)
+        {
+            if (_topupCache is { } c
+                && string.Equals(c.CookieKey, cookieKey, StringComparison.Ordinal)
+                && c.RecentTopupUsd > 0.0
+                && nowMs >= c.CachedAtMs
+                && nowMs - c.CachedAtMs < TopupCacheTtlMs
+                && balanceUsd <= c.LastBalanceUsd + BalanceIncreaseToleranceUsd
+                && balanceUsd <= c.RecentTopupUsd + BalanceIncreaseToleranceUsd)
+            {
+                cached = c;
+                return true;
+            }
+        }
+        cached = default!;
+        return false;
+    }
+
+    private void UpdateCachedBalance(string cookieKey, double balanceUsd)
+    {
+        lock (_cacheGate)
+        {
+            if (_topupCache is { } c && string.Equals(c.CookieKey, cookieKey, StringComparison.Ordinal))
+                _topupCache = c with { LastBalanceUsd = balanceUsd };
         }
     }
 

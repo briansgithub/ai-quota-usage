@@ -89,14 +89,18 @@ public sealed class UsageRepository
                 if (!HasActiveSession(p)) return false;
                 return only is null || only.Contains(p);
             }
+            var wantedProviders = new[] { ProviderId.Cursor, ProviderId.OpenAi, ProviderId.Gemini, ProviderId.Claude, ProviderId.GeminiWeb, ProviderId.Allmodels }
+                .Where(Wanted)
+                .ToList();
+            var fetchedResults = wantedProviders.Count <= 1
+                ? wantedProviders.Select(p => (Provider: p, Result: p == ProviderId.Gemini ? _gemini.Fetch(now) : FetchProvider(p, allowHtmlFallback, now))).ToArray()
+                : Task.WhenAll(wantedProviders.Select(p => Task.Run(() =>
+                    (Provider: p, Result: p == ProviderId.Gemini ? _gemini.Fetch(now) : FetchProvider(p, allowHtmlFallback, now)))))
+                    .GetAwaiter().GetResult();
             var rounds = new List<SnapshotMerger.ProviderRound>();
             var expiredProviders = new List<ProviderId>();
-            foreach (var p in new[] { ProviderId.Cursor, ProviderId.OpenAi, ProviderId.Gemini, ProviderId.Claude, ProviderId.GeminiWeb, ProviderId.Allmodels })
+            foreach (var (p, fetched) in fetchedResults)
             {
-                if (!Wanted(p)) continue;
-                var fetched = p == ProviderId.Gemini
-                    ? _gemini.Fetch(now)
-                    : FetchProvider(p, allowHtmlFallback, now);
                 if (fetched is ProviderResult.NeedsSignIn)
                 {
                     _cookies.Clear(p);

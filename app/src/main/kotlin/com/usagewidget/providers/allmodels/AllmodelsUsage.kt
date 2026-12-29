@@ -166,14 +166,7 @@ object AllmodelsUsageParser {
         source: String = "json"
     ): ProviderSnapshot {
         val balance = parseBalance(balanceRaw)
-        var latestTopup: AllmodelsTxnAmount? = null
-        var latestPositive: AllmodelsTxnAmount? = null
-        for (rawPage in historyPagesRaw) {
-            val page = parseHistoryPage(rawPage)
-            page.latestTopup?.let { latestTopup = pickNewer(latestTopup, it) }
-            page.latestPositive?.let { latestPositive = pickNewer(latestPositive, it) }
-        }
-        val recentTopupUsd = latestTopup?.usd ?: latestPositive?.usd ?: 0.0
+        val recentTopupUsd = extractRecentTopupUsd(historyPagesRaw)
         val diagnostic = UsageDump.allmodelsPayload(balanceRaw, historyPagesRaw.firstOrNull())
         return buildSnapshot(
             balanceUsd = balance.balanceUsd,
@@ -181,6 +174,17 @@ object AllmodelsUsageParser {
             source = source,
             diagnosticJson = diagnostic
         )
+    }
+
+    fun extractRecentTopupUsd(historyPagesRaw: List<String>): Double {
+        var latestTopup: AllmodelsTxnAmount? = null
+        var latestPositive: AllmodelsTxnAmount? = null
+        for (rawPage in historyPagesRaw) {
+            val page = parseHistoryPage(rawPage)
+            page.latestTopup?.let { latestTopup = pickNewer(latestTopup, it) }
+            page.latestPositive?.let { latestPositive = pickNewer(latestPositive, it) }
+        }
+        return latestTopup?.usd ?: latestPositive?.usd ?: 0.0
     }
 
     /**
@@ -295,30 +299,61 @@ class AllmodelsUsageClient(
     private val http: AuthenticatedHttp,
     private val cookies: SecureCookieStore
 ) {
+    private data class CachedTopup(
+        val cookieKey: String,
+        val recentTopupUsd: Double,
+        val lastBalanceUsd: Double,
+        val firstHistoryPage: String?,
+        val cachedAtMs: Long
+    )
+
+    private val cacheLock = Any()
+    private var topupCache: CachedTopup? = null
+
     fun fetch(nowMs: Long = System.currentTimeMillis()): ProviderResult {
         if (!cookies.hasSession(ProviderId.ALLMODELS)) {
             return ProviderResult.NeedsSignIn("Sign in to Allmodels to load credit balance.")
         }
         val host = AllmodelsEndpoints.cookieHosts.first()
+        val cookieKey = cookies.cookieHeader(host).orEmpty()
         val headers = mapOf(
             "Origin" to AllmodelsEndpoints.ORIGIN,
             "Referer" to AllmodelsEndpoints.BILLING_PAGE
         )
         return try {
             val balanceRes = http.getJson(AllmodelsEndpoints.BALANCE, host, extraHeaders = headers)
-            val pages = mutableListOf<String>()
-            val seenCursors = mutableSetOf<String>()
-            var cursor: String? = null
-            for (page in 0 until AllmodelsEndpoints.MAX_HISTORY_PAGES) {
-                val url = AllmodelsEndpoints.history(cursor, limit = 25)
-                val historyRes = http.getJson(url, host, extraHeaders = headers)
-                pages += historyRes.body
-                val parsed = AllmodelsUsageParser.parseHistoryPage(historyRes.body)
-                val next = parsed.nextCursor
-                if (parsed.latestTopup != null || next.isNullOrBlank() || !seenCursors.add(next)) break
-                cursor = next
+            val balance = AllmodelsUsageParser.parseBalance(balanceRes.body)
+            val cached = getCachedTopup(cookieKey, balance.balanceUsd, nowMs)
+            val snapshot = if (cached != null) {
+                updateCachedBalance(cookieKey, balance.balanceUsd)
+                val diagnostic = UsageDump.allmodelsPayload(balanceRes.body, cached.firstHistoryPage)
+                AllmodelsUsageParser.buildSnapshot(
+                    balanceUsd = balance.balanceUsd,
+                    recentTopupUsd = cached.recentTopupUsd,
+                    source = "json",
+                    diagnosticJson = diagnostic
+                )
+            } else {
+                val pages = mutableListOf<String>()
+                val seenCursors = mutableSetOf<String>()
+                var cursor: String? = null
+                for (page in 0 until AllmodelsEndpoints.MAX_HISTORY_PAGES) {
+                    val url = AllmodelsEndpoints.history(cursor, limit = 25)
+                    val historyRes = http.getJson(url, host, extraHeaders = headers)
+                    pages += historyRes.body
+                    val parsed = AllmodelsUsageParser.parseHistoryPage(historyRes.body)
+                    val next = parsed.nextCursor
+                    if (parsed.latestTopup != null || next.isNullOrBlank() || !seenCursors.add(next)) break
+                    cursor = next
+                }
+                val recentTopupUsd = AllmodelsUsageParser.extractRecentTopupUsd(pages)
+                if (recentTopupUsd > 0.0) {
+                    synchronized(cacheLock) {
+                        topupCache = CachedTopup(cookieKey, recentTopupUsd, balance.balanceUsd, pages.firstOrNull(), nowMs)
+                    }
+                }
+                AllmodelsUsageParser.parseApi(balanceRes.body, pages, source = "json")
             }
-            val snapshot = AllmodelsUsageParser.parseApi(balanceRes.body, pages, source = "json")
             ProviderResult.Success(
                 snapshot = snapshot,
                 attempts = listOf(
@@ -333,6 +368,7 @@ class AllmodelsUsageClient(
                 )
             )
         } catch (expired: SessionExpiredException) {
+            synchronized(cacheLock) { topupCache = null }
             ProviderResult.NeedsSignIn(
                 message = "Allmodels session expired. Sign in again.",
                 attempts = listOf(
@@ -361,6 +397,25 @@ class AllmodelsUsageClient(
         }
     }
 
+    private fun getCachedTopup(cookieKey: String, balanceUsd: Double, nowMs: Long): CachedTopup? =
+        synchronized(cacheLock) {
+            val c = topupCache ?: return null
+            if (c.cookieKey == cookieKey &&
+                c.recentTopupUsd > 0.0 &&
+                nowMs >= c.cachedAtMs &&
+                nowMs - c.cachedAtMs < TOPUP_CACHE_TTL_MS &&
+                balanceUsd <= c.lastBalanceUsd + BALANCE_INCREASE_TOLERANCE_USD &&
+                balanceUsd <= c.recentTopupUsd + BALANCE_INCREASE_TOLERANCE_USD
+            ) c else null
+        }
+
+    private fun updateCachedBalance(cookieKey: String, balanceUsd: Double) {
+        synchronized(cacheLock) {
+            val c = topupCache ?: return
+            if (c.cookieKey == cookieKey) topupCache = c.copy(lastBalanceUsd = balanceUsd)
+        }
+    }
+
     fun snapshotFromWebView(payload: String): ProviderSnapshot =
         AllmodelsUsageParser.parseWebViewPayload(payload, source = "webview")
 
@@ -371,4 +426,9 @@ class AllmodelsUsageClient(
         endpoint = AllmodelsEndpoints.BILLING_PAGE,
         source = "webview"
     )
+
+    companion object {
+        const val TOPUP_CACHE_TTL_MS = 30 * 60_000L
+        private const val BALANCE_INCREASE_TOLERANCE_USD = 0.005
+    }
 }

@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.usagewidget.data.UsageRepository
+import com.usagewidget.domain.AdaptiveRefresh
 import com.usagewidget.domain.AlertPreferences
 import com.usagewidget.domain.DisplayPreferences
 import com.usagewidget.widget.WidgetPublisher
@@ -13,6 +14,7 @@ import com.usagewidget.domain.QuotaThresholdPreferences
 import com.usagewidget.domain.UsageHistoryPoint
 import com.usagewidget.domain.UsageHistoryRange
 import com.usagewidget.domain.UsageSnapshot
+import com.usagewidget.refresh.AdaptiveRefreshScheduler
 import com.usagewidget.refresh.UsageAlertNotifier
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -44,7 +46,16 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         repo.history().pointsSince(nowMs - range.durationMs)
 
     fun refresh() {
-        viewModelScope.launch { repo.refresh(allowHtmlFallback = false) }
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val before = repo.snapshot.value
+            val started = System.currentTimeMillis()
+            repo.refresh(allowHtmlFallback = false)
+            runCatching {
+                AdaptiveRefreshScheduler.afterRound(app, before, repo.snapshot.value, AdaptiveRefresh.ALL_PROVIDERS, started)
+                AdaptiveRefreshScheduler.arm(app)
+            }
+        }
     }
 
     fun signOut(provider: ProviderId) {

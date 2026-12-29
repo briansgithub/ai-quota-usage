@@ -26,7 +26,25 @@ object GeminiOAuth {
         "https://raw.githubusercontent.com/PowerUserZ/OpenTokenUsage/24dd6122332e5f24e095070d4f94ec538a2f2f54/docs/providers/antigravity.md"
     private val REFERENCES = listOf(REFERENCE, REFERENCE_PINNED)
     private val http = OkHttpClient.Builder().callTimeout(10, TimeUnit.SECONDS).followRedirects(false).build()
+    private data class CachedMetadata(val key: String, val body: String, val cachedAtMs: Long)
+
+    private const val METADATA_CACHE_TTL_MS = 60 * 60_000L
+    private val metaLock = Any()
+    private var metadataCache: CachedMetadata? = null
     @Volatile private var cachedPublicCredential: String? = null
+
+    private fun getCachedMetadata(key: String, nowMs: Long): String? = synchronized(metaLock) {
+        val c = metadataCache ?: return null
+        if (c.key == key && nowMs >= c.cachedAtMs && nowMs - c.cachedAtMs < METADATA_CACHE_TTL_MS) c.body else null
+    }
+
+    private fun setCachedMetadata(key: String, body: String, nowMs: Long) {
+        synchronized(metaLock) { metadataCache = CachedMetadata(key, body, nowMs) }
+    }
+
+    internal fun clearMetadataCache() {
+        synchronized(metaLock) { metadataCache = null }
+    }
 
     internal enum class RefreshStatus { OK, AUTH_REJECTED, TRANSIENT_FAILURE }
     internal data class RefreshResult(val status: RefreshStatus, val outcome: FetchOutcome = FetchOutcome.UNKNOWN)
@@ -158,20 +176,27 @@ object GeminiOAuth {
                 if (r.status != RefreshStatus.OK) return@runCatching failure(now, r.outcome)
                 refreshed = true
             }
-            fun client(): GeminiQuotaClient {
+            fun client(useCache: Boolean): GeminiQuotaClient {
                 val access = GeminiUsageParser.text(token, "access_token") ?: ""
-                return GeminiQuotaClient(now = { now }, aicode = aicodePost?.let { post -> { post(access) } }) { host, method, body, seconds ->
+                val metaKey = GeminiUsageParser.text(token, "refresh_token") ?: access
+                return GeminiQuotaClient(
+                    now = { now },
+                    aicode = aicodePost?.let { post -> { post(access) } },
+                    cachedLoadCodeAssistJson = if (useCache) getCachedMetadata(metaKey, now) else null,
+                    onLoadCodeAssist = { body -> setCachedMetadata(metaKey, body, now) }
+                ) { host, method, body, seconds ->
                     quotaPost(access, host, method, body, seconds)
                 }
             }
-            var quota = client()
+            var quota = client(useCache = true)
             var snapshot = quota.fetch()
             if (snapshot == null && quota.authRejected) {
+                clearMetadataCache()
                 if (!refreshed) {
                     val retry = refresh()
                     if (retry.status == RefreshStatus.AUTH_REJECTED) return@runCatching authExpired(now)
                     if (retry.status != RefreshStatus.OK) return@runCatching failure(now, retry.outcome)
-                    quota = client()
+                    quota = client(useCache = false)
                     snapshot = quota.fetch()
                 }
                 if (snapshot == null && quota.authRejected) return@runCatching authExpired(now)

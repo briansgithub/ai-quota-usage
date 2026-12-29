@@ -23,6 +23,8 @@ internal sealed class AgentActivityWatcher : IDisposable
         Watch(ProviderId.Claude, Path.Combine(home, ".claude", "projects"), "*.jsonl");
         Watch(ProviderId.OpenAi, Path.Combine(home, ".codex", "sessions"), "*.jsonl");
         Watch(ProviderId.Gemini, Path.Combine(home, ".gemini", "antigravity"), "transcript.jsonl", "conversation_summaries.db", "conversation_summaries.db-wal");
+        Watch(ProviderId.Cursor, Path.Combine(home, ".cursor", "ai-tracking"), "*.db", "*.db-wal", "*.db-journal");
+        Watch(ProviderId.Cursor, Path.Combine(home, ".cursor", "chats"), "*");
         var mirrors = Path.Combine(home, "AgentLogs");
         if (Directory.Exists(mirrors))
         {

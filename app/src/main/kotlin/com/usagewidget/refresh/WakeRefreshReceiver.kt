@@ -25,7 +25,7 @@ class WakeRefreshReceiver : BroadcastReceiver() {
         val snapshot = UsageRepository.get(app).snapshot.value
         if (!RefreshSchedule.shouldRefreshOnWake(snapshot, lastRequestEpochMs, now)) return
         lastRequestEpochMs = now
-        UsageRefreshWorker.enqueueExpedited(app)
+        UsageRefreshWorker.enqueueWake(app)
     }
 
     companion object {

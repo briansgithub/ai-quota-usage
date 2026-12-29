@@ -34,6 +34,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -102,13 +105,21 @@ class UsageRepository private constructor(private val context: Context) {
         try {
             val now = System.currentTimeMillis()
             val previous = sanitizeSignedOut(_snapshot.value)
-            val wanted = { p: ProviderId -> (only == null || p in only) && cookies.hasSession(p) }
-            // Fetch order Cursor, OpenAI, Gemini, Claude, Gemini Web, Allmodels; merge order Cursor, OpenAI, Claude, Gemini, Gemini Web, Allmodels.
+            val wanted = listOf(ProviderId.CURSOR, ProviderId.OPENAI, ProviderId.GEMINI, ProviderId.CLAUDE, ProviderId.GEMINI_WEB, ProviderId.ALLMODELS)
+                .filter { p -> (only == null || p in only) && cookies.hasSession(p) }
+            // Fetch all wanted providers concurrently; merge deterministically in display order.
+            val fetchedPairs = if (wanted.size <= 1) {
+                wanted.map { p -> p to fetchProvider(p, allowHtmlFallback && p != ProviderId.GEMINI, now) }
+            } else {
+                coroutineScope {
+                    wanted.map { p ->
+                        async { p to fetchProvider(p, allowHtmlFallback && p != ProviderId.GEMINI, now) }
+                    }.awaitAll()
+                }
+            }
             val results = mutableMapOf<ProviderId, ProviderResult>()
             val expiredProviders = mutableListOf<ProviderId>()
-            for (p in listOf(ProviderId.CURSOR, ProviderId.OPENAI, ProviderId.GEMINI, ProviderId.CLAUDE, ProviderId.GEMINI_WEB, ProviderId.ALLMODELS)) {
-                if (!wanted(p)) continue
-                val fetched = fetchProvider(p, allowHtmlFallback && p != ProviderId.GEMINI, now)
+            for ((p, fetched) in fetchedPairs) {
                 if (fetched is ProviderResult.NeedsSignIn) {
                     cookies.clear(p)
                     expiredProviders += p
